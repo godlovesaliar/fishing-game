@@ -81,6 +81,19 @@ func _run() -> void:
 	clock.minutes = 12.0 * 60.0
 	await _frames(6)
 	await _shot("iso_compare_2d_12.0")
+	# the 2D side view at true scale: a long cast, then reeled most of the way in
+	ow.player.position = LakeMap.tile_center(dock_end)
+	main._on_cast_landed(ow.player.position, ow.player.position + Vector2(90, -110), false)
+	await _frames(60)
+	await _shot("side_2d_long_cast")
+	for i in 240:
+		Input.action_press("reel")
+		await process_frame
+	Input.action_release("reel")
+	await _frames(30)
+	await _shot("side_2d_reeled_in")
+	if main.underwater.visible:
+		main.underwater._end({"result": "cancel"})
 	quit(0)
 
 

@@ -22,6 +22,7 @@ const LOOK_NAMES := ["Plain 3D", "Painterly", "Soft pixel"]
 const LOOK_ORDER := [1, 0]   # Painterly is the chosen look; Plain 3D kept for comparison
 var iso: IsoWorld
 var slice: IsoSlice
+var population: FishPopulation
 var post_layer: CanvasLayer
 var post: ColorRect
 var power_meter: Control
@@ -66,6 +67,11 @@ func _ready() -> void:
 	underwater = UnderwaterView.new()
 	uw_layer.add_child(underwater)
 	underwater.finished.connect(_on_underwater_finished)
+	# The lake's fish live in the map, so every cast along the same line shows the same ones.
+	population = FishPopulation.new()
+	population.generate(overworld.map, map_data, WorldClock.day, WorldClock.season)
+	underwater.population = population
+	WorldClock.day_changed.connect(func(d): population.generate(overworld.map, map_data, d, WorldClock.season))
 
 	var ui_layer := CanvasLayer.new()
 	ui_layer.layer = 10

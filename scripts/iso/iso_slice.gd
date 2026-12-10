@@ -100,7 +100,8 @@ func set_active(on: bool) -> void:
 
 func begin(view: UnderwaterView) -> void:
 	uw = view
-	_rng.seed = hash(Vector2i(int(uw.land_x), int(uw.samples.size()))) + int(WorldClock.minutes)
+	# same cast line, same slice: seed from where the angler stands and the cast direction
+	_rng.seed = hash([Vector2i(uw._origin.round()), int(round(uw._line_dir.angle() * 20.0))])
 	if scene:
 		scene.queue_free()
 	for f in fish_models:
@@ -134,7 +135,7 @@ func _build_bed() -> void:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var x := -STEP * 6.0
 	var bottom := px(Vector2(0, UnderwaterView.H + 40.0)).y
-	while x < UnderwaterView.W + STEP * 6.0:
+	while x < uw.world_w + STEP * 6.0:
 		var x2 := x + STEP
 		var y1 := _bed_top(x)
 		var y2 := _bed_top(x2)
@@ -185,7 +186,7 @@ func _build_water() -> void:
 	var shallow := Color(0.36, 0.5, 0.48)
 	var deep := Color(0.1, 0.18, 0.22)
 	var x := -STEP * 6.0
-	while x < UnderwaterView.W + STEP * 6.0:
+	while x < uw.world_w + STEP * 6.0:
 		var x2 := x + STEP
 		if uw.depth_at_x(x) > 0.05 or uw.depth_at_x(x2) > 0.05:
 			var y1 := maxf(_bed_top(x), UnderwaterView.SURF_Y)
@@ -240,14 +241,14 @@ func _build_water() -> void:
 	# the waterline along the cut, a soft bright edge
 	var line := MeshInstance3D.new()
 	var lm := BoxMesh.new()
-	lm.size = Vector3((UnderwaterView.W + STEP * 12.0) * S, 0.012, 0.01)
+	lm.size = Vector3((uw.world_w + STEP * 12.0) * S, 0.012, 0.01)
 	line.mesh = lm
 	var lmat := StandardMaterial3D.new()
 	lmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	lmat.albedo_color = Color(0.85, 0.92, 0.9, 0.55)
 	lmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	line.material_override = lmat
-	line.position = Vector3(UnderwaterView.W * 0.5 * S, 0.0, Z_FRONT)
+	line.position = Vector3(uw.world_w * 0.5 * S, 0.0, Z_FRONT)
 	scene.add_child(line)
 
 
@@ -256,7 +257,7 @@ func _build_cover() -> void:
 	blade.size = Vector3(0.018, 1.0, 0.018)
 	var x := 0.0
 	var i := 0
-	while x <= UnderwaterView.W:
+	while x <= uw.world_w:
 		var cv := uw.cover_at_x(x)
 		var by := uw.bottom_y(x)
 		match cv:
@@ -311,11 +312,11 @@ func _build_cover() -> void:
 func _build_far_shore() -> void:
 	# a band of shore and woods across the lake, behind the water
 	var z0 := Z_BACK - 3.0
-	var shore := _box(scene, Vector3((UnderwaterView.W + 200.0) * S, 0.1, 2.4), Vector3(UnderwaterView.W * 0.5 * S, 0.0, z0 - 1.2), IsoWorld.C_GRASS.darkened(0.15))
+	var shore := _box(scene, Vector3((uw.world_w + 200.0) * S, 0.1, 2.4), Vector3(uw.world_w * 0.5 * S, 0.0, z0 - 1.2), IsoWorld.C_GRASS.darkened(0.15))
 	shore.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_box(scene, Vector3((UnderwaterView.W + 200.0) * S, 0.05, 0.4), Vector3(UnderwaterView.W * 0.5 * S, 0.0, z0 - 0.1), IsoWorld.C_SAND)
+	_box(scene, Vector3((uw.world_w + 200.0) * S, 0.05, 0.4), Vector3(uw.world_w * 0.5 * S, 0.0, z0 - 0.1), IsoWorld.C_SAND)
 	var x := -1.5
-	while x < UnderwaterView.W * S + 1.5:
+	while x < uw.world_w * S + 1.5:
 		var p := Vector3(x + _rng.randf_range(-0.1, 0.1), 0.05, z0 - _rng.randf_range(0.35, 2.2))
 		var s := _rng.randf_range(0.2, 0.34)
 		if _rng.randf() < 0.6:
@@ -433,7 +434,7 @@ func _update(dt: float) -> void:
 	var k := 1.0 - _intro / INTRO_TIME
 	k = 1.0 - pow(1.0 - k, 3.0)
 	var pitch := lerpf(deg_to_rad(42.0), PITCH, k)
-	var target := px(Vector2(UnderwaterView.W * 0.5, UnderwaterView.H * 0.5))
+	var target := px(Vector2(uw.cam_x + UnderwaterView.W * 0.5, UnderwaterView.H * 0.5))
 	camera.size = UnderwaterView.H * S * cos(pitch) * lerpf(1.5, 1.0, k)
 	var eye := target + Vector3(0, sin(pitch), cos(pitch)) * 7.0
 	camera.look_at_from_position(global_position + eye, global_position + target, Vector3.UP)

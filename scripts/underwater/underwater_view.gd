@@ -10,9 +10,11 @@ const W := 480.0
 const H := 270.0
 const SURF_Y := 70.0
 const PPM_V := 21.0          # vertical pixels per meter
-const SAMPLES := 48
-const EXTRA_T := 1.08        # sample a little past the landing point
-const MAX_FISH := 6
+const SAMPLES := 96
+const PAST_LURE_M := 9.0     # the slice runs this far past where the lure lands
+const ANGLER_MARGIN := 34.0  # px from the end of the slice to the angler
+const CORRIDOR_M := 2.0      # fish this close to the cast line show in the slice
+const MAX_FISH := 8
 
 enum Phase { RETRIEVE, BITE, FIGHT, SNAGGED, DONE }
 
@@ -26,7 +28,15 @@ var on_dock := false
 var dir := 1.0               # +1: lure lands on the right, angler on the left
 var angler_x := 36.0
 var land_x := 440.0
-var hppm := 18.0             # horizontal pixels per meter
+var hppm := PPM_V            # horizontal pixels per meter: true scale, same as depth
+var far_x := 440.0           # end of the slice away from the angler
+var world_w := W             # slice width in px; wider than the screen on long casts
+var cam_x := 0.0             # left edge of the screen within the slice
+## The lake's fish (set by main). Without one, fish are made up for this cast.
+var population: FishPopulation
+var _lake: LakeMap
+var _origin := Vector2.ZERO
+var _line_dir := Vector2.RIGHT
 var clarity := 0.75
 var samples: Array = []
 var fish: Array = []
@@ -98,12 +108,24 @@ func start(lake: LakeMap, data: MapData, origin: Vector2, landing: Vector2, boat
 		dir = signf(cast_vec.x)
 	else:
 		dir = 1.0
-	angler_x = 34.0 if dir > 0.0 else W - 34.0
-	land_x = W - 40.0 if dir > 0.0 else 40.0
-	var slice_m := origin.distance_to(landing) / LakeMap.TILE * LakeMap.TILE_METERS
-	hppm = absf(land_x - angler_x) / maxf(3.0, slice_m)
-	var far := origin + cast_vec * EXTRA_T
+	# One true-scale slice of the lake along the cast line, from the angler out
+	# past the lure. A short and a long cast the same way show the same slice.
+	_lake = lake
+	_origin = origin
+	_line_dir = cast_vec.normalized() if cast_vec.length() > 0.5 else Vector2.RIGHT
+	hppm = PPM_V
+	var cast_m := origin.distance_to(landing) / LakeMap.TILE * LakeMap.TILE_METERS
+	var len_m := maxf(cast_m + PAST_LURE_M, (W - ANGLER_MARGIN) / hppm)
+	world_w = ANGLER_MARGIN + len_m * hppm
+	angler_x = ANGLER_MARGIN if dir > 0.0 else world_w - ANGLER_MARGIN
+	far_x = angler_x + dir * len_m * hppm
+	land_x = angler_x + dir * cast_m * hppm
+	var far := origin + _line_dir * (len_m / LakeMap.TILE_METERS * LakeMap.TILE)
 	samples = lake.sample_line(origin, far, SAMPLES)
+	# the camera starts on the angler and follows the cast out to the lure
+	cam_x = 0.0 if dir > 0.0 else world_w - W
+	position.x = -cam_x
+	overlay.position.x = cam_x
 	if in_boat:
 		# The boat floats over water; keep the near end from reading as land.
 		for s in samples:
@@ -148,6 +170,9 @@ func start(lake: LakeMap, data: MapData, origin: Vector2, landing: Vector2, boat
 
 
 func _spawn_fish(landing: Vector2, lake: LakeMap) -> void:
+	if population:
+		_spawn_from_population(landing)
+		return
 	var hour := WorldClock.hour()
 	var temp := WorldClock.water_temp_f()
 	var noise := GameState.noise_near(landing)
@@ -203,6 +228,48 @@ func _spawn_fish(landing: Vector2, lake: LakeMap) -> void:
 				total += 1
 
 
+## Shows the lake's own fish that are near the cast line, at true distance.
+func _spawn_from_population(landing: Vector2) -> void:
+	var noise := GameState.noise_near(landing)
+	var len_px := absf(far_x - angler_x) / hppm / LakeMap.TILE_METERS * LakeMap.TILE
+	var corridor := CORRIDOR_M / LakeMap.TILE_METERS * LakeMap.TILE
+	var near := population.in_corridor(_origin, _line_dir, 1.5 / LakeMap.TILE_METERS * LakeMap.TILE, len_px, corridor, MAX_FISH)
+	for n in near:
+		var r: Dictionary = n.rec
+		var sp: FishSpecies = r.species
+		var along_m := float(n.along) / LakeMap.TILE * LakeMap.TILE_METERS
+		var x := angler_x + dir * along_m * hppm
+		var pos := clamp_to_water(Vector2(x, SURF_Y + float(r.depth) * PPM_V))
+		if depth_at_x(pos.x) < 0.4:
+			continue
+		var act := sp.activity_at(WorldClock.hour(), WorldClock.weather, WorldClock.water_temp_f())
+		var f := FishActor.new()
+		f.view = self
+		f.setup(sp, float(r.weight), pos, act, noise * 0.8)
+		f.set_meta("rec", r)
+		f.modulate = WorldClock.tint()
+		fish_layer.add_child(f)
+		fish.append(f)
+		FishLog.mark_seen(sp.id)
+
+
+## Hands what happened to each fish back to the lake's population.
+func _sync_population(result: Dictionary) -> void:
+	if not population:
+		return
+	for f in fish:
+		if not is_instance_valid(f) or not f.has_meta("rec"):
+			continue
+		var r: Dictionary = f.get_meta("rec")
+		if f == hooked:
+			if result.get("result", "") == "landed":
+				population.remove(r)   # kept or released at the dock, it's off this spot
+			else:
+				population.spook(r, _line_dir, _lake)
+		elif f.state == FishActor.State.SPOOKED:
+			population.spook(r, _line_dir, _lake)
+
+
 func _habitat(sp: FishSpecies, band: Vector2, depth_m: float, cover: String) -> float:
 	if depth_m < 0.4:
 		return 0.0
@@ -243,22 +310,22 @@ func _splash_reaction() -> void:
 # ---------------------------------------------------------------- geometry
 
 func _x_of_t(t: float) -> float:
-	return angler_x + (land_x - angler_x) * t
+	return angler_x + (far_x - angler_x) * t
 
 
 func _t_of_x(x: float) -> float:
-	return (x - angler_x) / (land_x - angler_x)
+	return (x - angler_x) / (far_x - angler_x)
 
 
 func depth_at_x(x: float) -> float:
-	var t := clampf(_t_of_x(x), 0.0, EXTRA_T) / EXTRA_T * (SAMPLES - 1)
+	var t := clampf(_t_of_x(x), 0.0, 1.0) * (SAMPLES - 1)
 	var i := int(floor(t))
 	var j := mini(i + 1, SAMPLES - 1)
 	return lerpf(float(samples[i].depth), float(samples[j].depth), t - i)
 
 
 func cover_at_x(x: float) -> String:
-	var t := clampf(_t_of_x(x), 0.0, EXTRA_T) / EXTRA_T * (SAMPLES - 1)
+	var t := clampf(_t_of_x(x), 0.0, 1.0) * (SAMPLES - 1)
 	return String(samples[int(round(t))].cover)
 
 
@@ -267,7 +334,7 @@ func bottom_y(x: float) -> float:
 
 
 func clamp_to_water(p: Vector2) -> Vector2:
-	var x := clampf(p.x, 6.0, W - 6.0)
+	var x := clampf(p.x, 6.0, world_w - 6.0)
 	var by := bottom_y(x) - 4.0
 	return Vector2(x, clampf(p.y, SURF_Y + 5.0, maxf(SURF_Y + 5.0, by)))
 
@@ -353,6 +420,7 @@ func _process(dt: float) -> void:
 		Phase.FIGHT:
 			_fight(dt)
 	_reel_sound()
+	_follow_camera(dt)
 	if phase != Phase.FIGHT:
 		for f in fish:
 			f.tick(dt)
@@ -430,7 +498,7 @@ func _move_lure(dt: float, reel: float) -> void:
 
 
 func _clamp_lure(p: Vector2) -> Vector2:
-	var x := clampf(p.x, 4.0, W - 4.0)
+	var x := clampf(p.x, 4.0, world_w - 4.0)
 	return Vector2(x, clampf(p.y, SURF_Y, maxf(SURF_Y, bottom_y(x) - 1.0)))
 
 
@@ -456,7 +524,7 @@ func _update_bait_anchor(dt: float) -> void:
 		bobber_pos.x += (bait_pos.x - bobber_pos.x) * 0.15 * dt
 	else:
 		bait_pos = anchor + Vector2(0, sin(_t * 2.0) * 1.0)
-	bobber_pos.x = clampf(bobber_pos.x, 6.0, W - 6.0)
+	bobber_pos.x = clampf(bobber_pos.x, 6.0, world_w - 6.0)
 
 
 func _update_panic() -> void:
@@ -633,7 +701,7 @@ func _fight(dt: float) -> void:
 			_end({"result": "landed", "species": hooked.species, "weight": hooked.weight_lb, "length": hooked.length_in, "lure": lure})
 			return
 	# Place the hooked fish along the line.
-	var x := clampf(angler_x + dir * maxf(0.8, fight.distance_m) * hppm, 8.0, W - 8.0)
+	var x := clampf(angler_x + dir * maxf(0.8, fight.distance_m) * hppm, 8.0, world_w - 8.0)
 	var bottom := bottom_y(x) - 5.0
 	var target_y := _fight_y
 	match fight.mode:
@@ -663,6 +731,7 @@ func _fight(dt: float) -> void:
 
 
 func _end(result: Dictionary) -> void:
+	_sync_population(result)
 	phase = Phase.DONE
 	Sfx.stop_loops()
 	_spike = 0.0
@@ -685,6 +754,19 @@ func _rumble(strength: float, dur: float) -> void:
 		return
 	if GameInput.using_pad:
 		PadFX.rumble(strength * 0.6, strength, dur)
+
+
+## The screen follows the lure (or the fish on the line) along the slice; the
+## angler comes into view once it is reeled close.
+func _follow_camera(dt: float) -> void:
+	var focus := bobber_pos if lure.uses_bobber else lure_pos
+	if hooked and fight:
+		focus = hooked.position
+	var target := focus.x - (W * 0.6 if dir > 0.0 else W * 0.4)
+	target = clampf(target, 0.0, maxf(0.0, world_w - W))
+	cam_x = lerpf(cam_x, target, clampf(dt * 2.5, 0.0, 1.0))
+	position.x = -round(cam_x)
+	overlay.position.x = round(cam_x)
 
 
 ## Reel handle sound while winding: slow or fast clicks by how hard you reel.
@@ -780,8 +862,8 @@ func _draw() -> void:
 	# sky and far shore
 	for i in int(SURF_Y / 6.0) + 1:
 		var k := float(i * 6) / SURF_Y
-		draw_rect(Rect2(0, i * 6, W, 6), C_SKY_TOP.lerp(C_SKY_LOW, k))
-	for i in 32:
+		draw_rect(Rect2(0, i * 6, world_w, 6), C_SKY_TOP.lerp(C_SKY_LOW, k))
+	for i in int(world_w / 16.0) + 1:
 		var x := i * 16.0
 		var h := 10.0 + absf(sin(i * 1.7)) * 8.0
 		draw_rect(Rect2(x, SURF_Y - h, 16, h), Color("2f5a2a"))
@@ -790,30 +872,30 @@ func _draw() -> void:
 	for i in int((H - SURF_Y) / 4.0) + 1:
 		var y := SURF_Y + i * 4.0
 		var k := clampf((y - SURF_Y) / (8.0 * PPM_V), 0.0, 1.0)
-		draw_rect(Rect2(0, y, W, 4), C_WATER_TOP.lerp(C_WATER_DEEP, k))
+		draw_rect(Rect2(0, y, world_w, 4), C_WATER_TOP.lerp(C_WATER_DEEP, k))
 	# light shafts
 	if WorldClock.daylight() > 0.5:
 		for i in 5:
-			var x0 := fmod(i * 110.0 + _t * 4.0, W + 80.0) - 40.0
+			var x0 := cam_x + fmod(i * 110.0 + _t * 4.0, W + 80.0) - 40.0
 			var pts := PackedVector2Array([Vector2(x0, SURF_Y), Vector2(x0 + 14, SURF_Y), Vector2(x0 + 54, H), Vector2(x0 + 30, H)])
 			draw_colored_polygon(pts, Color(1, 1, 1, 0.04))
 	# surface line
-	draw_line(Vector2(0, SURF_Y), Vector2(W, SURF_Y), Color(0.85, 0.95, 1.0, 0.8), 1.0)
+	draw_line(Vector2(0, SURF_Y), Vector2(world_w, SURF_Y), Color(0.85, 0.95, 1.0, 0.8), 1.0)
 	# bottom
 	var poly := PackedVector2Array()
 	var step := 4.0
 	var x := 0.0
-	while x <= W:
+	while x <= world_w:
 		poly.append(Vector2(x, bottom_y(x)))
 		x += step
 	var edge := poly.duplicate()
-	poly.append(Vector2(W, H))
+	poly.append(Vector2(world_w, H))
 	poly.append(Vector2(0, H))
 	draw_colored_polygon(poly, C_BOTTOM)
 	draw_polyline(edge, C_BOTTOM_EDGE, 2.0)
 	# land above the surface where depth is zero (shore side)
 	x = 0.0
-	while x <= W:
+	while x <= world_w:
 		if depth_at_x(x) <= 0.05:
 			draw_rect(Rect2(x, SURF_Y - 6, step, H), C_LAND_DIRT)
 			draw_rect(Rect2(x, SURF_Y - 8, step, 3), C_LAND)
@@ -825,7 +907,7 @@ func _draw() -> void:
 func _draw_cover() -> void:
 	var x := 0.0
 	var i := 0
-	while x <= W:
+	while x <= world_w:
 		var cv := cover_at_x(x)
 		var by := bottom_y(x)
 		var sway := sin(_t * 1.5 + i * 0.7) * 2.0
@@ -923,7 +1005,7 @@ func _draw_front_effects() -> void:
 		front.draw_arc(s.pos, 2.0 + k * 10.0, PI, TAU, 10, Color(1, 1, 1, 0.8 * (1.0 - k)), 1.0)
 	if WorldClock.weather == &"rain":
 		for i in 50:
-			var rx := fmod(i * 37.0 + _t * 40.0, W)
+			var rx := cam_x + fmod(i * 37.0 + _t * 40.0, W)
 			var ry := fmod(i * 53.0 + _t * 220.0, SURF_Y)
 			front.draw_line(Vector2(rx, ry), Vector2(rx - 1, ry + 4), Color(0.8, 0.9, 1.0, 0.5), 1.0)
 
@@ -971,7 +1053,7 @@ func _draw_overlay() -> void:
 	var font := ThemeDB.fallback_font
 	for tp in _taps:
 		var k: float = tp.age / 0.9
-		var pos: Vector2 = tp.pos + Vector2(-20, -10 - k * 10)
+		var pos: Vector2 = tp.pos + Vector2(-20 - cam_x, -10 - k * 10)
 		overlay.draw_string(font, pos + Vector2(1, 1), tp.text, HORIZONTAL_ALIGNMENT_CENTER, 40, 8, Color(0, 0, 0, 1.0 - k))
 		overlay.draw_string(font, pos, tp.text, HORIZONTAL_ALIGNMENT_CENTER, 40, 8, Color(1, 0.95, 0.6, 1.0 - k))
 	# depth of the lure (on-screen scale is enough without a depth finder)
@@ -1001,7 +1083,7 @@ func _draw_overlay() -> void:
 			overlay.draw_string(font, Vector2(140, 104), txt, HORIZONTAL_ALIGNMENT_CENTER, 200, 12, Color(1, 0.9, 0.3))
 	if phase == Phase.BITE:
 		var pulse := 0.6 + 0.4 * sin(_t * 20.0)
-		overlay.draw_string(font, bait_point() + Vector2(-20, -16), "!", HORIZONTAL_ALIGNMENT_CENTER, 40, 16, Color(1, 0.9, 0.3, pulse))
+		overlay.draw_string(font, bait_point() + Vector2(-20 - cam_x, -16), "!", HORIZONTAL_ALIGNMENT_CENTER, 40, 16, Color(1, 0.9, 0.3, pulse))
 
 
 func _draw_bar(r: Rect2, frac: float, mark: float, red_from: float, label: String) -> void:
