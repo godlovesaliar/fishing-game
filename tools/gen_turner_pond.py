@@ -221,7 +221,7 @@ def main():
     widen_narrows(region)
     # The 12 ft channel: one tile of water from the Swimming Hole west to the West pond.
     cx, cy = tile_of(*CHANNEL)
-    for row in (cy, cy + 1):        # two tiles wide, straight from the West pond into the pit
+    for row in (cy - 1, cy, cy + 1):   # three tiles wide (room to steer), straight from the West pond into the pit
         xb = cx
         while xb > 0 and region[row][xb] != "B":
             xb -= 1
@@ -258,7 +258,7 @@ def main():
 
     grid = [["T"] * W for _ in range(H)]
     # the short channel itself: about 10 ft of open water between weed-choked edges
-    chan = [(x, row) for row in (channel_row, channel_row + 1) for x in range(W) if region[row][x] == "C"
+    chan = [(x, row) for row in (channel_row - 1, channel_row, channel_row + 1) for x in range(W) if region[row][x] == "C"
             and any(region[row][x + k] == "B" for k in (-1, -2, -3, -4) if 0 <= x + k < W)]
 
     def wooded_nearby(x, y):
