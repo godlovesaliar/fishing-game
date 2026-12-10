@@ -16,16 +16,16 @@ const WATER_CHARS := {
 	"w": ["2", "weeds"], "l": ["1", "lily"], "r": ["2", "rock"], "k": ["3", "rock"],
 	"o": ["2", "wood"], "q": ["1", "wood"], "B": ["1", ""],
 	# shallow-pond extras (Turner Pond): 1.8 m flats, shallow weeds, stumps, the road culvert
-	"h": ["h", ""], "v": ["1", "weeds"], "g": ["h", "weeds"], "x": ["h", "wood"], "U": ["1", "culvert"],
+	"h": ["h", ""], "v": ["1", "weeds"], "g": ["h", "weeds"], "x": ["h", "wood"], "U": ["1", "culvert"], "F": ["1", "bridge"],
 }
 const LAND_ATLAS := {
 	".": Atlas.GRASS, ",": Atlas.FLOWERS, "T": Atlas.TREE, "s": Atlas.SAND, "p": Atlas.PATH,
 	"R": Atlas.RAMP, "H": Atlas.ROOF, "W": Atlas.WALL, "O": Atlas.DOOR, "D": Atlas.DOCK, "@": Atlas.SAND,
-	"=": Atlas.RAMP, "C": Atlas.TREE, "M": Atlas.FLOWERS, "Z": Atlas.RAMP,
+	"=": Atlas.RAMP, "C": Atlas.TREE, "M": Atlas.FLOWERS, "Z": Atlas.RAMP, "K": Atlas.SAND,
 }
 const COVER_ATLAS := {"weeds": Atlas.WEEDS, "lily": Atlas.LILY, "rock": Atlas.ROCKS, "wood": Atlas.LOG}
 const BLOCKING := "THWCM"   # trees, the shop, cedar swamp, bog/marsh
-const WALK_OVER_WATER := "U"  # the road over the culvert: walkable, and boats pass under
+const WALK_OVER_WATER := "UF"  # culvert road and plank footbridge: walkable, and boats pass under
 
 var width := 0
 var height := 0

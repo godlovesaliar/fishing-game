@@ -6,6 +6,7 @@
 # Water:  1 shallow 1 m   h flats 1.8 m   2 old channel 2.8 m   3 deep 5 m
 # Cover:  v weeds (1)   g weeds (h)   l lily pads (1)   q blowdown (1)   o sunken log (2)   x stumps (h)
 #         r rocks (2)   k riprap (3)   U Shawmut Ave culvert (road over water, boats pass)   B boat start
+#         F plank footbridge over the Swimming Hole channel (boats pass)   K campsite (sand pit)
 # Legendary fish home (Swimming Hole deep end): tile 32,98
 ===TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTvTTTTTCCCCTCCCCCCCCCCCTCCCCCCCCCCCCCCCCCCCCCCCCCC
 ===..TTT.TTTTTTTT.TTTTTTTTTT.TT.T,T,TTTTTT,T.ll..TTTCCCCCCCCCCCCCCCCCMCCMCCCCCCCCMCCMCCCCCMCCCC
@@ -97,7 +98,7 @@ TTT.11h1...TT.TTTTTTT.1hhhh21vlT.T.T....TTT,TT..====..TTTTT..TTTT..T.11hxhhh11..
 TTTT.vh1vT.T.TTT.TTT.Tl12hh2v.T.TTTTTTTTTT.TT.....===...TTTTT..TTTTT..111hhh1v.=======.....,T.T
 TTTT.lhh11TT.T,TTTT.Tl1hhho1vTgTTT.TTT.T.T..TTTTT.=====.TT,TTTTTTTTTTT..vq1vv======....TTTTTT,T
 TTTT.lhoo11l..TTTTT.q12h2h2gv....TgTTT.TTTT.T..T....===...T.TTTTTT.TTT....v.====....TTTTTTT.TTT
-T,.T..1hhh11q.TT.Tvq12hhhhgv111ggh2ggh.T.TTT.T,,,TT..====..T..TTTT..TTTT..=====..TTT.T.TT,.TTTT
+T,.T..1hhh11q.TT.Tvq12hhhhgvFFFggh2ggh.T.TTT.T,,,TT..====..T..TTTT..TTTT..=====..TTT.T.TT,.TTTT
 TTTTTTvxhxh1l..TT1h1h22hh22v.ggg22322g.TTTTTTTT,TTT...====..TT.TTTT.T,...====...T,T..TTTTT.TTTT
 TTTT.Tvh22hh1vT..1ghh2h2h22v.T.h23332hT.T..T,TTTTT,.T..====..T.TT.TTT..=====..TT,T.T.TTTT.TTTTT
 TT,TT.lhg2hg211v1122hhhh2h2v..h2333332hT..TTTTTTT.TTTT..====..TT.T....====...TTT.T...TTTT,TTTTT
@@ -110,7 +111,7 @@ TTTTTTTT1h2hh2hh2hgghohh2qTT.h23333332hsssssssssssssTTTTTTT..=====..T.TTTTTTT.T.
 TTTTTTT.T11hhhh2h2hhhh21vTT..g2333332gssssssssssssss.TT.T...======...TTTTTTTTT..TTTT.TTTTTT,.TT
 TTTTTTTTTl1hxhhhxh2hgh2h1.TTh2333332hsssCsssssssssssTTT...=====.===..TTT.TTT.TTTTTTTTTTTTTTTTTT
 TTTTTT,T.vhh2ghohg22hh1v...h2333332gssssssssssssssssTT...====....===.TTTT.TTTTTTTTT.T.T.TTT.TTT
-TTTT.TTT.lhh2hh2hhhh2h1lT.h233333322ggsssCsCssssssssT..=====..TT.===..TTTTTTTT.TTTTTT,TTT.TTTTT
+TTTT.TTT.lhh2hh2hhhh2h1lT.h233333322ggsssCKCssssssssT..=====..TT.===..TTTTTTTT.TTTTTT,TTT.TTTTT
 T,TTTTT..Tq1hghhhhhhhh11..h2333322ggsssssssCssssssss..=====..TTT..===..TTT.T.TTT.TTTTTTTTTTT.TT
 T,.,.T.TTTq12ghho2hhhhh1TTh23322ggsssssCsssssssssss..====...T,TT..====.T.TTTTT,TT.T...TTTTTT,TT
 TTTTTTTTTTv12x2hhhhhhhg1TTg222hgsssssssssssCCssss.ss====...TTTTTT..===....TTTTTTTTT.TTTTTT....T

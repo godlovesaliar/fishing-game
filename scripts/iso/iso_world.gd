@@ -11,6 +11,7 @@ const H_RAMP := 0.04
 const SHORE_H := -0.09
 const BED_SCALE := 0.2
 const DOCK_H := 0.36
+const BRIDGE_H := 0.2        # plank footbridge, low over the water
 const MARGIN := 10   # tiles of woods drawn past the map edge so the camera never sees the void
 
 const C_GRASS := Color(0.36, 0.42, 0.27)
@@ -762,7 +763,7 @@ func _process(dt: float) -> void:
 		player_model.scale = Vector3.ONE
 		var tile := LakeMap.to_tile(p.position)
 		var under := map.char_at(tile)
-		ppos.y = DOCK_H + 0.04 if under == "D" else (H_PATH + 0.06 if under == "U" else ground_h(ppos.x, ppos.z))
+		ppos.y = DOCK_H + 0.04 if under == "D" else (H_PATH + 0.06 if under == "U" else (BRIDGE_H + 0.04 if under == "F" else ground_h(ppos.x, ppos.z)))
 		moving = player_model.position.distance_to(ppos) > 0.005
 	var body: Node3D = player_model.get_node("Body")
 	body.position.y = absf(sin(_t * 11.0)) * 0.035 if moving else 0.0
@@ -884,6 +885,15 @@ func _build_roadside() -> void:
 		for x in map.width:
 			var t := Vector2i(x, y)
 			var c := map.char_at(t)
+			if c == "F":   # plank footbridge: three planks across, a post at each end
+				for k in 3:
+					xd.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, 0.4, 0.3)), Vector3(x + 0.5, BRIDGE_H, y + 0.2 + k * 0.3)))
+					cd.append(C_PLANK.lightened(_rng.randf_range(-0.05, 0.08)))
+				for side in [0.05, 0.95]:
+					xpost.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1.4, 2.0, 1.4)), Vector3(x + 0.5, BRIDGE_H - 0.1, y + side)))
+					cpost.append(C_POST)
+			elif c == "K":
+				_build_camp(Vector3(x + 0.5, ground_h(x + 0.5, y + 0.5), y + 0.5))
 			if c == "U":   # the road continues over the culvert, with a concrete headwall
 				xd.append(Transform3D(Basis.IDENTITY, Vector3(x + 0.5, H_PATH - 0.05, y + 0.5)))
 				cd.append(Color(0.33, 0.33, 0.32))
@@ -930,3 +940,41 @@ func _near_water(t: Vector2i, r: int) -> bool:
 			if map.is_water(t + Vector2i(dx, dy)):
 				return true
 	return false
+
+
+## The suggested campsite: a canvas tent, a stone fire ring that glows at night, two log seats.
+func _build_camp(at: Vector3) -> void:
+	var tent := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(0.9, 0.6, 1.1)
+	tent.mesh = pm
+	tent.material_override = _mat(Color(0.55, 0.5, 0.36))
+	tent.position = at + Vector3(-0.35, 0.3, -0.3)
+	tent.rotation.y = 0.4
+	add_child(tent)
+	for i in 8:
+		var a := TAU * i / 8.0
+		var st := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.05
+		sm.height = 0.07
+		sm.radial_segments = 5
+		sm.rings = 2
+		st.mesh = sm
+		st.material_override = _mat(Color(0.5, 0.49, 0.46))
+		st.position = at + Vector3(0.5 + cos(a) * 0.16, 0.03, 0.4 + sin(a) * 0.16)
+		add_child(st)
+	for k in 2:
+		var lg := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.06
+		cm.bottom_radius = 0.06
+		cm.height = 0.5
+		cm.radial_segments = 6
+		cm.rings = 1
+		lg.mesh = cm
+		lg.material_override = _mat(Color(0.4, 0.3, 0.2))
+		lg.position = at + Vector3(0.5 + (k * 2 - 1) * 0.38, 0.06, 0.4)
+		lg.rotation = Vector3(PI / 2, 0, 0)
+		add_child(lg)
+	_add_lamp(at + Vector3(0.5, 0.08, 0.4), 3.0)

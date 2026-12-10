@@ -260,7 +260,7 @@ def main():
             grid[y][x] = ch
 
     for (x, y) in chan:
-        grid[y][x] = "1"
+        grid[y][x] = "F"      # a plank footbridge over it, the one Booker and cousins talked about building
         for dx, dy in ((0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1), (-2, 0), (2, 0)):
             nx, ny = x + dx, y + dy
             if 0 <= nx < W and 0 <= ny < H and region[ny][nx] and (nx, ny) not in chan:
@@ -372,6 +372,18 @@ def main():
         if placed:
             break
 
+    # suggested campsite: the sand pit by the Swimming Hole, among the cedar clumps
+    kx, ky = tile_of(700, 1350)
+    for r in range(0, 5):
+        found = False
+        for dx in range(-r, r + 1):
+            for dy in range(-r, r + 1):
+                if grid[ky + dy][kx + dx] == "s" and not found:
+                    grid[ky + dy][kx + dx] = "K"
+                    found = True
+        if found:
+            break
+
     # map border: cedar and pine all the way round (keep roads and streams)
     for y in range(H):
         for x in range(W):
@@ -379,7 +391,7 @@ def main():
                 grid[y][x] = "T"
 
     # every water area must connect (boats pass the culvert; the channel joins the Swimming Hole)
-    wet = lambda c: c in "1h234vglqoxrkUB"
+    wet = lambda c: c in "1h234vglqoxrkUBF"
     q = deque([boat])
     seen = {boat}
     while q:
@@ -401,6 +413,7 @@ def main():
 # Water:  1 shallow 1 m   h flats 1.8 m   2 old channel 2.8 m   3 deep 5 m
 # Cover:  v weeds (1)   g weeds (h)   l lily pads (1)   q blowdown (1)   o sunken log (2)   x stumps (h)
 #         r rocks (2)   k riprap (3)   U Shawmut Ave culvert (road over water, boats pass)   B boat start
+#         F plank footbridge over the Swimming Hole channel (boats pass)   K campsite (sand pit)
 # Legendary fish home (Swimming Hole deep end): tile {legend_t[0]},{legend_t[1]}
 """
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
