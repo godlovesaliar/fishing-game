@@ -55,6 +55,8 @@ var fight: FightLogic
 var hooked: FishActor
 var fight_msg := ""
 var _fight_y := 0.0
+var _last_phase: Phase = Phase.DONE
+var _bail_open := false     # the first turn of the handle closes the bail
 var _spike := 0.0          # extra rumble from fight events (hook set, jumps)
 var _spike_t := 0.0
 
@@ -128,6 +130,13 @@ func start(lake: LakeMap, data: MapData, origin: Vector2, landing: Vector2, boat
 	bobber_pos = Vector2(land_x, SURF_Y)
 	_update_bait_anchor(0.0)
 	_splashes.append({"pos": Vector2(land_x, SURF_Y), "age": 0.0})
+	if lure.uses_bobber:
+		Sfx.play("splash_bobber_01")
+	elif lure.size == "large" or lure.size == "medium" or lure.weight_oz >= 0.4:
+		Sfx.play("splash_lure_big_01")
+	else:
+		Sfx.play("splash_lure_small_01")
+	_bail_open = true
 	_spawn_fish(landing, lake)
 	_splash_reaction()
 	phase = Phase.RETRIEVE
@@ -328,6 +337,12 @@ func _process(dt: float) -> void:
 	_taps = _taps.filter(func(tp): return tp.age < 0.9)
 	self_modulate = WorldClock.tint()
 
+	if phase != _last_phase:
+		if phase == Phase.BITE:
+			PadFX.bite_feedback(true)
+		elif _last_phase == Phase.BITE and phase != Phase.FIGHT:
+			PadFX.bite_feedback(false)
+		_last_phase = phase
 	match phase:
 		Phase.RETRIEVE:
 			_retrieve(dt)
@@ -337,6 +352,7 @@ func _process(dt: float) -> void:
 			_snagged(dt)
 		Phase.FIGHT:
 			_fight(dt)
+	_reel_sound()
 	if phase != Phase.FIGHT:
 		for f in fish:
 			f.tick(dt)
@@ -580,6 +596,7 @@ func _start_fight() -> void:
 	_fight_y = hooked.position.y
 	phase = Phase.FIGHT
 	_tap(hooked.position, "Fish on!")
+	Sfx.play("hookset_01")
 	_rumble(1.0, 0.3)
 	for f in fish:
 		if f != hooked and f.position.distance_to(hooked.position) < 60.0:
@@ -594,6 +611,7 @@ func _fight(dt: float) -> void:
 	fight.drag_frac = GameState.drag
 	var ev := fight.step(dt, GameInput.reel_strength(), GameInput.rod_pressed())
 	_fight_rumble(dt)
+	_drag_sound()
 	match ev:
 		"jump":
 			_tap(hooked.position, "JUMP!")
@@ -646,8 +664,9 @@ func _fight(dt: float) -> void:
 
 func _end(result: Dictionary) -> void:
 	phase = Phase.DONE
+	Sfx.stop_loops()
 	_spike = 0.0
-	Input.stop_joy_vibration(0)
+	PadFX.end_fight()
 	set_process(false)
 	visible = false
 	result["lure"] = result.get("lure", lure)
@@ -665,7 +684,25 @@ func _rumble(strength: float, dur: float) -> void:
 		_spike_t = maxf(_spike_t, dur)
 		return
 	if GameInput.using_pad:
-		Input.start_joy_vibration(0, strength * 0.6, strength, dur)
+		PadFX.rumble(strength * 0.6, strength, dur)
+
+
+## Reel handle sound while winding: slow or fast clicks by how hard you reel.
+func _reel_sound() -> void:
+	var r := GameInput.reel_strength() if phase in [Phase.RETRIEVE, Phase.BITE, Phase.FIGHT, Phase.SNAGGED] else 0.0
+	if r > 0.05 and _bail_open:
+		_bail_open = false
+		Sfx.play("rod_bail_close_01")
+	var fast := r > 0.65
+	Sfx.loop("reel_slow_loop", 0.0 if fast or r <= 0.05 else lerpf(0.5, 0.9, r))
+	Sfx.loop("reel_fast_loop", lerpf(0.6, 1.0, (r - 0.65) / 0.35) if fast else 0.0)
+
+
+## The drag paying out line: a light tick, or a scream when a fish runs hard.
+func _drag_sound() -> void:
+	var screaming := fight.slipping and (fight.mode == FightLogic.Mode.RUN or fight.tension_frac() > 0.7)
+	Sfx.loop("drag_scream_loop", 1.0 if screaming else 0.0)
+	Sfx.loop("drag_light_loop", 0.8 if fight.slipping and not screaming else 0.0)
 
 
 ## The fish on the line, felt through the controller for the whole fight:
@@ -696,7 +733,8 @@ func _fight_rumble(dt: float) -> void:
 		strong += 0.3
 		weak += 0.25
 	strong += _spike
-	Input.start_joy_vibration(0, clampf(weak, 0.0, 1.0), clampf(strong, 0.0, 1.0), 0.12)
+	PadFX.rumble(clampf(weak, 0.0, 1.0), clampf(strong, 0.0, 1.0), 0.12)
+	PadFX.fight_feedback(t, fight.slipping, fight.mode == FightLogic.Mode.JUMP)
 
 
 # ---------------------------------------------------------------- prompts

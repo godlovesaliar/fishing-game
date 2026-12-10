@@ -1,0 +1,144 @@
+extends Node
+## Controller feedback: rumble everywhere, plus PS5 DualSense extras when the
+## DualSenseFX extension (addons/dualsense_fx) finds one: R2 resistance that
+## rises with line tension, a drag-slip buzz in the trigger, and a light bar
+## that shows the fight. Any other controller (PS4 included) just gets rumble
+## through Godot.
+
+const RETRY_SECS := 2.0
+const SEND_INTERVAL := 1.0 / 60.0
+const C_LAKE := Color(0.08, 0.22, 0.28)   # resting light bar: dark lake water
+
+var ds: RefCounted = null        # DualSenseFX when a DualSense is open
+var _retry := 0.0
+var _send_t := 0.0
+var _dirty := true
+var _rumble_weak := 0.0
+var _rumble_strong := 0.0
+var _rumble_t := 0.0
+var _fight := false
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	Input.joy_connection_changed.connect(func(_d, _c): _retry = 0.0)
+
+
+func has_dualsense() -> bool:
+	return ds != null and ds.is_open()
+
+
+## Rumble on whatever pad is in use. weak = small fast motor, strong = big slow one.
+func rumble(weak: float, strong: float, duration: float) -> void:
+	if has_dualsense():
+		_rumble_weak = weak
+		_rumble_strong = strong
+		_rumble_t = duration
+		ds.set_rumble(weak, strong)
+		_dirty = true
+	else:
+		Input.start_joy_vibration(0, weak, strong, duration)
+
+
+func stop_rumble() -> void:
+	_rumble_t = 0.0
+	if has_dualsense():
+		ds.set_rumble(0.0, 0.0)
+		_dirty = true
+	else:
+		Input.stop_joy_vibration(0)
+
+
+## Called every frame of a fight. tension 0..1+ (1 = line strength).
+func fight_feedback(tension: float, slipping: bool, jumping: bool) -> void:
+	if not has_dualsense():
+		return
+	_fight = true
+	var t := clampf(tension, 0.0, 1.0)
+	if slipping:
+		# the drag paying out line: the trigger clicks like a spool
+		ds.set_trigger_vibration(true, 1, 3 + int(t * 3.0), 28)
+	elif jumping:
+		ds.set_trigger_feedback(true, 2, 1)   # line goes light while the fish is in the air
+	elif tension > 0.85:
+		ds.set_trigger_vibration(true, 1, 7, 55)   # about to snap: the trigger shudders
+	else:
+		# reeling against the fish: resistance from early in the pull, harder with tension
+		ds.set_trigger_feedback(true, 2, clampi(1 + int(round(t * 7.0)), 1, 8))
+	var col := Color(0.2, 0.75, 0.35).lerp(Color(0.95, 0.75, 0.15), clampf(t / 0.6, 0.0, 1.0))
+	if t > 0.6:
+		col = col.lerp(Color(0.95, 0.15, 0.1), clampf((t - 0.6) / 0.3, 0.0, 1.0))
+	ds.set_lightbar(col)
+	_dirty = true
+
+
+## A fish is biting: a little tick in R2 and a pulse of the light bar.
+func bite_feedback(on: bool) -> void:
+	if not has_dualsense():
+		return
+	if on:
+		ds.set_trigger_weapon(true, 2, 4, 3)
+		ds.set_lightbar(Color(0.95, 0.85, 0.3))
+	else:
+		ds.set_trigger_off(true)
+		ds.set_lightbar(C_LAKE)
+	_dirty = true
+
+
+func end_fight() -> void:
+	_fight = false
+	stop_rumble()
+	if has_dualsense():
+		ds.set_trigger_off(true)
+		ds.set_trigger_off(false)
+		ds.set_lightbar(C_LAKE)
+		_dirty = true
+
+
+func _process(dt: float) -> void:
+	if not has_dualsense():
+		_retry -= dt
+		if _retry <= 0.0:
+			_retry = RETRY_SECS
+			_try_open()
+		return
+	if _rumble_t > 0.0:
+		_rumble_t -= dt
+		if _rumble_t <= 0.0:
+			ds.set_rumble(0.0, 0.0)
+			_dirty = true
+	_send_t -= dt
+	if _dirty and _send_t <= 0.0:
+		_send_t = SEND_INTERVAL
+		_dirty = false
+		if not ds.send():
+			print("DualSense: ", ds.get_last_error())
+			ds = null
+
+
+func _try_open() -> void:
+	if not ClassDB.class_exists(&"DualSenseFX"):
+		return
+	# Only look for one when Godot sees a PlayStation 5 pad, so a PS4 pad never pays for the scan.
+	var any_ps5 := false
+	for id in Input.get_connected_joypads():
+		var n := Input.get_joy_name(id).to_lower()
+		if n.contains("ps5") or n.contains("dualsense"):
+			any_ps5 = true
+	if not any_ps5:
+		return
+	var d: RefCounted = ClassDB.instantiate(&"DualSenseFX")
+	if d.open():
+		ds = d
+		ds.set_lightbar(C_LAKE)
+		ds.set_player_leds(0b00100)
+		_dirty = true
+		print("DualSense connected over %s: adaptive triggers on" % ("Bluetooth" if ds.is_bluetooth() else "USB"))
+	else:
+		print("DualSense: ", d.get_last_error())
+
+
+func _exit_tree() -> void:
+	if has_dualsense():
+		ds.close()
+		ds = null

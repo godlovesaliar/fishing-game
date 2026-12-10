@@ -111,6 +111,7 @@ func _start_aim() -> void:
 		toast.emit("Your tackle box is empty for that. Open it to pick another lure.")
 		return
 	state = State.AIM
+	Sfx.play("rod_bail_open_01")
 	power = 0.0
 	_power_dir = 1.0
 	aim_dir = facing
@@ -152,6 +153,9 @@ func _release_cast() -> void:
 	_flight_to = position + aim_dir * cast_distance(power)
 	_flight_t = 0.0
 	state = State.FLIGHT
+	var heavy := power > 0.65 or GameState.lure().weight_oz >= 0.4
+	Sfx.play("cast_swish_heavy_01" if heavy else "cast_swish_light_01")
+	Sfx.play("cast_line_out_01", 0.8)
 
 
 func _flight(dt: float) -> void:

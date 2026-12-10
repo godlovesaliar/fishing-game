@@ -11,6 +11,8 @@ config/features=PackedStringArray("4.7")
 [autoload]
 
 GameInput="*res://autoload/game_input.gd"
+PadFX="*res://autoload/pad_fx.gd"
+Sfx="*res://autoload/sfx.gd"
 DB="*res://autoload/db.gd"
 WorldClock="*res://autoload/world_clock.gd"
 FishLog="*res://autoload/fish_log.gd"

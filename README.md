@@ -42,6 +42,24 @@ In 3D the stick moves relative to the screen. `godot -s tests/iso_shots.gd`
 saves comparison screenshots of each look at dawn, noon, dusk and night to
 `tests/screenshots/`.
 
+### PS5 DualSense extras
+
+With a DualSense (USB or Bluetooth), the game also uses its adaptive triggers
+and light bar through a small native extension, `addons/dualsense_fx`:
+
+- **R2 resists your reeling**, harder as line tension rises; it buzzes like a
+  clicking spool when the drag slips, shudders when the line is about to
+  snap, and goes light while a fish jumps. A bite gives R2 a small tick.
+- **Light bar** sits on dark lake blue, glows yellow on a bite, and runs
+  green to yellow to red with tension during a fight.
+- **Rumble** goes through the extension too, so the two don't fight over
+  the controller.
+
+A PS4 controller, or anything else, gets the normal rumble through Godot.
+Close Steam (Steam Input) or DS4Windows if the triggers do nothing: they
+can hold the controller. The extension's source is in `native/` (see the
+header of `native/SConstruct` to rebuild it).
+
 ## Controls
 
 A PlayStation controller is primary; keyboard and mouse work fully. On-screen

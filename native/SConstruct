@@ -1,0 +1,55 @@
+#!/usr/bin/env python
+# Builds the DualSenseFX GDExtension for Windows x86_64 into addons/dualsense_fx/bin/.
+#
+# Needs godot-cpp 10.0.0-stable (with extension_api.json dumped from Godot 4.7.2), hidapi 0.15.0
+# and a C/C++ compiler. With no Visual Studio C++ tools installed, Zig works as a drop-in MinGW
+# compiler (pip install scons ziglang):
+#   scons -C native platform=windows use_mingw=yes mingw_prefix=zig target=template_release lto=none \
+#         custom_api_file=<godot-cpp>/extension_api.json GODOT_CPP=<godot-cpp> HIDAPI=<hidapi> ZIG=<zig.exe>
+import os
+import sys
+
+GODOT_CPP = ARGUMENTS.get("GODOT_CPP", os.environ.get("GODOT_CPP", ""))
+HIDAPI = ARGUMENTS.get("HIDAPI", os.environ.get("HIDAPI", ""))
+ZIG = ARGUMENTS.get("ZIG", os.environ.get("ZIG", ""))
+if not GODOT_CPP or not HIDAPI:
+    Exit("set GODOT_CPP and HIDAPI (see the header of this file)")
+
+# godot-cpp's own SConstruct builds the bindings library (pass platform=windows use_mingw=yes
+# target=template_release custom_api_file=... on the command line). Command lines expand at build
+# time, so the compiler can still be swapped for Zig on the environment it returns.
+env = SConscript(os.path.join(GODOT_CPP, "SConstruct"))
+if ZIG:
+    zig = '"%s"' % ZIG
+    target = " -target x86_64-windows-gnu"
+    env["CC"] = zig + " cc" + target
+    env["CXX"] = zig + " c++" + target
+    env["LINK"] = zig + " c++" + target
+    env["AR"] = zig
+    env["RANLIB"] = zig + " ranlib"
+    # godot-cpp's archive command is far past Windows' command-line limit: use a response file
+    # (forward slashes, since GNU-style response files treat backslashes as escapes).
+    env["ARCOM"] = "$AR ${TEMPFILE('ar $ARFLAGS $TARGET $SOURCES','$ARCOMSTR')}"
+    env["TEMPFILEARGESCFUNC"] = lambda arg: ('"%s"' % str(arg) if " " in str(arg) else str(arg)).replace("\\", "/")
+    cache = os.path.join(os.path.dirname(os.path.abspath(ZIG)), "zig-cache")
+    env["ENV"]["ZIG_GLOBAL_CACHE_DIR"] = cache
+    env["ENV"]["ZIG_LOCAL_CACHE_DIR"] = cache
+    for flag in ["-static-libgcc", "-static-libstdc++"]:
+        while flag in env["LINKFLAGS"]:
+            env["LINKFLAGS"].remove(flag)
+env = env.Clone()
+env["SHOBJSUFFIX"] = ".o"   # zig only links objects named .o
+
+env.Append(CPPPATH=[os.path.join(HIDAPI, "hidapi"), "src"])
+env.Append(LIBS=["setupapi", "cfgmgr32"])
+build_dir = "#build"
+VariantDir(build_dir, "src", duplicate=0)
+sources = [build_dir + "/" + f for f in ("ds_protocol.cpp", "dualsense_fx.cpp", "register_types.cpp")]
+sources.append(env.SharedObject(target=build_dir + "/hidapi_windows", source=os.path.join(HIDAPI, "windows", "hid.c")))
+library = env.SharedLibrary(
+    target="#../addons/dualsense_fx/bin/dualsense_fx.windows.x86_64.dll",
+    source=sources,
+    SHLIBPREFIX="",
+    SHLIBSUFFIX="",
+)
+Default(library)

@@ -6,3 +6,7 @@ export/
 
 # test output
 tests/screenshots/
+
+# native build output
+native/build/
+native/.sconsign.dblite
