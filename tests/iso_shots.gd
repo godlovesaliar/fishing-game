@@ -23,7 +23,7 @@ func _run() -> void:
 	if OS.get_environment("ISO_NOPOST") != "":
 		main.post.visible = false
 	var only: String = OS.get_environment("ISO_LOOK")
-	for look in [1, 2, 0]:
+	for look in [1, 0]:
 		if only != "" and int(only) != look:
 			continue
 		main.set_look(look)

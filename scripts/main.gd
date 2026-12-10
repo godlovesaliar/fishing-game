@@ -19,7 +19,7 @@ var _grace := 0.0
 
 # Isometric 3D prototype: the same simulation drawn as a 3D scene.
 const LOOK_NAMES := ["Plain 3D", "Painterly", "Soft pixel"]
-const LOOK_ORDER := [1, 2, 0]   # cycle order of post_look.gdshader modes
+const LOOK_ORDER := [1, 0]   # Painterly is the chosen look; Plain 3D kept for comparison
 var iso: IsoWorld
 var post_layer: CanvasLayer
 var post: ColorRect

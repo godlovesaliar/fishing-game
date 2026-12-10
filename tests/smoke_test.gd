@@ -211,7 +211,7 @@ func _iso_checks(clock) -> void:
 	await _hold("move_up", 20)
 	var moved: Vector2 = p.position - before
 	_expect(moved.length() > 4.0 and moved.normalized().dot(Vector2(-1, -1).normalized()) > 0.7, "stick up walks up the screen in 3D (%s)" % moved)
-	for look in [1, 2, 0]:
+	for look in [1, 0]:
 		main.set_look(look)
 		for h in [6.0, 12.0, 19.5, 23.0]:
 			clock.minutes = h * 60.0

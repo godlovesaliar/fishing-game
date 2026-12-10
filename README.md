@@ -30,7 +30,7 @@ same game runs underneath both views, so you can switch back and forth.
 | Action | PlayStation controller | Keyboard |
 |---|---|---|
 | Switch 3D isometric / 2D top-down | L3 (press left stick) | V |
-| Cycle look: Painterly, Soft pixel, Plain 3D | R3 (press right stick) | C |
+| Switch look: Painterly (chosen) or Plain 3D | R3 (press right stick) | C |
 | Skip ahead 3 hours (see dawn, dusk, night) | Touchpad | T |
 | Zoom (3D) | | Mouse wheel |
 
