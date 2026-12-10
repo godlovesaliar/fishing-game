@@ -55,6 +55,8 @@ var fight: FightLogic
 var hooked: FishActor
 var fight_msg := ""
 var _fight_y := 0.0
+var _spike := 0.0          # extra rumble from fight events (hook set, jumps)
+var _spike_t := 0.0
 
 var front: Node2D
 var overlay: Node2D
@@ -591,14 +593,15 @@ func _fight(dt: float) -> void:
 		GameState.set_drag(GameState.drag - 0.1)
 	fight.drag_frac = GameState.drag
 	var ev := fight.step(dt, GameInput.reel_strength(), GameInput.rod_pressed())
-	if fight.tension_frac() > 0.85:
-		_rumble(0.4, 0.05)
+	_fight_rumble(dt)
 	match ev:
 		"jump":
 			_tap(hooked.position, "JUMP!")
+			_rumble(0.9, 0.25)
 		"snap":
 			GameState.consume(lure.id)
 			_end({"result": "snap", "message": "Snap! The line broke. Lost your %s." % lure.display_name, "species": hooked.species})
+			_rumble(1.0, 0.35)   # one last jolt as the line parts
 			return
 		"thrown":
 			_end({"result": "thrown", "message": "The %s threw the hook!" % hooked.species.display_name, "species": hooked.species})
@@ -643,6 +646,8 @@ func _fight(dt: float) -> void:
 
 func _end(result: Dictionary) -> void:
 	phase = Phase.DONE
+	_spike = 0.0
+	Input.stop_joy_vibration(0)
 	set_process(false)
 	visible = false
 	result["lure"] = result.get("lure", lure)
@@ -654,8 +659,44 @@ func _tap(p: Vector2, text: String) -> void:
 
 
 func _rumble(strength: float, dur: float) -> void:
+	if phase == Phase.FIGHT:
+		# During a fight the steady rumble is always running; add a spike on top.
+		_spike = maxf(_spike, strength)
+		_spike_t = maxf(_spike_t, dur)
+		return
 	if GameInput.using_pad:
 		Input.start_joy_vibration(0, strength * 0.6, strength, dur)
+
+
+## The fish on the line, felt through the controller for the whole fight:
+## a steady pull that grows with tension, thumps on runs and head shakes,
+## a buzz when the drag slips, and a hard edge in the red.
+func _fight_rumble(dt: float) -> void:
+	_spike_t = maxf(0.0, _spike_t - dt)
+	if _spike_t <= 0.0:
+		_spike = 0.0
+	if not GameInput.using_pad:
+		return
+	var t := clampf(fight.tension_frac(), 0.0, 1.2)
+	var strong := 0.2 + pow(minf(t, 1.0), 1.4) * 0.55   # never quiet while a fish is on
+	var weak := 0.12 + t * 0.45
+	match fight.mode:
+		FightLogic.Mode.RUN:
+			strong += 0.2 + 0.1 * sin(_t * 9.0)
+		FightLogic.Mode.SHAKE:
+			strong += 0.45 if sin(_t * 18.0) > 0.0 else 0.0
+		FightLogic.Mode.DIVE:
+			strong += 0.15
+		FightLogic.Mode.JUMP:
+			strong *= 0.35   # the line goes light while the fish is in the air
+			weak *= 0.35
+	if fight.slipping:
+		weak += 0.35 if sin(_t * 45.0) > 0.0 else 0.1   # drag clicking out
+	if t > 0.85:
+		strong += 0.3
+		weak += 0.25
+	strong += _spike
+	Input.start_joy_vibration(0, clampf(weak, 0.0, 1.0), clampf(strong, 0.0, 1.0), 0.12)
 
 
 # ---------------------------------------------------------------- prompts
