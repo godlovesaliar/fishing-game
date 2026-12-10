@@ -40,6 +40,25 @@ func drive(dt: float, input: Vector2) -> void:
 	_move(dt)
 
 
+## Tank controls (how the player drives): stick up / W is throttle forward, down is
+## reverse (slower), left and right turn the bow. Turning is slower when stopped.
+func drive_tank(dt: float, input: Vector2) -> void:
+	var cover_mult := 1.0
+	var cv := map.cover_at_tile(LakeMap.to_tile(position))
+	if cv == "weeds" or cv == "lily":
+		cover_mult = 0.45
+	var throttle := -input.y if absf(input.y) > 0.2 else 0.0
+	var turn := input.x if absf(input.x) > 0.2 else 0.0
+	var moving := clampf(absf(speed) / (max_speed * 0.3), 0.35, 1.0)
+	heading = wrapf(heading + turn * turn_rate * moving * dt * (1.0 if speed >= 0.0 else -1.0), -PI, PI)
+	var target := max_speed * throttle * cover_mult
+	if throttle < 0.0:
+		target *= 0.4
+	var rate := accel if absf(target) > absf(speed) else accel * 0.9
+	speed = move_toward(speed, target, rate * dt)
+	_move(dt)
+
+
 func coast(dt: float) -> void:
 	speed = move_toward(speed, 0.0, accel * 0.9 * dt)
 	_move(dt)
@@ -53,9 +72,9 @@ func _move(dt: float) -> void:
 	elif not _slide(dir, dt):
 		speed = 0.0
 	sprite.rotation = heading
-	if speed > loud_speed:
+	if absf(speed) > loud_speed:
 		GameState.add_noise(position)
-	if speed > 12.0 and (_wake.is_empty() or Vector2(_wake[-1][0]).distance_to(position) > 6.0):
+	if absf(speed) > 12.0 and (_wake.is_empty() or Vector2(_wake[-1][0]).distance_to(position) > 6.0):
 		_wake.append([position - dir * 14.0, 0.0])
 	for w in _wake:
 		w[1] += dt
@@ -93,7 +112,7 @@ func _slide(dir: Vector2, dt: float) -> bool:
 
 
 func is_loud() -> bool:
-	return speed > loud_speed
+	return absf(speed) > loud_speed
 
 
 func _draw() -> void:

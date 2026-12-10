@@ -56,8 +56,8 @@ func _physics_process(dt: float) -> void:
 			elif Input.is_action_just_pressed("interact"):
 				_interact()
 		State.BOAT:
-			boat.drive(dt, GameInput.move_vector())
-			if GameInput.move_vector().length() > 0.2:
+			boat.drive_tank(dt, GameInput.raw_move_vector())
+			if GameInput.raw_move_vector().length() > 0.2:
 				Camp.drain(Camp.DRAIN_BOAT * dt)
 			position = boat.position
 			_face(Vector2.from_angle(boat.heading))

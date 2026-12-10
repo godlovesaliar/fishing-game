@@ -113,6 +113,11 @@ func right_stick() -> Vector2:
 var move_rotation := 0.0
 
 
+## Stick / WASD as pressed, ignoring the camera (the boat's tank controls use this).
+func raw_move_vector() -> Vector2:
+	return Input.get_vector("move_left", "move_right", "move_up", "move_down")
+
+
 func move_vector() -> Vector2:
 	return Input.get_vector("move_left", "move_right", "move_up", "move_down").rotated(move_rotation)
 

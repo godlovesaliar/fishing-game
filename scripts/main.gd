@@ -231,9 +231,9 @@ func _motor_sound(dt: float) -> void:
 		_motor_on = false
 	_motor_warmup = maxf(0.0, _motor_warmup - dt)
 	var running := _motor_on and mode != Mode.UNDERWATER and _motor_warmup <= 0.0
-	var k := clampf(overworld.boat.speed / overworld.boat.max_speed, 0.0, 1.0) if running else 0.0
+	var k := clampf(absf(overworld.boat.speed) / overworld.boat.max_speed, 0.0, 1.0) if running else 0.0
 	Sfx.loop("motor_small_idle_loop", (1.0 - k) * 0.55 if running else 0.0)
-	Sfx.loop("motor_small_run_loop", k * 0.9 if running else 0.0, 0.85 + 0.35 * k)
+	Sfx.loop("motor_small_run_loop", k * 0.4 if running else 0.0, 0.85 + 0.35 * k)   # open throttle no louder than idle
 
 
 ## Sleeping: fade to night and back, then say how long and what time it is.
