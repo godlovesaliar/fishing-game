@@ -17,6 +17,17 @@ var help: HelpMenu
 var _menu_return: Mode = Mode.OVERWORLD
 var _grace := 0.0
 
+# Isometric 3D prototype: the same simulation drawn as a 3D scene.
+const LOOK_NAMES := ["Plain 3D", "Painterly", "Soft pixel"]
+const LOOK_ORDER := [1, 2, 0]   # cycle order of post_look.gdshader modes
+var iso: IsoWorld
+var post_layer: CanvasLayer
+var post: ColorRect
+var power_meter: Control
+var view_label: Label
+var view_3d := true
+var look := 1
+
 
 func _ready() -> void:
 	map_data = DB.maps[GameState.map_id]
@@ -30,6 +41,20 @@ func _ready() -> void:
 	overworld.cast_landed.connect(_on_cast_landed)
 	overworld.toast.connect(func(t): hud.toast(t))
 	overworld.shop_requested.connect(func(): _open_menu(shop))
+
+	iso = IsoWorld.new()
+	add_child(iso)
+	iso.build(overworld)
+	post_layer = CanvasLayer.new()
+	post_layer.layer = 0
+	add_child(post_layer)
+	post = ColorRect.new()
+	post.set_anchors_preset(Control.PRESET_FULL_RECT)
+	post.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var pm := ShaderMaterial.new()
+	pm.shader = load("res://assets/shaders/post_look.gdshader")
+	post.material = pm
+	post_layer.add_child(post)
 
 	var uw_layer := CanvasLayer.new()
 	uw_layer.layer = 1
@@ -48,6 +73,17 @@ func _ready() -> void:
 	ui_layer.add_child(ui_root)
 	hud = Hud.new()
 	ui_root.add_child(hud)
+	power_meter = Control.new()
+	power_meter.set_anchors_preset(Control.PRESET_FULL_RECT)
+	power_meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	power_meter.draw.connect(_draw_power_meter)
+	ui_root.add_child(power_meter)
+	view_label = UiTheme.shadow_label("")
+	view_label.position = Vector2(176, 13)
+	view_label.size = Vector2(300, 12)
+	view_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	view_label.add_theme_color_override("font_color", UiTheme.MUTED)
+	ui_root.add_child(view_label)
 	shop = ShopMenu.new()
 	tackle = TackleMenu.new()
 	fish_log = FishLogMenu.new()
@@ -59,6 +95,8 @@ func _ready() -> void:
 		m.closed.connect(_on_menu_closed.bind(m))
 
 	overworld.set_active(true)
+	set_view_3d(true)
+	set_look(1)
 	WorldClock.day_changed.connect(func(_d): GameState.save_game())
 	if loaded:
 		hud.toast("Welcome back to %s." % map_data.display_name)
@@ -68,6 +106,17 @@ func _ready() -> void:
 
 func _process(dt: float) -> void:
 	_grace = maxf(0.0, _grace - dt)
+	if mode != Mode.MENU:
+		if Input.is_action_just_pressed("toggle_view"):
+			set_view_3d(not view_3d)
+			hud.toast("3D isometric view" if view_3d else "2D top-down view (current slice)", 2.0)
+		elif Input.is_action_just_pressed("cycle_look"):
+			set_look(LOOK_ORDER[(LOOK_ORDER.find(look) + 1) % LOOK_ORDER.size()])
+			hud.toast("Look: " + LOOK_NAMES[look], 2.0)
+		elif Input.is_action_just_pressed("time_skip"):
+			WorldClock.minutes += 180.0
+			hud.toast("Skipped ahead to " + WorldClock.time_text(), 2.0)
+	_apply_views()
 	match mode:
 		Mode.OVERWORLD:
 			hud.set_prompts(overworld.prompts())
@@ -88,6 +137,46 @@ func _process(dt: float) -> void:
 			hud.set_prompts(underwater.prompts())
 		Mode.MENU:
 			hud.set_prompts([])
+
+
+## Switches between the 3D isometric prototype and the 2D top-down slice.
+func set_view_3d(on: bool) -> void:
+	view_3d = on
+	overworld.render_2d = not on
+	GameInput.move_rotation = -PI / 4.0 if on else 0.0
+	overworld.player.aim_target = iso.mouse_ground_px if on else Callable()
+	_apply_views()
+
+
+func set_look(m: int) -> void:
+	look = m
+	(post.material as ShaderMaterial).set_shader_parameter("mode", m)
+
+
+func _apply_views() -> void:
+	var lake_shown := not underwater.visible
+	overworld.visible = lake_shown and not view_3d
+	overworld.tint.visible = overworld.visible
+	var show_3d := lake_shown and view_3d
+	if iso.visible != show_3d:
+		iso.set_active(show_3d)
+	post_layer.visible = show_3d
+	view_label.text = "%s  [%s] %s  [%s] Look  [%s] +3 h" % [
+		("3D: " + LOOK_NAMES[look]) if view_3d else "2D slice",
+		GameInput.name_of("toggle_view"), "2D view" if view_3d else "3D view",
+		GameInput.name_of("cycle_look"), GameInput.name_of("time_skip")]
+	view_label.visible = lake_shown
+	power_meter.queue_redraw()
+
+
+func _draw_power_meter() -> void:
+	var p := overworld.player
+	if not view_3d or underwater.visible or p.state != Player.State.AIM:
+		return
+	var c: Vector2 = iso.angler_screen_pos()
+	var bar := Rect2(c + Vector2(-12, -4), Vector2(24, 4))
+	power_meter.draw_rect(bar, Color(0, 0, 0, 0.7))
+	power_meter.draw_rect(Rect2(bar.position + Vector2(1, 1), Vector2(22 * p.power, 2)), Color(1.0, 0.85, 0.3).lerp(Color(1, 0.4, 0.3), p.power))
 
 
 func _open_menu(m: MenuBase) -> void:

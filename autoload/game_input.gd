@@ -25,6 +25,10 @@ const BINDINGS := {
 	"fish_log": [[KEY_L], [], [JOY_BUTTON_BACK], []],
 	"cancel": [[KEY_ESCAPE], [], [JOY_BUTTON_B], []],
 	"help": [[KEY_F1, KEY_H], [], [JOY_BUTTON_START], []],
+	# Prototype comparison keys: 2D/3D view, the 3D look, and skipping ahead in time.
+	"toggle_view": [[KEY_V], [], [JOY_BUTTON_LEFT_STICK], []],
+	"cycle_look": [[KEY_C], [], [JOY_BUTTON_RIGHT_STICK], []],
+	"time_skip": [[KEY_T], [], [JOY_BUTTON_TOUCHPAD], []],
 }
 
 # PlayStation names. Godot reads buttons by position, so Cross is JOY_BUTTON_A,
@@ -33,11 +37,13 @@ const PAD_NAMES := {
 	"cast": "Cross", "reel": "R2", "rod": "R-Stick", "drag_down": "L1", "drag_up": "R1",
 	"interact": "Square", "tackle": "Triangle", "fish_log": "Create", "cancel": "Circle", "help": "Options",
 	"move": "L-Stick", "aim": "L-Stick", "hookset": "Cross / R-Stick", "accept": "Cross",
+	"toggle_view": "L3", "cycle_look": "R3", "time_skip": "Touchpad",
 }
 const KBM_NAMES := {
 	"cast": "Hold LMB", "reel": "LMB", "rod": "RMB", "drag_down": "Q", "drag_up": "E",
 	"interact": "F", "tackle": "Tab", "fish_log": "L", "cancel": "Esc", "help": "F1",
 	"move": "WASD", "aim": "Mouse", "hookset": "RMB", "accept": "Enter",
+	"toggle_view": "V", "cycle_look": "C", "time_skip": "T",
 }
 
 

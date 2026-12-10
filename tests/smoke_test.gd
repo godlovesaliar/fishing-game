@@ -24,6 +24,7 @@ func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(shots_dir))
 	main = load("res://scenes/main/main.tscn").instantiate()
 	root.add_child(main)
+	main.set_view_3d(false)   # the scripted walk below is laid out for the 2D map
 	var clock = root.get_node("WorldClock")
 	var gs = root.get_node("GameState")
 	clock.minutes = 6.5 * 60.0
@@ -45,9 +46,7 @@ func _run() -> void:
 	var map = ow.map
 	# walk a few frames to prove movement works
 	var start: Vector2 = p.position
-	Input.action_press("move_left")
-	await _frames(20)
-	Input.action_release("move_left")
+	await _hold("move_left", 20)
 	_expect(p.position.x < start.x, "player walks left")
 
 	# find the end of the dock
@@ -192,9 +191,45 @@ func _run() -> void:
 	clock.minutes = 20.0 * 60.0
 	await _frames(5)
 	await _shot("13_dusk")
+	await _iso_checks(clock)
 
 	print("\nsmoke test: %s" % ("PASS" if errors.is_empty() else "FAIL: " + ", ".join(errors)))
 	quit(0 if errors.is_empty() else 1)
+
+
+## The isometric 3D prototype: view switch, screen-relative movement, looks
+## and lighting through the day.
+func _iso_checks(clock) -> void:
+	await _tap_action("toggle_view")
+	await _frames(5)
+	_expect(main.view_3d and main.iso.visible and not main.overworld.visible, "L3 switches to the 3D view")
+	var p = main.overworld.player
+	if p.in_boat:
+		await _tap_action("interact")
+		await _frames(5)
+	var before: Vector2 = p.position
+	await _hold("move_up", 20)
+	var moved: Vector2 = p.position - before
+	_expect(moved.length() > 4.0 and moved.normalized().dot(Vector2(-1, -1).normalized()) > 0.7, "stick up walks up the screen in 3D (%s)" % moved)
+	for look in [1, 2, 0]:
+		main.set_look(look)
+		for h in [6.0, 12.0, 19.5, 23.0]:
+			clock.minutes = h * 60.0
+			await _frames(4)
+			await _shot("iso_%s_%02d" % [main.LOOK_NAMES[look].to_lower().replace(" ", "_"), int(h)])
+	main.set_look(1)
+	await _tap_action("toggle_view")
+	await _frames(3)
+	_expect(not main.view_3d and main.overworld.visible, "L3 switches back to 2D")
+
+
+## Holds an action for n frames. Re-pressed every frame because a windowed run
+## that loses focus releases held actions.
+func _hold(action: String, n: int) -> void:
+	for i in n:
+		Input.action_press(action)
+		await process_frame
+	Input.action_release(action)
 
 
 func _tap_action(action: String) -> void:

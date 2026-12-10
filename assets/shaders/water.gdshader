@@ -1,12 +1,13 @@
 shader_type spatial;
 // Soft stylized lake water. Vertex color: r = depth (0 shallow .. 1 deep),
 // g = shoreline (1 at the shore) for a band of foam.
-render_mode blend_mix, depth_draw_opaque, cull_back;
+render_mode blend_mix, depth_draw_opaque, cull_disabled;
 
-uniform vec3 shallow_color : source_color = vec3(0.36, 0.55, 0.52);
-uniform vec3 deep_color : source_color = vec3(0.10, 0.20, 0.26);
+uniform vec3 shallow_color : source_color = vec3(0.42, 0.54, 0.48);
+uniform vec3 deep_color : source_color = vec3(0.20, 0.31, 0.33);
 uniform vec3 foam_color : source_color = vec3(0.86, 0.88, 0.84);
 uniform float light_mix = 1.0;
+uniform float sky = 1.0;   // set from the time of day
 
 varying float v_depth;
 varying float v_shore;
@@ -28,6 +29,7 @@ void fragment() {
 	c = mix(c, foam_color, foam * 0.55);
 	ALBEDO = c;
 	ALPHA = mix(0.62, 0.94, smoothstep(0.0, 0.6, v_depth)) * (1.0 - foam * 0.2);
+	EMISSION = c * 0.22 * sky;   // the lake holds a little sky light
 	ROUGHNESS = 0.25;
 	SPECULAR = 0.35;
 }

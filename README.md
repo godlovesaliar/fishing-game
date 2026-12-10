@@ -20,6 +20,24 @@ design doc.
 The window opens at 1440x810 (3x the 480x270 base resolution) and scales in
 whole steps so the pixels stay crisp.
 
+## Isometric 3D prototype (branch `iso-3d-prototype`)
+
+This branch tries the new visual direction: the lake drawn as low-poly 3D
+from a fixed isometric camera, with soft light, dawn fog and day/night
+lighting, and a screen filter over it. The underwater view stays 2D. The
+same game runs underneath both views, so you can switch back and forth.
+
+| Action | PlayStation controller | Keyboard |
+|---|---|---|
+| Switch 3D isometric / 2D top-down | L3 (press left stick) | V |
+| Cycle look: Painterly, Soft pixel, Plain 3D | R3 (press right stick) | C |
+| Skip ahead 3 hours (see dawn, dusk, night) | Touchpad | T |
+| Zoom (3D) | | Mouse wheel |
+
+In 3D the stick moves relative to the screen. `godot -s tests/iso_shots.gd`
+saves comparison screenshots of each look at dawn, noon, dusk and night to
+`tests/screenshots/`.
+
 ## Controls
 
 A PlayStation controller is primary; keyboard and mouse work fully. On-screen

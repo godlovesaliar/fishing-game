@@ -11,10 +11,11 @@ const H_RAMP := 0.04
 const SHORE_H := -0.09
 const BED_SCALE := 0.2
 const DOCK_H := 0.36
+const MARGIN := 10   # tiles of woods drawn past the map edge so the camera never sees the void
 
-const C_GRASS := Color(0.40, 0.47, 0.30)
-const C_GRASS2 := Color(0.45, 0.50, 0.32)
-const C_SAND := Color(0.70, 0.64, 0.50)
+const C_GRASS := Color(0.36, 0.42, 0.27)
+const C_GRASS2 := Color(0.38, 0.43, 0.28)
+const C_SAND := Color(0.62, 0.57, 0.45)
 const C_PATH := Color(0.52, 0.43, 0.32)
 const C_RAMP := Color(0.55, 0.55, 0.52)
 const C_BED := Color(0.50, 0.46, 0.35)
@@ -172,7 +173,7 @@ func _build_env() -> void:
 	env.background_color = Color(0.7, 0.75, 0.78)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.55, 0.6, 0.65)
-	env.ambient_light_energy = 0.8
+	env.ambient_light_energy = 0.5
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.fog_enabled = true
 	env.fog_density = 0.02
@@ -191,15 +192,15 @@ func _update_lighting() -> void:
 	var h := WorldClock.hour()
 	# key times: [hour, sun color, sun energy, ambient color, fog color, fog density]
 	var keys := [
-		[0.0, Color(0.55, 0.62, 0.9), 0.18, Color(0.16, 0.2, 0.32), Color(0.07, 0.09, 0.14), 0.02],
-		[4.5, Color(0.55, 0.62, 0.9), 0.15, Color(0.18, 0.21, 0.32), Color(0.1, 0.12, 0.18), 0.03],
-		[6.0, Color(1.0, 0.72, 0.52), 0.55, Color(0.5, 0.46, 0.52), Color(0.78, 0.74, 0.72), 0.075],
-		[8.0, Color(1.0, 0.9, 0.78), 0.95, Color(0.55, 0.57, 0.62), Color(0.76, 0.79, 0.8), 0.03],
-		[12.0, Color(1.0, 0.97, 0.9), 1.15, Color(0.58, 0.62, 0.67), Color(0.74, 0.79, 0.83), 0.012],
-		[17.0, Color(1.0, 0.9, 0.75), 1.0, Color(0.56, 0.57, 0.6), Color(0.74, 0.76, 0.78), 0.015],
-		[19.3, Color(1.0, 0.58, 0.38), 0.6, Color(0.46, 0.38, 0.44), Color(0.6, 0.48, 0.48), 0.03],
-		[21.0, Color(0.55, 0.62, 0.9), 0.2, Color(0.2, 0.22, 0.34), Color(0.12, 0.13, 0.2), 0.03],
-		[24.0, Color(0.55, 0.62, 0.9), 0.18, Color(0.16, 0.2, 0.32), Color(0.07, 0.09, 0.14), 0.02],
+		[0.0, Color(0.55, 0.62, 0.9), 0.18, Color(0.16, 0.2, 0.32), Color(0.07, 0.09, 0.14), 0.01],
+		[4.5, Color(0.55, 0.62, 0.9), 0.15, Color(0.18, 0.21, 0.32), Color(0.1, 0.12, 0.18), 0.015],
+		[6.0, Color(1.0, 0.72, 0.52), 0.55, Color(0.5, 0.46, 0.52), Color(0.74, 0.71, 0.7), 0.05],
+		[8.0, Color(1.0, 0.9, 0.78), 0.95, Color(0.55, 0.57, 0.62), Color(0.72, 0.75, 0.77), 0.015],
+		[12.0, Color(1.0, 0.97, 0.9), 1.15, Color(0.58, 0.62, 0.67), Color(0.7, 0.75, 0.8), 0.004],
+		[17.0, Color(1.0, 0.9, 0.75), 1.0, Color(0.56, 0.57, 0.6), Color(0.7, 0.72, 0.75), 0.005],
+		[19.3, Color(1.0, 0.58, 0.38), 0.6, Color(0.46, 0.38, 0.44), Color(0.55, 0.45, 0.46), 0.012],
+		[21.0, Color(0.55, 0.62, 0.9), 0.2, Color(0.2, 0.22, 0.34), Color(0.12, 0.13, 0.2), 0.012],
+		[24.0, Color(0.55, 0.62, 0.9), 0.18, Color(0.16, 0.2, 0.32), Color(0.07, 0.09, 0.14), 0.01],
 	]
 	var a: Array = keys[0]
 	var b: Array = keys[1]
@@ -223,8 +224,10 @@ func _update_lighting() -> void:
 	sun.light_energy = sun_e
 	env.ambient_light_color = amb
 	env.fog_light_color = fog
-	env.fog_density = dens
+	env.fog_density = dens * 0.4   # the Compatibility renderer's fog reads heavy
 	env.background_color = fog
+	if water_mat:
+		water_mat.set_shader_parameter("sky", clampf(sun_e, 0.0, 1.0))
 	# sun path: rises east (+x), sets west; the moon stands in at night
 	var day := clampf((h - 5.0) / 16.0, 0.0, 1.0)
 	var ang := day * PI
@@ -246,8 +249,8 @@ func _build_terrain() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_smooth_group(0xFFFFFFFF)   # flat-shaded low poly
-	for y in map.height:
-		for x in map.width:
+	for y in range(-MARGIN, map.height + MARGIN):
+		for x in range(-MARGIN, map.width + MARGIN):
 			var t := Vector2i(x, y)
 			var col := _tile_color(t)
 			var a := Vector3(x, corner_h(x, y), y)
@@ -266,7 +269,7 @@ func _build_terrain() -> void:
 
 func _tile_color(t: Vector2i) -> Color:
 	var c := map.char_at(t)
-	var n := _rng.randf_range(-0.025, 0.025)
+	var n := _rng.randf_range(-0.012, 0.012)
 	var col: Color
 	if _wet(t):
 		var d := map.depth_at_tile(t) / 7.5
@@ -321,6 +324,7 @@ func _build_water() -> void:
 func _vc_material(unshaded := false) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true   # palette constants are picked in sRGB
 	m.roughness = 1.0
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	if unshaded:
@@ -382,9 +386,11 @@ func _build_trees() -> void:
 	var c_leaf := []
 	var x_trunk := []
 	var c_trunk := []
-	for y in map.height:
-		for x in map.width:
+	for y in range(-MARGIN, map.height + MARGIN):
+		for x in range(-MARGIN, map.width + MARGIN):
 			if map.char_at(Vector2i(x, y)) != "T":
+				continue
+			if not map.in_bounds(Vector2i(x, y)) and _rng.randf() < 0.35:
 				continue
 			var p := Vector3(x + 0.5 + _rng.randf_range(-0.2, 0.2), 0.0, y + 0.5 + _rng.randf_range(-0.2, 0.2))
 			p.y = ground_h(p.x, p.z)
@@ -748,19 +754,16 @@ func _draw_lines() -> void:
 		var c := to3(r.pos, 0.03)
 		var rad := (0.05 + k * 0.45) if r.kind == "swirl" else (0.1 + k * 0.5)
 		if not have:
-			lines.surface_begin(Mesh.PRIMITIVE_LINES)
+			lines.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 			have = true
 		var col := Color(1, 1, 1, 0.55 * (1.0 - k))
 		for i in 12:
 			var a0 := TAU * i / 12.0
 			var a1 := TAU * (i + 1) / 12.0
-			lines.surface_set_color(col)
-			lines.surface_add_vertex(c + Vector3(cos(a0), 0, sin(a0)) * rad)
-			lines.surface_set_color(col)
-			lines.surface_add_vertex(c + Vector3(cos(a1), 0, sin(a1)) * rad)
+			_seg(c + Vector3(cos(a0), 0, sin(a0)) * rad, c + Vector3(cos(a1), 0, sin(a1)) * rad, col)
 	if p.state == Player.State.AIM:
 		if not have:
-			lines.surface_begin(Mesh.PRIMITIVE_LINES)
+			lines.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 			have = true
 		var origin := player_model.position + Vector3(0, 0.05, 0)
 		var dist: float = p.cast_distance(p.power) / LakeMap.TILE
@@ -772,10 +775,7 @@ func _draw_lines() -> void:
 			var col := Color(1, 1, 1, 0.9) if d0 < dist else Color(1, 1, 1, 0.25)
 			var q := origin + dir * d0
 			q.y = 0.05
-			lines.surface_set_color(col)
-			lines.surface_add_vertex(q)
-			lines.surface_set_color(col)
-			lines.surface_add_vertex(q + dir * 0.18)
+			_seg(q, q + dir * 0.18, col)
 		var land := origin + dir * dist
 		land.y = 0.04
 		var water: bool = map.is_water(LakeMap.to_tile(to_px(land)))
@@ -783,24 +783,26 @@ func _draw_lines() -> void:
 		for i in 16:
 			var a0 := TAU * i / 16.0
 			var a1 := TAU * (i + 1) / 16.0
-			lines.surface_set_color(mc)
-			lines.surface_add_vertex(land + Vector3(cos(a0), 0, sin(a0)) * 0.25)
-			lines.surface_set_color(mc)
-			lines.surface_add_vertex(land + Vector3(cos(a1), 0, sin(a1)) * 0.25)
+			_seg(land + Vector3(cos(a0), 0, sin(a0)) * 0.25, land + Vector3(cos(a1), 0, sin(a1)) * 0.25, mc)
 	elif p.state == Player.State.FLIGHT:
 		if not have:
-			lines.surface_begin(Mesh.PRIMITIVE_LINES)
+			lines.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 			have = true
 		var tip := player_model.position + Vector3(0, 1.0, 0)
 		var fp: Vector2 = p.flight_point()
 		var t := clampf(p._flight_t / Player.FLIGHT_TIME, 0.0, 1.0)
 		var lp := to3(p._flight_from.lerp(p._flight_to, t), 0.1 + sin(t * PI) * 1.5)
-		lines.surface_set_color(Color(1, 1, 1, 0.7))
-		lines.surface_add_vertex(tip)
-		lines.surface_set_color(Color(1, 1, 1, 0.7))
-		lines.surface_add_vertex(lp)
+		_seg(tip, lp, Color(1, 1, 1, 0.7))
 	if have:
 		lines.surface_end()
+
+
+## A line segment as a thin camera-facing quad, so it survives the look filters.
+func _seg(a: Vector3, b: Vector3, col: Color, w: float = 0.06) -> void:
+	var side := (b - a).cross(camera.global_transform.basis.z).normalized() * w
+	for v in [a - side, b - side, b + side, a - side, b + side, a + side]:
+		lines.surface_set_color(col)
+		lines.surface_add_vertex(v)
 
 
 ## Screen position (canvas coords) above the angler, for the power meter.
