@@ -57,6 +57,7 @@ func build(overworld: Overworld) -> void:
 	_build_cover()
 	_build_dock()
 	_build_shop()
+	_build_roadside()
 	boat_model = _make_boat()
 	add_child(boat_model)
 	player_model = _make_angler()
@@ -121,6 +122,10 @@ func _land_h(c: String) -> float:
 			return H_PATH
 		"R":
 			return H_RAMP
+		"=", "Z":
+			return H_PATH
+		"M":
+			return H_SAND
 	return H_GRASS
 
 
@@ -228,6 +233,7 @@ func _update_lighting() -> void:
 	env.background_color = fog
 	if water_mat:
 		water_mat.set_shader_parameter("sky", clampf(sun_e, 0.0, 1.0))
+		water_mat.set_shader_parameter("sky_tint", fog)
 	# sun path: rises east (+x), sets west; the moon stands in at night
 	var day := clampf((h - 5.0) / 16.0, 0.0, 1.0)
 	var ang := day * PI
@@ -286,6 +292,14 @@ func _tile_color(t: Vector2i) -> Color:
 				col = C_RAMP
 			",":
 				col = C_GRASS2
+			"=":
+				col = Color(0.33, 0.33, 0.32)   # old asphalt
+			"Z":
+				col = Color(0.55, 0.54, 0.5)    # concrete dam
+			"M":
+				col = Color(0.42, 0.42, 0.27)   # bog and shrub fen
+			"C":
+				col = Color(0.27, 0.33, 0.22)   # dark cedar-swamp moss
 			_:
 				col = C_GRASS if _rng.randf() < 0.7 else C_GRASS2
 	return Color(col.r + n, col.g + n, col.b + n)
@@ -316,6 +330,10 @@ func _build_water() -> void:
 	mi.mesh = st.commit()
 	water_mat = ShaderMaterial.new()
 	water_mat.shader = load("res://assets/shaders/water.gdshader")
+	if ow.map_data:
+		water_mat.set_shader_parameter("shallow_color", ow.map_data.water_shallow)
+		water_mat.set_shader_parameter("deep_color", ow.map_data.water_deep)
+		water_mat.set_shader_parameter("clear_alpha", lerpf(0.92, 0.6, ow.map_data.clarity))
 	mi.material_override = water_mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
@@ -388,7 +406,25 @@ func _build_trees() -> void:
 	var c_trunk := []
 	for y in range(-MARGIN, map.height + MARGIN):
 		for x in range(-MARGIN, map.width + MARGIN):
-			if map.char_at(Vector2i(x, y)) != "T":
+			var tc := map.char_at(Vector2i(x, y))
+			if tc == "C":
+				# Atlantic white cedar: tall, narrow, dark blue-green spires, packed tight
+				for k in 2:
+					if _rng.randf() < 0.35:
+						continue
+					var cp := Vector3(x + _rng.randf_range(0.15, 0.85), 0.0, y + _rng.randf_range(0.15, 0.85))
+					cp.y = ground_h(cp.x, cp.z)
+					var cs := _rng.randf_range(0.8, 1.3)
+					var crot := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(cs * 0.55, cs * 1.5, cs * 0.55))
+					var cg := Color(0.13, 0.22, 0.19).lightened(_rng.randf_range(0.0, 0.08))
+					x_trunk.append(Transform3D(Basis.IDENTITY.scaled(Vector3(cs, cs, cs)), cp + Vector3(0, 0.3 * cs, 0)))
+					c_trunk.append(Color(0.38, 0.3, 0.24))
+					x_lo.append(Transform3D(crot, cp + Vector3(0, 0.9 * cs, 0)))
+					c_lo.append(cg)
+					x_hi.append(Transform3D(crot, cp + Vector3(0, 1.6 * cs, 0)))
+					c_hi.append(cg.lightened(0.04))
+				continue
+			if tc != "T":
 				continue
 			if not map.in_bounds(Vector2i(x, y)) and _rng.randf() < 0.35:
 				continue
@@ -532,6 +568,8 @@ func _build_dock() -> void:
 			if y < far_y:
 				far_y = y
 				lantern_at = Vector3(x + 0.85, DOCK_H, y + 0.15)
+	if xp.is_empty():
+		return
 	_multimesh(plank, xp, cp)
 	_multimesh(post, xs, cs)
 	# lantern post at the end of the dock
@@ -723,7 +761,8 @@ func _process(dt: float) -> void:
 	else:
 		player_model.scale = Vector3.ONE
 		var tile := LakeMap.to_tile(p.position)
-		ppos.y = DOCK_H + 0.04 if map.char_at(tile) == "D" else ground_h(ppos.x, ppos.z)
+		var under := map.char_at(tile)
+		ppos.y = DOCK_H + 0.04 if under == "D" else (H_PATH + 0.06 if under == "U" else ground_h(ppos.x, ppos.z))
 		moving = player_model.position.distance_to(ppos) > 0.005
 	var body: Node3D = player_model.get_node("Body")
 	body.position.y = absf(sin(_t * 11.0)) * 0.035 if moving else 0.0
@@ -808,3 +847,86 @@ func _seg(a: Vector3, b: Vector3, col: Color, w: float = 0.06) -> void:
 ## Screen position (canvas coords) above the angler, for the power meter.
 func angler_screen_pos() -> Vector2:
 	return camera.unproject_position(player_model.position + Vector3(0, 1.1, 0))
+
+
+# ------------------------------------------------------------ roads, culvert, swamp
+
+## Road deck over the culvert, guardrails along the water, stepping stones down to it,
+## cedar-swamp reeds on the bog.
+func _build_roadside() -> void:
+	var road_chars := "=UZ"
+	var deck := BoxMesh.new()
+	deck.size = Vector3(1.0, 0.12, 1.0)
+	var rail := BoxMesh.new()
+	rail.size = Vector3(1.0, 0.07, 0.04)   # stretched between posts
+	var post := BoxMesh.new()
+	post.size = Vector3(0.05, 0.32, 0.05)
+	var stone := CylinderMesh.new()
+	stone.top_radius = 0.14
+	stone.bottom_radius = 0.17
+	stone.height = 0.05
+	stone.radial_segments = 6
+	stone.rings = 1
+	var reed := BoxMesh.new()
+	reed.size = Vector3(0.02, 0.4, 0.02)
+	var xd := []
+	var cd := []
+	var xr := []
+	var cr := []
+	var xpost := []
+	var cpost := []
+	var xs := []
+	var cs := []
+	var xreed := []
+	var creed := []
+	var rail_pts: Array[Vector3] = []
+	for y in map.height:
+		for x in map.width:
+			var t := Vector2i(x, y)
+			var c := map.char_at(t)
+			if c == "U":   # the road continues over the culvert, with a concrete headwall
+				xd.append(Transform3D(Basis.IDENTITY, Vector3(x + 0.5, H_PATH - 0.05, y + 0.5)))
+				cd.append(Color(0.33, 0.33, 0.32))
+			if road_chars.contains(c):
+				for n in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					var nc := map.char_at(t + n)
+					if road_chars.contains(nc) or nc == "p" or nc == "@" or not _near_water(t + n, 2):
+						continue
+					rail_pts.append(Vector3(x + 0.5 + n.x * 0.45, H_PATH, y + 0.5 + n.y * 0.45))
+			elif c == "p" and _near_water(t, 3):
+				var p := Vector3(x + 0.5 + _rng.randf_range(-0.15, 0.15), 0, y + 0.5 + _rng.randf_range(-0.15, 0.15))
+				p.y = ground_h(p.x, p.z) + 0.02
+				xs.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU), p))
+				cs.append(Color(0.62, 0.6, 0.56))
+			elif c == "M":
+				for k in 6:
+					var p := Vector3(x + _rng.randf(), 0, y + _rng.randf())
+					p.y = ground_h(p.x, p.z) + 0.18
+					var tilt := Basis(Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)).normalized(), _rng.randf_range(0.0, 0.3))
+					xreed.append(Transform3D(tilt, p))
+					creed.append(Color(0.52, 0.5, 0.3).lerp(Color(0.35, 0.42, 0.25), _rng.randf()))
+	# steel guardrail along the water side of the roads: posts, and rails joining near posts
+	var rail_c := Color(0.58, 0.6, 0.6)
+	for i in rail_pts.size():
+		var a := rail_pts[i]
+		xpost.append(Transform3D(Basis.IDENTITY, a + Vector3(0, 0.15, 0)))
+		cpost.append(Color(0.5, 0.51, 0.5))
+		for j in range(i + 1, rail_pts.size()):
+			var b := rail_pts[j]
+			var d := a.distance_to(b)
+			if d > 0.2 and d < 1.5:
+				var dir := (b - a) / d
+				var side := dir.cross(Vector3.UP).normalized()
+				xr.append(Transform3D(Basis(dir * d, Vector3.UP, side), (a + b) * 0.5 + Vector3(0, 0.26, 0)))
+				cr.append(rail_c)
+	for pair in [[deck, xd, cd], [rail, xr, cr], [post, xpost, cpost], [stone, xs, cs], [reed, xreed, creed]]:
+		if not (pair[1] as Array).is_empty():
+			_multimesh(pair[0], pair[1], pair[2])
+
+
+func _near_water(t: Vector2i, r: int) -> bool:
+	for dy in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			if map.is_water(t + Vector2i(dx, dy)):
+				return true
+	return false

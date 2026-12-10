@@ -26,6 +26,10 @@ const FISH_COLORS := {
 	"largemouth": [Color(0.36, 0.43, 0.25), Color(0.80, 0.80, 0.66), Color(0.17, 0.2, 0.13)],
 	"smallmouth": [Color(0.50, 0.42, 0.26), Color(0.78, 0.72, 0.58), Color(0.27, 0.21, 0.13)],
 	"black_crappie": [Color(0.46, 0.48, 0.42), Color(0.78, 0.78, 0.72), Color(0.18, 0.2, 0.17)],
+	"chain_pickerel": [Color(0.37, 0.45, 0.25), Color(0.8, 0.78, 0.6), Color(0.15, 0.2, 0.1)],
+	"yellow_perch": [Color(0.66, 0.6, 0.27), Color(0.88, 0.85, 0.66), Color(0.2, 0.22, 0.1)],
+	"brown_bullhead": [Color(0.33, 0.26, 0.18), Color(0.66, 0.6, 0.48), Color(0.17, 0.13, 0.1)],
+	"banded_sunfish": [Color(0.4, 0.39, 0.27), Color(0.68, 0.65, 0.5), Color(0.1, 0.11, 0.08)],
 }
 
 var iso: IsoWorld
@@ -183,8 +187,8 @@ func _build_water() -> void:
 	front.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var surf := SurfaceTool.new()
 	surf.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var shallow := Color(0.36, 0.5, 0.48)
-	var deep := Color(0.1, 0.18, 0.22)
+	var shallow: Color = uw.map_data.water_shallow.darkened(0.1)
+	var deep: Color = uw.map_data.water_deep.darkened(0.3)
 	var x := -STEP * 6.0
 	while x < uw.world_w + STEP * 6.0:
 		var x2 := x + STEP
@@ -203,7 +207,7 @@ func _build_water() -> void:
 				var bot1 := shallow.lerp(deep, k1)
 				var bot2 := shallow.lerp(deep, k2)
 				if st_z[2] == 0.0:   # front tint: clear near the top, murkier down deep
-					top_c = Color(0.3, 0.45, 0.45, 0.12)
+					top_c = Color(shallow, 0.12)
 					bot1 = Color(deep, lerpf(0.15, 0.5, k1))
 					bot2 = Color(deep, lerpf(0.15, 0.5, k2))
 				var bb1 := y1 if st_z[2] == 0.0 else UnderwaterView.H + 40.0
@@ -218,7 +222,7 @@ func _build_water() -> void:
 				for pair in [[p1, top_c], [p2, top_c], [q2, bot2], [p1, top_c], [q2, bot2], [q1, bot1]]:
 					st.set_color(pair[1])
 					st.add_vertex(pair[0])
-			var sc := Color(0.34, 0.45, 0.45)
+			var sc: Color = uw.map_data.water_shallow.darkened(0.15)
 			_quad(surf, Vector3(s1.x, 0, Z_BACK - 3.0), Vector3(s2.x, 0, Z_BACK - 3.0), Vector3(s2.x, 0, Z_FRONT), Vector3(s1.x, 0, Z_FRONT), sc)
 		x = x2
 	var mb := MeshInstance3D.new()
@@ -400,9 +404,13 @@ func _make_fish(f: FishActor) -> Node3D:
 	var depth := (tex.get_height() if tex else 13) * sc * S * 0.8
 	_sphere(body, 0.5, Vector3.ZERO, cols[0], Vector3(length * 0.82, depth, depth * 0.55))
 	_sphere(body, 0.5, Vector3(0, -depth * 0.18, 0), cols[1], Vector3(length * 0.7, depth * 0.65, depth * 0.5))
-	if String(f.species.id) == "largemouth":   # dark lateral band
+	var sid := String(f.species.id)
+	if sid == "largemouth":   # dark lateral band
 		_box(body, Vector3(length * 0.6, depth * 0.14, depth * 0.57), Vector3(0, 0, 0), cols[2])
-	elif String(f.species.id) == "smallmouth":  # faint vertical bars
+	elif sid == "brown_bullhead":   # whiskers
+		for k in 3:
+			_box(body, Vector3(length * 0.14, depth * 0.03, depth * 0.03), Vector3(length * 0.48, depth * (0.1 - k * 0.15), depth * 0.15), cols[2])
+	elif sid == "smallmouth" or sid == "yellow_perch" or sid == "banded_sunfish":  # vertical bars
 		for k in 4:
 			_box(body, Vector3(length * 0.05, depth * 0.55, depth * 0.5), Vector3((k - 1.5) * length * 0.14, depth * 0.05, 0), cols[2])
 	else:                                       # crappie speckles

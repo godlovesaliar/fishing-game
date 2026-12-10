@@ -1,0 +1,393 @@
+"""Builds data/maps/turner_pond.txt from the traced map sketch.
+
+Turner Pond (Three Mile Pond), Dartmouth / New Bedford, MA. The water outline comes from
+docs/reference/turner-pond/turner_pond_map_sketch.png (traced from Booker's map screenshot):
+light blue = main pond (A), mid blue = west pond (B), dark blue = the Swimming Hole (C).
+Roads, depths and cover follow the Turner Pond map brief; depths are game design, not survey
+data (average about 4 ft, deepest about 20 ft in the Swimming Hole).
+
+Real size is about 1.0 x 1.4 km; one tile here is about 11 m of real pond, so the map is
+compressed about 1:4.5 into 2.5 m game tiles. Shapes are kept.
+
+Run from the repo root (needs Pillow):  python tools/gen_turner_pond.py
+"""
+import os
+import random
+from collections import deque
+
+from PIL import Image
+
+ROOT = os.path.join(os.path.dirname(__file__), "..")
+SKETCH = os.path.join(ROOT, "docs", "reference", "turner-pond", "turner_pond_map_sketch.png")
+OUT = os.path.join(ROOT, "data", "maps", "turner_pond.txt")
+
+X0, Y0, X1, Y1 = 150, 10, 1390, 1610     # crop of the sketch, in sketch pixels
+S = 13                                   # sketch pixels per tile
+W = (X1 - X0) // S
+H = (Y1 - Y0) // S
+rng = random.Random(1949)                # the year the dam went in
+
+COL_A = (120, 170, 200)
+COL_B = (95, 145, 190)
+COL_C = (50, 95, 150)
+COL_LINE = (40, 60, 120)                 # the inferred old river channel
+COL_LAND = (222, 232, 214)
+
+
+def near(c, ref, tol=12):
+    return all(abs(a - b) <= tol for a, b in zip(c, ref))
+
+
+def tile_of(xs, ys):
+    return (int((xs - X0) / S), int((ys - Y0) / S))
+
+
+def line_tiles(pts, width=1):
+    """Tiles along a polyline given in sketch pixels."""
+    out = set()
+    for (xa, ya), (xb, yb) in zip(pts, pts[1:]):
+        steps = int(max(abs(xb - xa), abs(yb - ya)) / 3) + 1
+        for i in range(steps + 1):
+            t = i / steps
+            tx, ty = tile_of(xa + (xb - xa) * t, ya + (yb - ya) * t)
+            for dx in range(width):
+                for dy in range(width):
+                    out.add((tx + dx, ty + dy))
+    return {(x, y) for x, y in out if 0 <= x < W and 0 <= y < H}
+
+
+# Roads from Booker's map (Google map coordinates x2 = sketch pixels).
+SHAWMUT = [(510, 830), (600, 940), (980, 1300), (1120, 1520)]
+HIGH_HILL = [(160, 0), (510, 830)]
+NEW_PLAINVILLE = [(1422, 1070), (1180, 1150), (960, 1300), (690, 1500)]
+OLD_PLAINVILLE = [(0, 1490), (400, 1570), (660, 1530), (980, 1470), (1422, 1400)]
+FIRE_LANE = [(0, 760), (500, 820)]
+RIVER = [(760, 80), (780, 400), (750, 680), (640, 920), (520, 1040), (480, 1280), (410, 1570)]
+CROSSING = (600, 950)
+CHANNEL = (540, 1185)       # the 12 ft channel to the Swimming Hole (place to confirm with Booker)
+DAM = (410, 1570)
+LEGEND = (575, 1290)        # the deep end of the Swimming Hole
+
+
+def classify():
+    im = Image.open(SKETCH).convert("RGB")
+    region = [[None] * W for _ in range(H)]   # "A", "B", "C" or None for land
+    for ty in range(H):
+        for tx in range(W):
+            counts = {"A": 0, "B": 0, "C": 0, "line": 0, "land": 0}
+            for py in range(Y0 + ty * S, Y0 + ty * S + S, 2):
+                for px in range(X0 + tx * S, X0 + tx * S + S, 2):
+                    c = im.getpixel((px, py))
+                    if near(c, COL_A):
+                        counts["A"] += 1
+                    elif near(c, COL_B):
+                        counts["B"] += 1
+                    elif near(c, COL_C, 16):
+                        counts["C"] += 1
+                    elif near(c, COL_LINE, 20):
+                        counts["line"] += 1
+                    elif near(c, COL_LAND, 10) or near(c, (170, 200, 215), 10) or near(c, (200, 200, 200), 10):
+                        counts["land"] += 1
+            water = counts["A"] + counts["B"] + counts["C"] + counts["line"]
+            if water > counts["land"] and water > 0:
+                best = max(("A", "B", "C"), key=lambda k: counts[k])
+                region[ty][tx] = best if counts[best] > 0 else "?"
+    # river-line-only tiles take a neighbor's region
+    for ty in range(H):
+        for tx in range(W):
+            if region[ty][tx] == "?":
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1)):
+                    r = region[ty + dy][tx + dx] if 0 <= tx + dx < W and 0 <= ty + dy < H else None
+                    if r in ("A", "B", "C"):
+                        region[ty][tx] = r
+                        break
+                else:
+                    region[ty][tx] = "A"
+    return region
+
+
+def drop_specks(region, min_size=6):
+    seen = set()
+    for ty in range(H):
+        for tx in range(W):
+            if region[ty][tx] and (tx, ty) not in seen:
+                comp, q = [], deque([(tx, ty)])
+                seen.add((tx, ty))
+                while q:
+                    x, y = q.popleft()
+                    comp.append((x, y))
+                    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                        n = (x + dx, y + dy)
+                        if 0 <= n[0] < W and 0 <= n[1] < H and n not in seen and region[n[1]][n[0]]:
+                            seen.add(n)
+                            q.append(n)
+                if len(comp) < min_size:
+                    for x, y in comp:
+                        region[y][x] = None
+
+
+def dist_to_land(region):
+    dist = [[0] * W for _ in range(H)]
+    q = deque()
+    for y in range(H):
+        for x in range(W):
+            if region[y][x]:
+                dist[y][x] = 10**6
+            else:
+                q.append((x, y))
+    while q:
+        x, y = q.popleft()
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nx, ny = x + dx, y + dy
+            if 0 <= nx < W and 0 <= ny < H and dist[ny][nx] > dist[y][x] + 1:
+                dist[ny][nx] = dist[y][x] + 1
+                q.append((nx, ny))
+    return dist
+
+
+def main():
+    region = classify()
+    drop_specks(region)
+
+    # The wooded strip between the West pond and the Swimming Hole is thinner than a tile in
+    # the sketch: keep at least one tile of land wherever the two touch.
+    strip = [(x, y) for y in range(H) for x in range(W) if region[y][x] == "B" and any(
+        0 <= x + dx < W and 0 <= y + dy < H and region[y + dy][x + dx] == "C"
+        for dx in (-1, 0, 1) for dy in (-1, 0, 1))]
+    for x, y in strip:
+        region[y][x] = None
+    # The 12 ft channel: one tile of water from the Swimming Hole west to the West pond.
+    cx, cy = tile_of(*CHANNEL)
+    x = cx
+    while x < W - 1 and region[cy][x] != "C":
+        x += 1
+    while x > 0 and region[cy][x - 1] != "B":
+        x -= 1
+        region[cy][x] = "C"
+    # The neck under Shawmut Ave: water runs through the culvert from the West pond to the main pond.
+    for (x, y) in line_tiles([(578, 968), (628, 922)], 2):
+        if region[y][x] is None:
+            region[y][x] = "B" if X0 + x * S < 600 else "A"
+    # outlet stream below the dam, and the inlet above the north tip
+    dx_, dy_ = tile_of(*DAM)
+    for y in range(dy_, H):
+        region[y][dx_] = region[y][dx_] or "B"
+    nx_, ny_ = tile_of(760, 80)
+    for y in range(0, ny_ + 1):
+        region[y][nx_] = region[y][nx_] or "A"
+
+    dist = dist_to_land(region)
+    river = line_tiles(RIVER)
+    roads = set()
+    for r in (SHAWMUT, HIGH_HILL, NEW_PLAINVILLE, OLD_PLAINVILLE):
+        roads |= line_tiles(r, 2)
+    fire_lane = line_tiles(FIRE_LANE)
+    culvert_t = tile_of(*CROSSING)
+    dam_t = tile_of(*DAM)
+    legend_t = tile_of(*LEGEND)
+
+    grid = [["T"] * W for _ in range(H)]
+
+    def wooded_nearby(x, y):
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                if 0 <= x + dx < W and 0 <= y + dy < H and region[y + dy][x + dx] is None:
+                    return True
+        return False
+
+    # ---------------------------------------------------------------- water
+    for y in range(H):
+        for x in range(W):
+            r = region[y][x]
+            if not r:
+                continue
+            d = dist[y][x]
+            xs, ys = X0 + x * S, Y0 + y * S
+            ch = "1"
+            if r == "C":
+                ch = "h" if d <= 1 else ("2" if d == 2 else "3")
+                if d <= 1 and (xs > 560 or ys < 1250) and rng.random() < 0.45:
+                    ch = "g"                    # weed growth along the east and north edges
+                elif d == 2 and rng.random() < 0.12:
+                    ch = "r"                    # gravel slopes of the old pit
+            else:
+                if d <= 1:
+                    ch = "1"
+                elif d == 2:
+                    ch = "1" if rng.random() < 0.55 else "h"
+                else:
+                    ch = "h" if (r == "A" or rng.random() < 0.7) else "2"
+                if (x, y) in river and d >= 2:
+                    ch = "2"                    # the drowned Paskamanset channel
+                if r == "B" and abs(x - dam_t[0]) + abs(y - dam_t[1]) <= 5 and d >= 2:
+                    ch = "3"                    # dam pool
+                # cover
+                roll = rng.random()
+                bog = r == "A" and ((xs > 830 and ys < 430) or ys < 160 or (xs > 1180 and ys > 930))
+                near_culvert = r == "A" and abs(x - culvert_t[0]) + abs(y - culvert_t[1]) <= 7 and xs > 610
+                if bog:
+                    ch = "l" if roll < 0.4 else ("v" if roll < 0.75 else "1")
+                elif near_culvert and d <= 2:
+                    ch = "l" if roll < 0.7 else "v"     # lily pads and weed mats by the road
+                elif d <= 1:
+                    if roll < 0.32:
+                        ch = "v"
+                    elif roll < 0.45:
+                        ch = "l"
+                    elif roll < 0.6 and wooded_nearby(x, y):
+                        ch = "q"                # blowdowns off the wooded shore
+                    elif r == "B" and ys > 1450 and roll < 0.72:
+                        ch = "r"                # pale boulders on the south shore
+                elif ch == "h":
+                    if roll < 0.12:
+                        ch = "g"
+                    elif roll < 0.16:
+                        ch = "x"                # stumps from the 1949 flooding
+                elif ch == "2" and roll < 0.1:
+                    ch = "o"                    # sunken logs on the channel edge
+                elif ch == "3" and roll < 0.3:
+                    ch = "k"                    # dam riprap
+            grid[y][x] = ch
+
+    # ---------------------------------------------------------------- land
+    for y in range(H):
+        for x in range(W):
+            if region[y][x]:
+                continue
+            xs, ys = X0 + x * S, Y0 + y * S
+            shore = dist[y][x] == 0 and any(
+                0 <= x + dx < W and 0 <= y + dy < H and region[y + dy][x + dx]
+                for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+            swamp = xs > 820 and ys < 960 and not (xs > 1250 and ys > 900)
+            bog_shore = xs > 780 and ys < 720 and xs < 1300
+            if shore and bog_shore:
+                grid[y][x] = "M" if rng.random() < 0.7 else "."
+            elif shore:
+                grid[y][x] = "." if rng.random() < 0.55 else "T"
+            elif swamp:
+                grid[y][x] = "C" if rng.random() < 0.9 else "M"
+            else:
+                r = rng.random()
+                grid[y][x] = "T" if r < 0.8 else ("." if r < 0.95 else ",")
+
+    # roads, the culvert and the dam
+    for (x, y) in roads:
+        if region[y][x]:
+            grid[y][x] = "Z" if abs(x - dam_t[0]) <= 4 and abs(y - dam_t[1]) <= 3 else "U"
+        else:
+            grid[y][x] = "="
+    for (x, y) in roads:          # grass shoulders
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                nx, ny = x + dx, y + dy
+                if 0 <= nx < W and 0 <= ny < H and grid[ny][nx] in "TCM,":
+                    grid[ny][nx] = "."
+    for (x, y) in fire_lane:
+        if grid[y][x] in "TC.,M":
+            grid[y][x] = "p"
+    # the outlet keeps flowing under the dam road
+    for y in range(dam_t[1] - 1, H):
+        if grid[y][dam_t[0]] == "U":
+            grid[y][dam_t[0]] = "Z"
+
+    # ---------------------------------------------------------------- the Shawmut Ave start
+    # Walk-down: from the road shoulder on the west-pond side, down a path to open water.
+    cxs, cys = culvert_t
+    start = None
+    for r in range(1, 8):
+        for dx in range(-r, 1):
+            for dy in range(0, r + 1):
+                x, y = cxs + dx, cys + dy
+                if 0 <= x < W and 0 <= y < H and grid[y][x] == "." and region[y][x] is None:
+                    if any(region[y + ey][x + ex] == "B" for ex in (-2, -1, 0, 1, 2) for ey in (-2, -1, 0, 1, 2)
+                           if 0 <= x + ex < W and 0 <= y + ey < H):
+                        start = (x, y)
+                        break
+            if start:
+                break
+        if start:
+            break
+    sx, sy = start
+    grid[sy][sx] = "@"
+    # boat: a shallow tile next to the start
+    boat = None
+    for r in range(1, 6):
+        for dx in range(-r, r + 1):
+            for dy in range(-r, r + 1):
+                x, y = sx + dx, sy + dy
+                if 0 <= x < W and 0 <= y < H and region[y][x] == "B" and grid[y][x] in "1vhl" and dist[y][x] <= 2:
+                    boat = (x, y)
+                    break
+            if boat:
+                break
+        if boat:
+            break
+    grid[boat[1]][boat[0]] = "B"
+
+    # bait shack at the roadside pull-off, east of the road, south of the crossing
+    placed = False
+    for r in range(3, 14):
+        for dx in range(0, r + 1):
+            for dy in range(1, r + 1):
+                x0, y0 = cxs + dx, cys + dy
+                ok = 0 <= x0 and x0 + 5 < W and y0 + 4 < H
+                if ok:
+                    for yy in range(y0, y0 + 4):
+                        for xx in range(x0, x0 + 5):
+                            if region[yy][xx] or grid[yy][xx] in "=UZ@B":
+                                ok = False
+                if ok:
+                    for xx in range(x0, x0 + 5):
+                        grid[y0][xx] = "H"
+                        grid[y0 + 1][xx] = "H"
+                        grid[y0 + 2][xx] = "W"
+                        grid[y0 + 3][xx] = "."
+                    grid[y0 + 2][x0 + 2] = "O"
+                    grid[y0 + 3][x0 + 2] = "p"
+                    placed = True
+                    break
+            if placed:
+                break
+        if placed:
+            break
+
+    # map border: cedar and pine all the way round (keep roads and streams)
+    for y in range(H):
+        for x in range(W):
+            if (x == 0 or y == 0 or x == W - 1 or y == H - 1) and grid[y][x] in ".,M":
+                grid[y][x] = "T"
+
+    # every water area must connect (boats pass the culvert; the channel joins the Swimming Hole)
+    wet = lambda c: c in "1h234vglqoxrkUB"
+    q = deque([boat])
+    seen = {boat}
+    while q:
+        x, y = q.popleft()
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            n = (x + dx, y + dy)
+            if 0 <= n[0] < W and 0 <= n[1] < H and n not in seen and wet(grid[n[1]][n[0]]):
+                seen.add(n)
+                q.append(n)
+    for name, pt in (("main pond", (760, 500)), ("swimming hole", LEGEND), ("dam pool", (410, 1530))):
+        t = tile_of(*pt)
+        print(f"  {name} reachable by boat: {t in seen} ({grid[t[1]][t[0]]})")
+
+    header = f"""# Turner Pond (Three Mile Pond), Dartmouth / New Bedford, MA. Generated by tools/gen_turner_pond.py
+# from docs/reference/turner-pond/turner_pond_map_sketch.png; edit the script, not this file.
+# {W} x {H} tiles; one tile is about 11 m of the real pond (compressed about 1:4.5).
+# Land:   . grass   , flowers   T pine/oak   C cedar swamp   M bog/marsh   s sand   p path
+#         = road   Z dam (road)   H/W/O bait shack (O door)   @ player start
+# Water:  1 shallow 1 m   h flats 1.8 m   2 old channel 2.8 m   3 deep 5 m
+# Cover:  v weeds (1)   g weeds (h)   l lily pads (1)   q blowdown (1)   o sunken log (2)   x stumps (h)
+#         r rocks (2)   k riprap (3)   U Shawmut Ave culvert (road over water, boats pass)   B boat start
+# Legendary fish home (Swimming Hole deep end): tile {legend_t[0]},{legend_t[1]}
+"""
+    with open(OUT, "w", encoding="utf-8", newline="\n") as f:
+        f.write(header)
+        for row in grid:
+            f.write("".join(row) + "\n")
+    print(f"wrote {OUT}: {W}x{H}, start {start}, boat {boat}, shack {'yes' if placed else 'NO'}, legend {legend_t}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,41 @@
+[gd_resource type="Resource" script_class="FishSpecies" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/fish_species.gd" id="1_s"]
+[ext_resource type="Texture2D" path="res://assets/art/fish_pickerel.png" id="2_e"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"chain_pickerel"
+display_name = "Chain Pickerel"
+scientific_name = "Esox niger"
+log_notes = "Lean, toothy ambush hunter of weed edges and lily pads. Hangs motionless, then strikes like lightning at spinners and shiners. Sharp teeth: light line can get bitten through."
+sprite = ExtResource("2_e")
+min_weight_lb = 0.5
+max_weight_lb = 5.0
+size_skew = 2.6
+min_length_in = 12.0
+max_length_in = 28.0
+price_per_lb = 2.5
+release_credit = 2.5
+depth_min_m = 0.4
+depth_max_m = 2.5
+seasonal_depth_offset = PackedFloat32Array(-0.5, 0.0, 0.3, 1.5)
+cover_prefs = {"weeds": 1.0, "lily": 1.0, "wood": 0.6, "dock": 0.4, "rock": 0.2, "open": 0.1}
+temp_min_f = 55.0
+temp_max_f = 84.0
+school_size = Vector2i(1, 1)
+hourly_activity = PackedFloat32Array(0.2, 0.15, 0.15, 0.15, 0.25, 0.5, 0.8, 0.85, 0.75, 0.65, 0.6, 0.55, 0.55, 0.55, 0.6, 0.65, 0.7, 0.8, 0.85, 0.7, 0.45, 0.3, 0.25, 0.2)
+weather_mods = {"sunny": 0.0, "overcast": 0.1, "rain": 0.1, "cold_front": -0.15}
+wariness = 0.3
+sight_range = 95.0
+diet = {"baitfish": 1.0, "frog": 0.7, "insect": 0.2, "worm": 0.3, "crawfish": 0.2}
+size_prefs = {"tiny": 0.3, "small": 0.8, "medium": 0.9, "large": 0.6}
+color_prefs = {"natural": 0.7, "bright": 0.9, "dark": 0.5, "metallic": 1.0}
+pull_lb = 3.5
+stamina = 0.8
+jump_chance = 0.15
+headshake = 0.7
+run_chance = 0.55
+dive = 0.1
+soft_mouth = false
+swim_speed = 40.0

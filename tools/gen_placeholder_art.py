@@ -178,6 +178,20 @@ def fish(name, size, body, belly, accent, pattern, deep=False):
     elif pattern == "bars":
         for bx in range(6, w - tail - 2, 4):
             d.line([bx, top + 2, bx, h // 2 + 1], fill=accent)
+    elif pattern == "chain":       # pickerel: dark chain links along the flank
+        for cx in range(4, w - tail - 2, 4):
+            for cy in (top + 2, h // 2):
+                d.rectangle([cx, cy, cx + 2, cy + 2], outline=accent)
+    elif pattern == "whiskers":    # bullhead: barbels around the mouth
+        d.line([0, h // 2, -0, h // 2 + 3], fill=accent)
+        d.line([1, h // 2 + 1, 0, h - 1], fill=accent)
+        d.line([2, top + 2, 0, 0], fill=accent)
+    elif pattern in ("earflap", "earspot"):   # sunfish: faint bars and a dark ear flap
+        for bx in range(6, w - tail - 1, 3):
+            d.line([bx, top + 2, bx, h - 4], fill=body[:3] + (150,))
+        d.rectangle([5, h // 2 - 2, 6, h // 2], fill=accent)
+        if pattern == "earspot":
+            d.point((6, h // 2 - 2), fill=hexc("d8402a"))
     elif pattern == "speckle":
         for _ in range(int(w * h / 18)):
             px, py = rng.randrange(4, w - tail), rng.randrange(top + 2, h - 3)
@@ -190,6 +204,14 @@ def fish(name, size, body, belly, accent, pattern, deep=False):
     img.save(os.path.join(OUT, f"fish_{name}.png"))
 
 
+def new_fish():
+    """Turner Pond's species (added later; safe to run on its own)."""
+    fish("pickerel", (40, 10), hexc("5e7a3e"), hexc("d8d6a8"), hexc("2c3a1c"), "chain")
+    fish("perch", (24, 11), hexc("b9a640"), hexc("e8e0b0"), hexc("3c4020"), "bars")
+    fish("bullhead", (28, 11), hexc("5a4630"), hexc("b8a888"), hexc("2e241a"), "whiskers")
+    fish("banded_sunfish", (12, 10), hexc("6e6a48"), hexc("b8b08a"), hexc("1e2018"), "bars", deep=True)
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     tiles()
@@ -198,4 +220,5 @@ if __name__ == "__main__":
     fish("largemouth", (34, 14), hexc("6f8f45"), hexc("d9d7a4"), hexc("2f4a22"), "stripe")
     fish("smallmouth", (30, 12), hexc("8c7a43"), hexc("d6c89a"), hexc("4d3f1e"), "bars")
     fish("crappie", (22, 14), hexc("9fae96"), hexc("dfe5d8"), hexc("33402f"), "speckle", deep=True)
+    new_fish()
     print("art written to", os.path.abspath(OUT))

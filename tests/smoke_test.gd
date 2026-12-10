@@ -50,20 +50,15 @@ func _run() -> void:
 	_expect(p.position.x < start.x, "player walks left")
 
 	# find the end of the dock
-	var dock_end := Vector2i.ZERO
-	for y in map.height:
-		var row: String = map.chars[y]
-		var i := row.find("DDD")
-		if i >= 0:
-			dock_end = Vector2i(i + 1, y)
-			break
+	var dock_end: Vector2i = map.player_start   # the shore start, next to open water
+	var water_dir := _water_dir(map, dock_end)
 	p.position = LakeMap.tile_center(dock_end)
 	await _frames(20)
 	await _shot("03_dock")
 
 	var caught := false
 	for attempt in 8:
-		var dirs := [Vector2.UP, Vector2(-0.7, -0.7).normalized(), Vector2(0.7, -0.7).normalized(), Vector2.LEFT, Vector2.RIGHT]
+		var dirs := [water_dir, water_dir.rotated(0.4), water_dir.rotated(-0.4), water_dir.rotated(0.8), water_dir.rotated(-0.8)]
 		p._start_aim()
 		p.aim_dir = dirs[attempt % dirs.size()]
 		p.power = 0.75
@@ -273,3 +268,20 @@ func _expect(ok: bool, what: String) -> void:
 	print("  %s %s" % ["ok  " if ok else "FAIL", what])
 	if not ok:
 		errors.append(what)
+
+
+## The open water direction from a shore tile: toward the deepest water within reach.
+func _water_dir(map, from_tile: Vector2i) -> Vector2:
+	var best := Vector2.UP
+	var best_d := -1.0
+	for dy in range(-9, 10):
+		for dx in range(-9, 10):
+			var t := from_tile + Vector2i(dx, dy)
+			var r := Vector2(dx, dy).length()
+			if r < 4.0 or r > 9.0 or not map.is_water(t):
+				continue
+			var d: float = map.depth_at_tile(t) - r * 0.05
+			if d > best_d:
+				best_d = d
+				best = Vector2(dx, dy).normalized()
+	return best

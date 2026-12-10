@@ -236,6 +236,8 @@ func _on_underwater_finished(r: Dictionary) -> void:
 		catch_popup.lure_name = lure.display_name
 		catch_popup.personal_best = pb and FishLog.caught_count(sp.id) > 1
 		_open_menu(catch_popup)
+		if r.has("legend"):
+			hud.toast("You caught %s, the legend of the Swimming Hole!" % r.legend, 6.0)
 	elif r.has("message"):
 		hud.toast(String(r.message))
 

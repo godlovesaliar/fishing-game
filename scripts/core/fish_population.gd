@@ -44,6 +44,16 @@ func generate(lake: LakeMap, data: MapData, p_day: int, season: int) -> void:
 						"depth": dm,
 						"phase": rng.randf() * TAU,
 					})
+	# The map's legendary fish always lives in its spot (until caught that day).
+	if data.legend_species:
+		fish.append({
+			"species": data.legend_species,
+			"weight": data.legend_weight_lb,
+			"home": LakeMap.tile_center(data.legend_tile),
+			"depth": data.legend_depth_m,
+			"phase": 0.0,
+			"legend": data.legend_name,
+		})
 
 
 ## Where a fish is right now (slow drift around its home with the clock).

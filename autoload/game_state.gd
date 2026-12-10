@@ -20,7 +20,7 @@ var bobber_depth_m: float = 1.5
 ## Drag as a fraction of line strength. Above 1.0 the line can snap on a surge.
 var drag: float = 0.7
 var creel: Array = []   # {species, weight, length, lure}
-var map_id: StringName = &"new_england_lake"
+var map_id: StringName = &"turner_pond"
 
 # Recent loud noise (outboard) in overworld coordinates, for spooking.
 var _noise: Array = []   # {pos: Vector2, t: float}

@@ -9,18 +9,23 @@ const TILE_METERS := 2.5   # horizontal meters per tile, for the side view
 # Atlas column of each tile in assets/art/tiles.png (see gen_placeholder_art.py)
 enum Atlas { W1, W2, W3, W4, GRASS, SAND, PATH, DOCK, RAMP, TREE, WALL, ROOF, DOOR, FLOWERS, WEEDS, LILY, ROCKS, LOG }
 
-const DEPTH_M := {"1": 1.0, "2": 2.8, "3": 5.0, "4": 7.5}
+const DEPTH_M := {"1": 1.0, "h": 1.8, "2": 2.8, "3": 5.0, "4": 7.5}
+const DEPTH_ATLAS := {"1": Atlas.W1, "h": Atlas.W2, "2": Atlas.W2, "3": Atlas.W3, "4": Atlas.W4}
 const WATER_CHARS := {
 	"1": ["1", ""], "2": ["2", ""], "3": ["3", ""], "4": ["4", ""],
 	"w": ["2", "weeds"], "l": ["1", "lily"], "r": ["2", "rock"], "k": ["3", "rock"],
 	"o": ["2", "wood"], "q": ["1", "wood"], "B": ["1", ""],
+	# shallow-pond extras (Turner Pond): 1.8 m flats, shallow weeds, stumps, the road culvert
+	"h": ["h", ""], "v": ["1", "weeds"], "g": ["h", "weeds"], "x": ["h", "wood"], "U": ["1", "culvert"],
 }
 const LAND_ATLAS := {
 	".": Atlas.GRASS, ",": Atlas.FLOWERS, "T": Atlas.TREE, "s": Atlas.SAND, "p": Atlas.PATH,
 	"R": Atlas.RAMP, "H": Atlas.ROOF, "W": Atlas.WALL, "O": Atlas.DOOR, "D": Atlas.DOCK, "@": Atlas.SAND,
+	"=": Atlas.RAMP, "C": Atlas.TREE, "M": Atlas.FLOWERS, "Z": Atlas.RAMP,
 }
 const COVER_ATLAS := {"weeds": Atlas.WEEDS, "lily": Atlas.LILY, "rock": Atlas.ROCKS, "wood": Atlas.LOG}
-const BLOCKING := "THW"
+const BLOCKING := "THWCM"   # trees, the shop, cedar swamp, bog/marsh
+const WALK_OVER_WATER := "U"  # the road over the culvert: walkable, and boats pass under
 
 var width := 0
 var height := 0
@@ -89,6 +94,8 @@ func is_water(t: Vector2i) -> bool:
 
 func is_walkable(t: Vector2i) -> bool:
 	var c := char_at(t)
+	if WALK_OVER_WATER.contains(c):
+		return true
 	return not WATER_CHARS.has(c) and not BLOCKING.contains(c)
 
 
@@ -141,7 +148,7 @@ func build_tilemaps(base: TileMapLayer, overlay: TileMapLayer, tileset: TileSet)
 			var c := char_at(t)
 			var atlas := Atlas.GRASS
 			if WATER_CHARS.has(c):
-				atlas = int(WATER_CHARS[c][0]) - 1
+				atlas = DEPTH_ATLAS[WATER_CHARS[c][0]]
 			elif LAND_ATLAS.has(c):
 				atlas = LAND_ATLAS[c]
 			base.set_cell(t, 0, Vector2i(atlas, 0))

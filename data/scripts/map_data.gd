@@ -15,3 +15,16 @@ extends Resource
 ## and makes line visible.
 @export var clarity: float = 0.75
 @export var base_water_temp_f: PackedFloat32Array = PackedFloat32Array([58.0, 72.0, 60.0, 40.0])
+
+@export_group("Water look")
+## Water color in the shallows and the deeps (3D lake, side view). Swamp ponds run tea-red.
+@export var water_shallow: Color = Color(0.42, 0.54, 0.48)
+@export var water_deep: Color = Color(0.2, 0.31, 0.33)
+
+@export_group("Legendary fish")
+## One special fish that always lives in the same spot (none if species is empty).
+@export var legend_species: FishSpecies
+@export var legend_name: String = ""
+@export var legend_weight_lb: float = 0.0
+@export var legend_tile: Vector2i = Vector2i.ZERO
+@export var legend_depth_m: float = 3.0

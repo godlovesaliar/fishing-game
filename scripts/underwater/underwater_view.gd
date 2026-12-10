@@ -698,7 +698,10 @@ func _fight(dt: float) -> void:
 		"landed":
 			if lure.is_live_bait:
 				GameState.consume(lure.id)
-			_end({"result": "landed", "species": hooked.species, "weight": hooked.weight_lb, "length": hooked.length_in, "lure": lure})
+			var landed := {"result": "landed", "species": hooked.species, "weight": hooked.weight_lb, "length": hooked.length_in, "lure": lure}
+			if hooked.has_meta("rec") and hooked.get_meta("rec").has("legend"):
+				landed["legend"] = hooked.get_meta("rec").legend
+			_end(landed)
 			return
 	# Place the hooked fish along the line.
 	var x := clampf(angler_x + dir * maxf(0.8, fight.distance_m) * hppm, 8.0, world_w - 8.0)
@@ -872,7 +875,7 @@ func _draw() -> void:
 	for i in int((H - SURF_Y) / 4.0) + 1:
 		var y := SURF_Y + i * 4.0
 		var k := clampf((y - SURF_Y) / (8.0 * PPM_V), 0.0, 1.0)
-		draw_rect(Rect2(0, y, world_w, 4), C_WATER_TOP.lerp(C_WATER_DEEP, k))
+		draw_rect(Rect2(0, y, world_w, 4), map_data.water_shallow.lightened(0.15).lerp(map_data.water_deep.darkened(0.2), k))
 	# light shafts
 	if WorldClock.daylight() > 0.5:
 		for i in 5:

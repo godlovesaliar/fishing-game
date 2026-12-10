@@ -35,16 +35,12 @@ func _run() -> void:
 	main.set_look(1)
 	var ow = main.overworld
 	var map = ow.map
-	var dock_end := Vector2i.ZERO
-	for y in map.height:
-		var i: int = map.chars[y].find("DDD")
-		if i >= 0:
-			dock_end = Vector2i(i + 1, y)
-			break
+	var dock_end: Vector2i = map.player_start   # the shore start, next to open water
+	var water_dir := _water_dir(map, dock_end)
 	ow.player.position = LakeMap.tile_center(dock_end)
 	clock.minutes = 6.5 * 60.0
 	await _frames(5)
-	main._on_cast_landed(ow.player.position, ow.player.position + Vector2(90, -110), false)
+	main._on_cast_landed(ow.player.position, ow.player.position + water_dir * 140.0, false)
 	await _frames(20)
 	await _shot("iso_fishing_intro")
 	for i in 60:   # reel a little so the lure dives and fish notice it
@@ -83,7 +79,7 @@ func _run() -> void:
 	await _shot("iso_compare_2d_12.0")
 	# the 2D side view at true scale: a long cast, then reeled most of the way in
 	ow.player.position = LakeMap.tile_center(dock_end)
-	main._on_cast_landed(ow.player.position, ow.player.position + Vector2(90, -110), false)
+	main._on_cast_landed(ow.player.position, ow.player.position + water_dir * 140.0, false)
 	await _frames(60)
 	await _shot("side_2d_long_cast")
 	for i in 240:
@@ -106,3 +102,20 @@ func _shot(name: String) -> void:
 	await RenderingServer.frame_post_draw
 	var img := root.get_texture().get_image()
 	img.save_png(ProjectSettings.globalize_path(shots_dir.path_join(name + ".png")))
+
+
+## The open water direction from a shore tile: toward the deepest water within reach.
+func _water_dir(map, from_tile: Vector2i) -> Vector2:
+	var best := Vector2.UP
+	var best_d := -1.0
+	for dy in range(-9, 10):
+		for dx in range(-9, 10):
+			var t := from_tile + Vector2i(dx, dy)
+			var r := Vector2(dx, dy).length()
+			if r < 4.0 or r > 9.0 or not map.is_water(t):
+				continue
+			var d: float = map.depth_at_tile(t) - r * 0.05
+			if d > best_d:
+				best_d = d
+				best = Vector2(dx, dy).normalized()
+	return best

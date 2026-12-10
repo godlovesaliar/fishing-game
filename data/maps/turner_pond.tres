@@ -1,0 +1,28 @@
+[gd_resource type="Resource" script_class="MapData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/map_data.gd" id="1_s"]
+[ext_resource type="Resource" path="res://data/species/largemouth_bass.tres" id="2_lm"]
+[ext_resource type="Resource" path="res://data/species/black_crappie.tres" id="3_bc"]
+[ext_resource type="Resource" path="res://data/species/chain_pickerel.tres" id="4_cp"]
+[ext_resource type="Resource" path="res://data/species/yellow_perch.tres" id="5_yp"]
+[ext_resource type="Resource" path="res://data/species/brown_bullhead.tres" id="6_bb"]
+[ext_resource type="Resource" path="res://data/species/banded_sunfish.tres" id="7_bs"]
+[ext_resource type="Script" path="res://data/scripts/fish_species.gd" id="9_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"turner_pond"
+display_name = "Turner Pond"
+layout_path = "res://data/maps/turner_pond.txt"
+species = Array[ExtResource("9_s")]([ExtResource("2_lm"), ExtResource("3_bc"), ExtResource("4_cp"), ExtResource("5_yp"), ExtResource("6_bb"), ExtResource("7_bs")])
+spawn_weights = PackedFloat32Array(0.55, 0.3, 0.4, 0.35, 0.3, 0.6)
+weather_table = {"sunny": 3.0, "overcast": 2.0, "rain": 1.0, "cold_front": 0.7}
+clarity = 0.35
+base_water_temp_f = PackedFloat32Array(56.0, 74.0, 60.0, 38.0)
+water_shallow = Color(0.44, 0.39, 0.27, 1)
+water_deep = Color(0.16, 0.12, 0.08, 1)
+legend_species = ExtResource("2_lm")
+legend_name = "Bampy"
+legend_weight_lb = 9.6
+legend_tile = Vector2i(32, 98)
+legend_depth_m = 4.2
