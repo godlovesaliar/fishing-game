@@ -24,6 +24,8 @@ var iso: IsoWorld
 var slice: IsoSlice
 var population: FishPopulation
 var camp_menu: CampMenu
+var _motor_on := false
+var _motor_warmup := 0.0
 var fade: ColorRect
 var post_layer: CanvasLayer
 var post: ColorRect
@@ -132,6 +134,7 @@ func _ready() -> void:
 
 func _process(dt: float) -> void:
 	_grace = maxf(0.0, _grace - dt)
+	_motor_sound(dt)
 	if mode != Mode.MENU:
 		if Input.is_action_just_pressed("toggle_view") and mode == Mode.OVERWORLD:
 			set_view_3d(not view_3d)
@@ -212,6 +215,25 @@ func _draw_power_meter() -> void:
 	var bar := Rect2(c + Vector2(-12, -4), Vector2(24, 4))
 	power_meter.draw_rect(bar, Color(0, 0, 0, 0.7))
 	power_meter.draw_rect(Rect2(bar.position + Vector2(1, 1), Vector2(22 * p.power, 2)), Color(1.0, 0.85, 0.3).lerp(Color(1, 0.4, 0.3), p.power))
+
+
+## The jon boat's little outboard: a pull-start when you climb in, idle while you sit,
+## the running loop rising in pitch and volume with speed. It goes quiet while you
+## fish (the motor's cut) and when you step ashore.
+func _motor_sound(dt: float) -> void:
+	var p := overworld.player
+	var aboard: bool = p.in_boat
+	if aboard and not _motor_on:
+		_motor_on = true
+		_motor_warmup = 1.1
+		Sfx.play("motor_small_start_01", 0.9, 0.02)
+	elif not aboard:
+		_motor_on = false
+	_motor_warmup = maxf(0.0, _motor_warmup - dt)
+	var running := _motor_on and mode != Mode.UNDERWATER and _motor_warmup <= 0.0
+	var k := clampf(overworld.boat.speed / overworld.boat.max_speed, 0.0, 1.0) if running else 0.0
+	Sfx.loop("motor_small_idle_loop", (1.0 - k) * 0.55 if running else 0.0)
+	Sfx.loop("motor_small_run_loop", k * 0.9 if running else 0.0, 0.85 + 0.35 * k)
 
 
 ## Sleeping: fade to night and back, then say how long and what time it is.
