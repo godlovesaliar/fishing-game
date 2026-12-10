@@ -8,6 +8,13 @@
 #         r rocks (2)   k riprap (3)   U Shawmut Ave culvert (road over water, boats pass)   B boat start
 #         F plank footbridge over the Swimming Hole channel (boats pass)   K campsite (sand pit)
 # Legendary fish home (Swimming Hole deep end): tile 60,182
+# line road 2.2 51.43,117.14 64.29,132.86 118.57,184.29 138.57,215.71
+# line road 2.2 1.43,-1.43 51.43,117.14
+# line road 2.2 181.71,151.43 147.14,162.86 115.71,184.29 77.14,212.86
+# line road 2.2 -21.43,211.43 35.71,222.86 72.86,217.14 118.57,208.57 181.71,198.57
+# line dirt 1.3 -21.43,107.14 50.00,115.71
+# line trail 0.9 67.50,138.50 66.50,138.50
+# line trail 0.9 70.50,146.50 73.50,142.50
 T===TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTvTTTTTTTTCCCCCTCCCCCCCTCCCTCTCCCCCCCCCCCCTCCCTCCCCCCCCTCCCCCCTCCCTCCCCCCCCCCCTCCCTCCCCCCTC
 T===...TTTTT.TTTT.TTT..TTTTTTTT.TT,TTTT.TTT..,TT,T.TTTT.TTTTTTTT,TT,TTTTT.TTTTTT,,TTTTTlTTTT,TTTCCCCCCCCCCCMCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCMCMCCMCCCMMCCCCCCCT
 T.===.TT.TTTTT.TTT..TTTTTTTT.TTT.TTTTT.TT,.TTT.T.TTTTT.TTTTTTTT..TTTTTT.T,T.T..TT.TTlvll.T.TTTTTCCMCCCCCCCCCCCCCCCCMCCCCMCCMMCCMCCCCCCCCCCCCCCCMCCCCCCCCCCCCCCCCMCMCCCCCCCMCCCCCC
@@ -142,19 +149,19 @@ TT,TTTTTTT.T.TTTT1h12h2h1q.T.TTTTTTTT.TT.T.T,TTTTT.TTTTTT....===v1lhx2olvv.11xhh
 TT..TTTTTTTTTT..T1hhh2221hvTT.,TTT..TT.TTT...TTTT,T.TTT.TTTT..==U1lx2hhhlll11hg1hhghhh111hgh1hlh1hhxhhhhhhgh1h11h11hhhhhhhhhhh11h1h1llT.CMCMCCCCCCT.TCCCMCCCCCTTT.TT.T...T,TTTTTT
 TT,.TTTT.TTTT.TTv11hh2hoh11v.T..T.T1v1vTTTTT.T.T.TTTTT..TT.TT.=UUUl2hhghhlvlhgh11h111h1h11h1ghh1hhhhhhhhhghh1hhh111hhhhhghhhhhh111xhhh1T.CCCCMM.TT.1.CCCCCCCCCTTTTTT.,TTTTT,T,T,T
 T.TT.TTTTTT.T,.T1h1go22hhxh1qv1T.vvh1xq..TTTTTTTTTT.TTT.T.T..1l==UUvhlvlllvll1v.T11h11111h11hhhxhgghhhhhhhghhhxh111hhhhhh111xh111hhhhhhv.T.TT.T.111q.CCCCCCCCCT.TTTTT,TTTTT.TTT.T
-T.TTTT..TTT,TT.v1h2o22hghhghhhhvlg11hh1vTTT.TTTTTTT.T.TTTTv11v@lUUUUlvlllll...TT.v11Tlvqlvvq111h1hhhhghhghhhhhh11q.11ghh111.111111hhhh11q1lq11qq111v.CCCCCMCCCTTT.T..T..T,TTTT.TT
-TTTTT.TTTTTTTT.1hh2h2hhhhohh1gg1hg12g111.TTTT.TTTTTTTT.T.qh11T1B2UUUUllvll..TTT..........T..111v111ghhhhhhhhhhhg11vh1hhhgh11h1l.vhhhhhhhhh11h11h11hvTCMCMCCCCCT...TvlllTTT,T.TTTT
+T.TTTT..TTT,TT.v1h2o22hghhghhhhvlg11hh1vTTT.TTTTTTT.T.TTTTv11v.lUUUUlvlllll...TT.v11Tlvqlvvq111h1hhhhghhghhhhhh11q.11ghh111.111111hhhh11q1lq11qq111v.CCCCCMCCCTTT.T..T..T,TTTT.TT
+TTTTT.TTTTTTTT.1hh2h2hhhhohh1gg1hg12g111.TTTT.TTTTTTTT.T.qh11T112UUUUllvll..TTT..........T..111v111ghhhhhhhhhhhg11vh1hhhgh11h1l.vhhhhhhhhh11h11h11hvTCMCMCCCCCT...TvlllTTT,T.TTTT
 TTT,,TTT.TTT.TT11hhohhghh2hh2ohh1hhg2h1g1TTT.TTTTTTT.Tv111h1gq121hUUU=..TTTTT.TTTTT.TTTTTT.TT.TTv1h1hhhhhhhxghhhhxh1hhghxhhh1hh111ghhhhh11h111111h11.TTTTTT.TTTT...1v11TTT.TTT..T
 TTTTTTT.TT.TTTTqhhhghhh2xoohh2hh2hxho2hhvT.TTTTTTT..1vxhh12h1h2hhhlU===...TTTTT.TTTTTTTT.TTTT,TT.11h11hhgxhhhhhghh1hhhhhhhh1hhh1hhhhhhhhhhhhhhh1hvTT.TTTTTTTTT..TvlvlvvTTTTT..T.T
-TTTTTTT,TTTTTT.v11hx2ghhhg2hh22hhghh2ho11lT.TTT,T..vg11h1h2hh22211l.====..TTTTTT.,,TTTTTTTTTTTTTT.Tqhhghhhhhhxxhhhhhhhhhhhhghhh1hhhghhhgghghhhhxh1v...........llllvlv1TTT,TTTTTTT
+TTTTTTT,TTTTTT.v11hx2ghhhg2hh22hhghh2ho11lT.TTT,T..vg11h1h2hh22211B@====..TTTTTT.,,TTTTTTTTTTTTTT.Tqhhghhhhhhxxhhhhhhhhhhhhghhh1hhhghhhgghghhhhxh1v...........llllvlv1TTT,TTTTTTT
 TT.TTTTTTT.T....1112xg22hohh22hh2x22hh2gh1qv.T.T.111h12ghg222h2hx1T..====..TTTTTT.TTTTT.TTTTT,TTTTTTvlg11hhhhhhhghhhhgxhhhhhhhhxghxhhghhhhhhhhhhhg111l1llllll1vvvv1vvl1.TT,TT.TTT
-TTTTTTTTTTTTTTTTlh1222xhhhghhhh2222ohhhhh11g1v1v1hhhh22h2hh2xh111THHHHH===..TT.TTTTTTTTT..T.TTTTT.TTT.1111hhxhhhhhhhhhhhhhxhhhghhhhhhgxhhghghhhghh11llvvl1l1llllvll11lv.,.TTTTTTT
-TTTTTTTTTTTTT.TTvh1hh2hhh2h2hhhhhgghhhhhxhh1hh111gghhhhhh22h222hh1HHHHH====..,TTTTTTTT.TTTT,T,TTTTTTT..llhhhhhhhhhhghhhhhhhxxhhhhhhhxhhhhhhhhhhhhhg1l1lll1vv1lv11ll1vll..TTTTT.TT
-TTT.TT.TTT..TTTT1hh2hhh2hhhh22hhhhhggh2gg222g111hhhh2h2hh2hhhhh11qWWOWW..===...,T.TTTT.TTTTTTTTTTTT.TT...v111hhhhgxhhhhhhhhhhxhhhhhhhhhhh1x1hhhhhhhgl1lllv1llv111vl1lllv.TTTTTTTT
-TTT,TTTT,TTTTT,.qh1hhhhhghhhh111h2hhhh2hx2gghh22hxhhohgho22ghhh11v..p..T..===..TTTTTT,TTT.TTTTTT.TT,T.TTTTvvhghhhhhhhhhhhhhhhhhhxxhhhhh11hh1111ghhhhvlvlvvvlvl1vlTTvlvlv..TTTTTTT
-TTTTT.TTTTTTTTTTvhhh1h2hhhg1gggxh2ohhhh2hh2ohho2hhhgo2h2g22hhh2x11.TTTT.,..===...TTTTTTTTT,T.T.TTTTTTTT,T.TTvhg1hhhhhhhhhghhhxhhhhhhhh1v1q1q1hxh1hxhvllllv1l11l1TT.1ll1lll.TTT.TT
-TTT.TTTTTTTTTTT.v1111ghh111111v11122h2hh2222hghhhhh22h2hh22hhh1gvvT.TTTTTT..===...TTTTTT.TT.TTTTT.T.TT.TT.TT.vhh1hhhghhhhhhhhhhhhghh111TTT.Tqqv1g1hhllllvl1l111l1l.vllvll1v.T.TTT
-T.T,TTTTT.TTTTT.l111vhhh1hl1TTT.11hhohhh2hxhhghh2hh2o2o22hhho111TTTTT.TTTTT..===...TTT,TT.TTTTTTTTTTTTTTTTTTT.vv1hhhhhhhhhhhhhhhhhh11v.T.TTTT...1ghhlll1lll1lvvl1v1vvvv1lvv.,TT.T
+TTTTTTTTTTTTTTTTlh1222xhhhghhhh2222ohhhhh11g1v1v1hhhh22h2hh2xh111T.T...===..TT.TTTTTTTTT..T.TTTTT.TTT.1111hhxhhhhhhhhhhhhhxhhhghhhhhhgxhhghghhhghh11llvvl1l1llllvll11lv.,.TTTTTTT
+TTTTTTTTTTTTT.TTvh1hh2hhh2h2hhhhhgghhhhhxhh1hh111gghhhhhh22h222hh1.TTT.====..,TTTTTTTT.TTTT,T,TTTTTTT..llhhhhhhhhhhghhhhhhhxxhhhhhhhxhhhhhhhhhhhhhg1l1lll1vv1lv11ll1vll..TTTTT.TT
+TTT.TT.TTT..TTTT1hh2hhh2hhhh22hhhhhggh2gg222g111hhhh2h2hh2hhhhh11q.T.T...===...,T.TTTT.TTTTTTTTTTTT.TT...v111hhhhgxhhhhhhhhhhxhhhhhhhhhhh1x1hhhhhhhgl1lllv1llv111vl1lllv.TTTTTTTT
+TTT,TTTT,TTTTT,.qh1hhhhhghhhh111h2hhhh2hx2gghh22hxhhohgho22ghhh11v..HHHHH.===..TTTTTT,TTT.TTTTTT.TT,T.TTTTvvhghhhhhhhhhhhhhhhhhhxxhhhhh11hh1111ghhhhvlvlvvvlvl1vlTTvlvlv..TTTTTTT
+TTTTT.TTTTTTTTTTvhhh1h2hhhg1gggxh2ohhhh2hh2ohho2hhhgo2h2g22hhh2x11.THHHHH..===...TTTTTTTTT,T.T.TTTTTTTT,T.TTvhg1hhhhhhhhhghhhxhhhhhhhh1v1q1q1hxh1hxhvllllv1l11l1TT.1ll1lll.TTT.TT
+TTT.TTTTTTTTTTT.v1111ghh111111v11122h2hh2222hghhhhh22h2hh22hhh1gvvT.WWOWWT..===...TTTTTT.TT.TTTTT.T.TT.TT.TT.vhh1hhhghhhhhhhhhhhhghh111TTT.Tqqv1g1hhllllvl1l111l1l.vllvll1v.T.TTT
+T.T,TTTTT.TTTTT.l111vhhh1hl1TTT.11hhohhh2hxhhghh2hh2o2o22hhho111TTTT..p..TT..===...TTT,TT.TTTTTTTTTTTTTTTTTTT.vv1hhhhhhhhhhhhhhhhhh11v.T.TTTT...1ghhlll1lll1lvvl1v1vvvv1lvv.,TT.T
 TT...TTTTTTTTT.T1g1vT11qlv.T....Tvhhhhhhh2hhhhhhhh222hohh2hhh1q.TTTT,TT,TTTT..====..TTTTTT.TTTTTTT..TTTTTTTTT..T1hhhghhhhhhhhhhhhghh1vT.TTTTTTT.Tvh11lvvllv1v1vl1lv1vl1vl1lTTTTTT
 TT.TTTTTT.TTTT.v111vT.TT..TTTTT.T.q11ghho22hh22x2hhh2h2hhgg1hqT..T.TTTTT.TTTT..===...TTTTTTTTTTTTTTTT.TTTTTTT,TT.1111hghghhhhhghhgh1h1.T.TT.TTTT.Tq1vl1v1v1vlvvllvll1lTT1l1l.T.TT
 TT.TTT,TTT.TTTTqh11.TTTTTTTTTTT.TT.vx122hh2hhhhhhhh2ohggho211l.TTTTTT.TT.TTTT,..====..TTTTTTTTTTTTTTT.TT,.TTT,TT.T1lh1hghhhhhhhhhhhhh1q1T..TTTTT..Tqvv1l1ll11lvvllvvTT.TTT.T.T,TT

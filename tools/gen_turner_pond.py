@@ -64,6 +64,8 @@ HIGH_HILL = [(160, 0), (510, 830)]
 NEW_PLAINVILLE = [(1422, 1070), (1180, 1150), (960, 1300), (690, 1500)]
 OLD_PLAINVILLE = [(0, 1490), (400, 1570), (660, 1530), (980, 1470), (1422, 1400)]
 FIRE_LANE = [(0, 760), (500, 820)]
+WALKDOWN = []               # filled in by main(): start -> boat, in tiles
+SHACK_PATH = []             # bait shack door -> road, in tiles
 RIVER = [(760, 80), (780, 400), (750, 680), (640, 920), (520, 1040), (480, 1280), (410, 1570)]
 CROSSING = (600, 950)
 CHANNEL = (540, 1185)       # the 12 ft channel to the Swimming Hole (place to confirm with Booker)
@@ -378,36 +380,53 @@ def main():
 
     # ---------------------------------------------------------------- the Shawmut Ave start
     # Walk-down: from the road shoulder on the west-pond side, down a path to open water.
+    # The start is a shoulder tile right beside the road, so you can always walk off it.
     cxs, cys = culvert_t
-    start = None
-    for r in range(1, 16):
-        for dx in range(-r, 1):
-            for dy in range(0, r + 1):
-                x, y = cxs + dx, cys + dy
-                if 0 <= x < W and 0 <= y < H and grid[y][x] == "." and region[y][x] is None:
-                    if any(region[y + ey][x + ex] == "B" for ex in (-2, -1, 0, 1, 2) for ey in (-2, -1, 0, 1, 2)
-                           if 0 <= x + ex < W and 0 <= y + ey < H):
-                        start = (x, y)
+    best = None
+    for y in range(max(1, cys - 16), min(H - 1, cys + 17)):
+        for x in range(max(1, cxs - 16), min(W - 1, cxs + 17)):
+            if grid[y][x] not in ".," or region[y][x] is not None:
+                continue
+            if not any(grid[y + dy][x + dx] == "=" for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                continue
+            # nearest open West-pond water (a tile or two off its shore)
+            for r in range(2, 9):
+                hit = None
+                for dy in range(-r, r + 1):
+                    for dx in range(-r, r + 1):
+                        if abs(dx) + abs(dy) != r:
+                            continue
+                        wx, wy = x + dx, y + dy
+                        if 0 <= wx < W and 0 <= wy < H and region[wy][wx] == "B" and dist[wy][wx] >= 2:
+                            hit = (wx, wy)
+                            break
+                    if hit:
                         break
-            if start:
-                break
-        if start:
-            break
+                if hit:
+                    score = r + 0.1 * (abs(x - cxs) + abs(y - cys))
+                    if best is None or score < best[0]:
+                        best = (score, (x, y), hit)
+                    break
+    _, start, water = best
     sx, sy = start
     grid[sy][sx] = "@"
-    # boat: a shallow tile next to the start
+    # a 4-connected dirt path from the start down to the water; the boat waits at its end
+    x, y = sx, sy
     boat = None
-    for r in range(1, 10):
-        for dx in range(-r, r + 1):
-            for dy in range(-r, r + 1):
-                x, y = sx + dx, sy + dy
-                if 0 <= x < W and 0 <= y < H and region[y][x] == "B" and grid[y][x] in "1vhlg" and 2 <= dist[y][x] <= 3:
-                    boat = (x, y)
-                    break
-            if boat:
-                break
-        if boat:
+    while (x, y) != water:
+        if abs(water[0] - x) >= abs(water[1] - y):
+            x += 1 if water[0] > x else -1
+        else:
+            y += 1 if water[1] > y else -1
+        if region[y][x] is None:
+            if grid[y][x] not in "=@":
+                grid[y][x] = "p"
+        else:
+            boat = (x, y)
             break
+    if boat is None:
+        boat = water
+    WALKDOWN.extend([(sx + 0.5, sy + 0.5), (boat[0] + 0.5, boat[1] + 0.5)])
     grid[boat[1]][boat[0]] = "B"
 
     # bait shack at the roadside pull-off, east of the road, south of the crossing
@@ -416,7 +435,7 @@ def main():
         for dx in range(0, r + 1):
             for dy in range(1, r + 1):
                 x0, y0 = cxs + dx, cys + dy
-                ok = 0 <= x0 and x0 + 5 < W and y0 + 4 < H
+                ok = 0 <= x0 and x0 + 5 < W and y0 + 4 < H and abs(x0 + 2 - sx) + abs(y0 + 1 - sy) >= 9
                 if ok:
                     for yy in range(y0, y0 + 4):
                         for xx in range(x0, x0 + 5):
@@ -430,6 +449,11 @@ def main():
                         grid[y0 + 3][xx] = "."
                     grid[y0 + 2][x0 + 2] = "O"
                     grid[y0 + 3][x0 + 2] = "p"
+                    # path from the door to the nearest road tile
+                    door = (x0 + 2.5, y0 + 3.5)
+                    rd = min(((rx, ry) for (rx, ry) in roads if grid[ry][rx] == "="),
+                             key=lambda q: (q[0] + 0.5 - door[0]) ** 2 + (q[1] + 0.5 - door[1]) ** 2)
+                    SHACK_PATH.extend([door, (rd[0] + 0.5, rd[1] + 0.5)])
                     placed = True
                     break
             if placed:
@@ -483,6 +507,15 @@ def main():
 """
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         f.write(header)
+        # Road and path center lines in tile coordinates, for drawing smooth roads in 3D.
+        def tiles_line(pts):
+            return " ".join(f"{(xs - X0) / S:.2f},{(ys - Y0) / S:.2f}" for xs, ys in pts)
+        for kind, width, pts in (("road", 2.2, SHAWMUT), ("road", 2.2, HIGH_HILL), ("road", 2.2, NEW_PLAINVILLE),
+                                 ("road", 2.2, OLD_PLAINVILLE), ("dirt", 1.3, FIRE_LANE)):
+            f.write(f"# line {kind} {width} {tiles_line(pts)}\n")
+        f.write("# line trail 0.9 " + " ".join(f"{x:.2f},{y:.2f}" for x, y in WALKDOWN) + "\n")
+        if SHACK_PATH:
+            f.write("# line trail 0.9 " + " ".join(f"{x:.2f},{y:.2f}" for x, y in SHACK_PATH) + "\n")
         for row in grid:
             f.write("".join(row) + "\n")
     print(f"wrote {OUT}: {W}x{H}, start {start}, boat {boat}, shack {'yes' if placed else 'NO'}, legend {legend_t}")

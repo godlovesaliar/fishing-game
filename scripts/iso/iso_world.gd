@@ -12,6 +12,7 @@ const SHORE_H := -0.09
 const BED_SCALE := 0.2
 const DOCK_H := 0.36
 const BRIDGE_H := 0.2        # plank footbridge, low over the water
+const ROAD_MIN_H := 0.22      # roads stay this high where they cross water (culvert, dam)
 const MARGIN := 10   # tiles of woods drawn past the map edge so the camera never sees the void
 
 const C_GRASS := Color(0.36, 0.42, 0.27)
@@ -39,6 +40,8 @@ var night_glows: Array[StandardMaterial3D] = []
 var water_mat: ShaderMaterial
 var zoom := 12.0
 var _corner_h: PackedFloat32Array
+var _corner_wet: PackedByteArray
+const JITTER := 0.32         # how far tile corners wander, so the ground never reads as a grid
 var _rng := RandomNumberGenerator.new()
 var _cam_target := Vector3.ZERO
 var _t := 0.0
@@ -59,6 +62,7 @@ func build(overworld: Overworld) -> void:
 	_build_dock()
 	_build_shop()
 	_build_roadside()
+	_build_lines()
 	boat_model = _make_boat()
 	add_child(boat_model)
 	player_model = _make_angler()
@@ -133,6 +137,7 @@ func _land_h(c: String) -> float:
 func _compute_corners() -> void:
 	var w := map.width + 1
 	_corner_h.resize(w * (map.height + 1))
+	_corner_wet.resize(w * (map.height + 1))
 	for cy in map.height + 1:
 		for cx in map.width + 1:
 			var wet := 0
@@ -154,6 +159,33 @@ func _compute_corners() -> void:
 			else:
 				h = land_sum / land_n
 			_corner_h[cy * w + cx] = h
+			_corner_wet[cy * w + cx] = wet
+	_smooth_corners()
+
+
+## Softens the tile steps into graded banks and gentle rises: a few blur passes, keeping
+## open water below the surface and dry land above it so the shoreline stays put.
+func _smooth_corners() -> void:
+	var w := map.width + 1
+	var hgt := map.height + 1
+	for pass_i in 4:
+		var src := _corner_h.duplicate()
+		for cy in hgt:
+			for cx in w:
+				var sum := 0.0
+				var n := 0.0
+				for dy in range(-1, 2):
+					for dx in range(-1, 2):
+						var k := 2.0 if dx == 0 and dy == 0 else 1.0
+						sum += src[clampi(cy + dy, 0, hgt - 1) * w + clampi(cx + dx, 0, w - 1)] * k
+						n += k
+				var i := cy * w + cx
+				var hh := lerpf(src[i], sum / n, 0.7)
+				if _corner_wet[i] == 4:
+					hh = minf(hh, -0.06)
+				elif _corner_wet[i] == 0:
+					hh = maxf(hh, 0.04)
+				_corner_h[i] = hh
 
 
 func corner_h(cx: int, cy: int) -> float:
@@ -252,21 +284,54 @@ func _update_lighting() -> void:
 
 # ------------------------------------------------------------ terrain and water
 
+## Corner position in 3D: the tile corner nudged by a fixed random offset.
+func corner_pos(cx: int, cy: int) -> Vector3:
+	var hsh := hash(Vector2i(cx, cy))
+	var j := Vector2(float(hsh & 1023) / 1023.0 - 0.5, float((hsh >> 10) & 1023) / 1023.0 - 0.5) * 2.0 * JITTER
+	return Vector3(cx + j.x, corner_h(cx, cy), cy + j.y)
+
+
 func _build_terrain() -> void:
+	var x0 := -MARGIN
+	var y0 := -MARGIN
+	var tw := map.width + MARGIN * 2
+	var th := map.height + MARGIN * 2
+	# one color per tile, then each corner blends its four tiles so colors fade, not step
+	var tile_c := PackedColorArray()
+	tile_c.resize(tw * th)
+	for y in th:
+		for x in tw:
+			tile_c[y * tw + x] = _tile_color(Vector2i(x + x0, y + y0))
+	var corner_c := PackedColorArray()
+	corner_c.resize((tw + 1) * (th + 1))
+	for cy in th + 1:
+		for cx in tw + 1:
+			var c := Color(0, 0, 0)
+			for dy in [-1, 0]:
+				for dx in [-1, 0]:
+					c += tile_c[clampi(cy + dy, 0, th - 1) * tw + clampi(cx + dx, 0, tw - 1)]
+			corner_c[cy * (tw + 1) + cx] = c / 4.0
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(0xFFFFFFFF)   # flat-shaded low poly
-	for y in range(-MARGIN, map.height + MARGIN):
-		for x in range(-MARGIN, map.width + MARGIN):
-			var t := Vector2i(x, y)
-			var col := _tile_color(t)
-			var a := Vector3(x, corner_h(x, y), y)
-			var b := Vector3(x + 1, corner_h(x + 1, y), y)
-			var c := Vector3(x + 1, corner_h(x + 1, y + 1), y + 1)
-			var d := Vector3(x, corner_h(x, y + 1), y + 1)
-			for v in [a, c, b, a, d, c]:
-				st.set_color(col)
-				st.add_vertex(v)
+	st.set_smooth_group(0xFFFFFFFF)   # faceted low poly, but no longer square
+	for y in th:
+		for x in tw:
+			var gx := x + x0
+			var gy := y + y0
+			var a := corner_pos(gx, gy)
+			var b := corner_pos(gx + 1, gy)
+			var c := corner_pos(gx + 1, gy + 1)
+			var d := corner_pos(gx, gy + 1)
+			var ca := corner_c[y * (tw + 1) + x]
+			var cb := corner_c[y * (tw + 1) + x + 1]
+			var cc := corner_c[(y + 1) * (tw + 1) + x + 1]
+			var cd := corner_c[(y + 1) * (tw + 1) + x]
+			var tris := [[a, ca], [c, cc], [b, cb], [a, ca], [d, cd], [c, cc]]
+			if hash(Vector2i(gx, gy)) & 1:
+				tris = [[a, ca], [d, cd], [b, cb], [b, cb], [d, cd], [c, cc]]
+			for v in tris:
+				st.set_color(v[1])
+				st.add_vertex(v[0])
 	st.generate_normals()
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
@@ -288,13 +353,13 @@ func _tile_color(t: Vector2i) -> Color:
 			"s", "@":
 				col = C_SAND
 			"p":
-				col = C_PATH
+				col = C_GRASS.lerp(C_PATH, 0.4)
 			"R":
 				col = C_RAMP
 			",":
 				col = C_GRASS2
 			"=":
-				col = Color(0.33, 0.33, 0.32)   # old asphalt
+				col = Color(0.42, 0.43, 0.33)   # road shoulder; the asphalt is drawn on top
 			"Z":
 				col = Color(0.55, 0.54, 0.5)    # concrete dam
 			"M":
@@ -321,7 +386,8 @@ func _build_water() -> void:
 				var h := corner_h(c.x, c.y)
 				var depth := clampf(-h / (7.5 * BED_SCALE), 0.0, 1.0)
 				var shore := 1.0 if h > -0.12 else 0.0
-				verts.append(Vector3(c.x, 0.0, c.y))
+				var cp := corner_pos(c.x, c.y)
+				verts.append(Vector3(cp.x, 0.0, cp.z))
 				cols.append(Color(depth, shore, 0.0))
 			for i in [0, 2, 1, 0, 3, 2]:
 				st.set_color(cols[i])
@@ -775,7 +841,9 @@ func _process(dt: float) -> void:
 		player_model.scale = Vector3.ONE
 		var tile := LakeMap.to_tile(p.position)
 		var under := map.char_at(tile)
-		ppos.y = DOCK_H + 0.04 if under == "D" else (H_PATH + 0.06 if under == "U" else (BRIDGE_H + 0.04 if under == "F" else ground_h(ppos.x, ppos.z)))
+		ppos.y = DOCK_H + 0.04 if under == "D" else (BRIDGE_H + 0.04 if under == "F" else ground_h(ppos.x, ppos.z))
+		if under == "U" or under == "=" or under == "Z":
+			ppos.y = maxf(ppos.y, ROAD_MIN_H) + 0.05
 		moving = player_model.position.distance_to(ppos) > 0.005
 	var body: Node3D = player_model.get_node("Body")
 	body.position.y = absf(sin(_t * 11.0)) * 0.035 if moving else 0.0
@@ -906,41 +974,13 @@ func _build_roadside() -> void:
 					cpost.append(C_POST)
 			elif c == "K":
 				_build_camp(Vector3(x + 0.5, ground_h(x + 0.5, y + 0.5), y + 0.5))
-			if c == "U":   # the road continues over the culvert, with a concrete headwall
-				xd.append(Transform3D(Basis.IDENTITY, Vector3(x + 0.5, H_PATH - 0.05, y + 0.5)))
-				cd.append(Color(0.33, 0.33, 0.32))
-			if road_chars.contains(c):
-				for n in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-					var nc := map.char_at(t + n)
-					if road_chars.contains(nc) or nc == "p" or nc == "@" or not _near_water(t + n, 2):
-						continue
-					rail_pts.append(Vector3(x + 0.5 + n.x * 0.45, H_PATH, y + 0.5 + n.y * 0.45))
-			elif c == "p" and _near_water(t, 3):
-				var p := Vector3(x + 0.5 + _rng.randf_range(-0.15, 0.15), 0, y + 0.5 + _rng.randf_range(-0.15, 0.15))
-				p.y = ground_h(p.x, p.z) + 0.02
-				xs.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU), p))
-				cs.append(Color(0.62, 0.6, 0.56))
-			elif c == "M":
+			if c == "M":
 				for k in 6:
 					var p := Vector3(x + _rng.randf(), 0, y + _rng.randf())
 					p.y = ground_h(p.x, p.z) + 0.18
 					var tilt := Basis(Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)).normalized(), _rng.randf_range(0.0, 0.3))
 					xreed.append(Transform3D(tilt, p))
 					creed.append(Color(0.52, 0.5, 0.3).lerp(Color(0.35, 0.42, 0.25), _rng.randf()))
-	# steel guardrail along the water side of the roads: posts, and rails joining near posts
-	var rail_c := Color(0.58, 0.6, 0.6)
-	for i in rail_pts.size():
-		var a := rail_pts[i]
-		xpost.append(Transform3D(Basis.IDENTITY, a + Vector3(0, 0.15, 0)))
-		cpost.append(Color(0.5, 0.51, 0.5))
-		for j in range(i + 1, rail_pts.size()):
-			var b := rail_pts[j]
-			var d := a.distance_to(b)
-			if d > 0.2 and d < 1.5:
-				var dir := (b - a) / d
-				var side := dir.cross(Vector3.UP).normalized()
-				xr.append(Transform3D(Basis(dir * d, Vector3.UP, side), (a + b) * 0.5 + Vector3(0, 0.26, 0)))
-				cr.append(rail_c)
 	for pair in [[deck, xd, cd], [rail, xr, cr], [post, xpost, cpost], [stone, xs, cs], [reed, xreed, creed]]:
 		if not (pair[1] as Array).is_empty():
 			_multimesh(pair[0], pair[1], pair[2])
@@ -990,3 +1030,157 @@ func _build_camp(at: Vector3) -> void:
 		lg.rotation = Vector3(PI / 2, 0, 0)
 		add_child(lg)
 	_add_lamp(at + Vector3(0.5, 0.08, 0.4), 3.0)
+
+
+# ------------------------------------------------------------ smooth roads and paths
+
+const LINE_LOOK := {
+	"road": [Color(0.31, 0.31, 0.3), 0.06],    # old asphalt
+	"dirt": [Color(0.46, 0.39, 0.29), 0.05],   # fire lane
+	"trail": [Color(0.5, 0.43, 0.32), 0.04],   # worn foot path
+}
+
+
+## Roads and paths as smooth ribbons along curved center lines (from the layout), laid
+## over the ground, lifted over the culvert and the dam; guardrails where a road runs
+## by the water; stepping stones down the walk-down trail.
+func _build_lines() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var paint := SurfaceTool.new()
+	paint.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var trail_ends: Array[Vector2] = []
+	for ln in map.lines:
+		if ln.kind == "trail" and (ln.points as PackedVector2Array).size() > 0:
+			trail_ends.append((ln.points as PackedVector2Array)[0])
+	var rail_posts := {-1: [], 1: []}
+	var xr := []
+	var cr := []
+	var xp := []
+	var cp := []
+	var xs := []
+	var cs := []
+	for ln in map.lines:
+		var look: Array = LINE_LOOK.get(ln.kind, LINE_LOOK["trail"])
+		var half: float = float(ln.width) * 0.5
+		var pts := _curve(ln.points, 0.5)
+		if pts.size() < 2:
+			continue
+		var road: bool = ln.kind == "road"
+		var prev_l := Vector3.ZERO
+		var prev_r := Vector3.ZERO
+		var prev_cl := Vector3.ZERO
+		var prev_cr := Vector3.ZERO
+		var last_post := {-1: Vector3.INF, 1: Vector3.INF}
+		var dist_along := 0.0
+		for i in pts.size():
+			var p := pts[i]
+			var tdir := (pts[mini(i + 1, pts.size() - 1)] - pts[maxi(i - 1, 0)]).normalized()
+			var side := Vector2(-tdir.y, tdir.x)
+			var lp := p + side * half
+			var rp := p - side * half
+			var l := Vector3(lp.x, _line_h(lp, road), lp.y)
+			var r := Vector3(rp.x, _line_h(rp, road), rp.y)
+			var shade: float = float(absi(hash(i + int(p.x * 7.0))) % 100) / 100.0 * float(look[1])
+			var col: Color = (look[0] as Color).lightened(shade)
+			if i > 0:
+				for v in [prev_l, l, r, prev_l, r, prev_r]:
+					st.set_color(col)
+					st.add_vertex(v)
+				if road:   # skirt down the sides, so over water it reads as a deck
+					for v in [prev_l, prev_l - Vector3(0, 0.18, 0), l - Vector3(0, 0.18, 0), prev_l, l - Vector3(0, 0.18, 0), l,
+							prev_r, r - Vector3(0, 0.18, 0), prev_r - Vector3(0, 0.18, 0), prev_r, r, r - Vector3(0, 0.18, 0)]:
+						st.set_color(Color(0.45, 0.44, 0.4))
+						st.add_vertex(v)
+					# double yellow center line
+					for off in [-0.05, 0.05]:
+						var a1: Vector2 = pts[i - 1] + Vector2(-((pts[i] - pts[i - 1]).normalized().y), (pts[i] - pts[i - 1]).normalized().x) * off
+						var a2: Vector2 = p + side * off
+						var w2 := side * 0.025
+						var q := [Vector3(a1.x + w2.x, _line_h(a1, road) + 0.004, a1.y + w2.y), Vector3(a2.x + w2.x, _line_h(a2, road) + 0.004, a2.y + w2.y),
+								Vector3(a2.x - w2.x, _line_h(a2, road) + 0.004, a2.y - w2.y), Vector3(a1.x - w2.x, _line_h(a1, road) + 0.004, a1.y - w2.y)]
+						for k in [0, 1, 2, 0, 2, 3]:
+							paint.set_color(Color(0.8, 0.66, 0.24))
+							paint.add_vertex(q[k])
+			prev_l = l
+			prev_r = r
+			if i > 0:
+				dist_along += p.distance_to(pts[i - 1])
+			# guardrail posts every ~0.8 tiles on a side that runs by the water
+			if road:
+				for sgn in [-1, 1]:
+					var sp: Vector2 = p + side * (half + 0.12) * sgn
+					var near_trail := false
+					for te in trail_ends:
+						if te.distance_to(sp) < 1.4:
+							near_trail = true
+					if near_trail or not _near_water(Vector2i(floori(sp.x), floori(sp.y)), 2):
+						last_post[sgn] = Vector3.INF
+						continue
+					var post := Vector3(sp.x, _line_h(sp, true), sp.y)
+					if last_post[sgn] == Vector3.INF or (last_post[sgn] as Vector3).distance_to(post) > 0.8:
+						xp.append(Transform3D(Basis.IDENTITY, post + Vector3(0, 0.15, 0)))
+						cp.append(Color(0.5, 0.51, 0.5))
+						if last_post[sgn] != Vector3.INF:
+							var a3: Vector3 = last_post[sgn]
+							var dd := post - a3
+							var len := dd.length()
+							if len < 1.6:
+								var fwd := dd / len
+								var sd := fwd.cross(Vector3.UP).normalized()
+								xr.append(Transform3D(Basis(fwd * len, Vector3.UP, sd), (a3 + post) * 0.5 + Vector3(0, 0.26, 0)))
+								cr.append(Color(0.6, 0.62, 0.62))
+						last_post[sgn] = post
+			elif ln.kind == "trail" and i % 1 == 0:
+				var sp2 := p + side * randf_range(-0.15, 0.15)
+				xs.append(Transform3D(Basis(Vector3.UP, randf() * TAU), Vector3(sp2.x, _line_h(sp2, false) + 0.01, sp2.y)))
+				cs.append(Color(0.62, 0.6, 0.56))
+	var mi := MeshInstance3D.new()
+	st.generate_normals()
+	mi.mesh = st.commit()
+	mi.material_override = _vc_material()
+	add_child(mi)
+	var pm := MeshInstance3D.new()
+	paint.generate_normals()
+	pm.mesh = paint.commit()
+	pm.material_override = _vc_material()
+	pm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(pm)
+	var rail := BoxMesh.new()
+	rail.size = Vector3(1.0, 0.07, 0.04)
+	var postm := BoxMesh.new()
+	postm.size = Vector3(0.05, 0.32, 0.05)
+	var stone := CylinderMesh.new()
+	stone.top_radius = 0.14
+	stone.bottom_radius = 0.17
+	stone.height = 0.05
+	stone.radial_segments = 6
+	stone.rings = 1
+	for pair in [[rail, xr, cr], [postm, xp, cp], [stone, xs, cs]]:
+		if not (pair[1] as Array).is_empty():
+			_multimesh(pair[0], pair[1], pair[2])
+
+
+func _line_h(p: Vector2, road: bool) -> float:
+	var h := ground_h(p.x, p.y)
+	return (maxf(h, ROAD_MIN_H) if road else maxf(h, -0.02)) + 0.05
+
+
+## Catmull-Rom through the points, sampled about every `step` tiles.
+func _curve(pts: PackedVector2Array, step: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if pts.size() < 2:
+		return pts
+	for i in pts.size() - 1:
+		var p0 := pts[maxi(i - 1, 0)]
+		var p1 := pts[i]
+		var p2 := pts[i + 1]
+		var p3 := pts[mini(i + 2, pts.size() - 1)]
+		var n := maxi(1, int(p1.distance_to(p2) / step))
+		for k in n:
+			var t := float(k) / n
+			var t2 := t * t
+			var t3 := t2 * t
+			out.append(0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3))
+	out.append(pts[-1])
+	return out

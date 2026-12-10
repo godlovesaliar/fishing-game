@@ -37,12 +37,18 @@ var cover: Array[String] = []          # "", weeds, lily, rock, wood, dock
 var player_start := Vector2i.ZERO
 var boat_start := Vector2i.ZERO
 var shop_door := Vector2i.ZERO
+## Road and path center lines from the layout ("# line <kind> <width> x,y x,y ..."), in tiles.
+## The tiles say where you can walk; these say how the roads look.
+var lines: Array[Dictionary] = []
 
 
 func load_from(path: String) -> void:
 	var text := FileAccess.get_file_as_string(path)
 	for raw in text.split("\n"):
 		var row := raw.strip_edges(false, true)
+		if row.begins_with("# line "):
+			_parse_line(row)
+			continue
 		if row.begins_with("#") or row.is_empty():
 			continue
 		chars.append(row)
@@ -70,6 +76,18 @@ func load_from(path: String) -> void:
 				boat_start = Vector2i(x, y)
 			elif c == "O":
 				shop_door = Vector2i(x, y)
+
+
+func _parse_line(row: String) -> void:
+	var parts := row.substr(7).split(" ", false)
+	if parts.size() < 4:
+		return
+	var pts := PackedVector2Array()
+	for i in range(2, parts.size()):
+		var xy := parts[i].split(",")
+		if xy.size() == 2:
+			pts.append(Vector2(float(xy[0]), float(xy[1])))
+	lines.append({"kind": parts[0], "width": float(parts[1]), "points": pts})
 
 
 func char_at(t: Vector2i) -> String:
