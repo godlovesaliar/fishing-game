@@ -7,6 +7,8 @@ signal equipment_changed
 signal creel_changed
 
 const SAVE_PATH := "user://save.json"
+## Tests run with their own save so they never touch the player's.
+var save_path := "user://test_save.json" if OS.get_cmdline_args().has("-s") or OS.get_cmdline_args().has("--script") else SAVE_PATH
 const START_CASH := 40
 const CREEL_LIMIT := 8
 
@@ -21,6 +23,12 @@ var bobber_depth_m: float = 1.5
 var drag: float = 0.7
 var creel: Array = []   # {species, weight, length, lure}
 var map_id: StringName = &"turner_pond"
+var owned_reels: Array[StringName] = [&"basic_spinning"]
+var rod_reels: Dictionary = {&"medium_spinning": &"basic_spinning"}   # rod id -> reel id
+var gear: Dictionary = {&"tent": 1}   # gear id -> count (1 for owned items, packs for leaders)
+var use_leader := false               # tie on a wire leader (uses one when the lure is lost)
+const STALE_AFTER_MIN := 1440.0       # a day without a cooler and kept fish lose value
+const STALE_MULT := 0.6
 
 # Recent loud noise (outboard) in overworld coordinates, for spooking.
 var _noise: Array = []   # {pos: Vector2, t: float}
@@ -39,6 +47,49 @@ func rod() -> RodData:
 
 func line() -> LineData:
 	return DB.line(rod_lines.get(equipped_rod, &"mono_6"))
+
+
+func reel() -> ReelData:
+	var id: StringName = rod_reels.get(equipped_rod, &"")
+	var r := DB.reel(id)
+	return r if r else DB.basic_reel(rod().rod_type)
+
+
+func reel_speed() -> float:
+	return rod().reel_speed * reel().retrieve_mult
+
+
+func has_gear(id: StringName) -> bool:
+	return int(gear.get(id, 0)) > 0
+
+
+func leader_on() -> bool:
+	return use_leader and has_gear(&"wire_leader")
+
+
+func buy_gear(id: StringName) -> bool:
+	var g: GearData = DB.gear.get(id)
+	if g == null or (not g.consumable and has_gear(id)) or not spend(g.price):
+		return false
+	gear[id] = int(gear.get(id, 0)) + g.pack_count
+	if id == &"wire_leader":
+		use_leader = true
+	equipment_changed.emit()
+	return true
+
+
+## Buys a reel and puts it on the equipped rod (it must match the rod's type).
+func buy_reel(id: StringName) -> bool:
+	var r := DB.reel(id)
+	if r == null or r.reel_type != rod().rod_type:
+		return false
+	if not id in owned_reels:
+		if not spend(r.price):
+			return false
+		owned_reels.append(id)
+	rod_reels[equipped_rod] = id
+	equipment_changed.emit()
+	return true
 
 
 func lure() -> LureData:
@@ -68,6 +119,14 @@ func add_tackle(id: StringName, n: int) -> void:
 
 
 ## Uses up one of a lure or bait. Picks something else if it runs out.
+## The line parted (snap, snag, cut, bite-off): the lure goes, and the leader with it.
+func lose_rig(id: StringName) -> void:
+	consume(id)
+	if leader_on():
+		gear[&"wire_leader"] = int(gear[&"wire_leader"]) - 1
+		equipment_changed.emit()
+
+
 func consume(id: StringName) -> void:
 	tackle[id] = maxi(0, lure_count(id) - 1)
 	if tackle[id] == 0:
@@ -102,6 +161,11 @@ func buy_rod(id: StringName) -> bool:
 	owned_rods.append(id)
 	if not rod_lines.has(id):
 		rod_lines[id] = &"mono_6"
+	var basic := DB.basic_reel(r.rod_type)   # every rod comes with a basic reel
+	if basic:
+		if not basic.id in owned_reels:
+			owned_reels.append(basic.id)
+		rod_reels[id] = basic.id
 	equipped_rod = id
 	equipment_changed.emit()
 	return true
@@ -125,9 +189,22 @@ func fish_value(species: FishSpecies, weight: float) -> int:
 	return maxi(1, int(round(species.price_per_lb * weight + 1.0)))
 
 
+## Value of one kept fish: fish more than a day old sell for less unless you carry a cooler.
+func creel_fish_value(c: Dictionary) -> int:
+	var sp: FishSpecies = DB.species.get(StringName(c.species))
+	if sp == null:
+		return 0
+	var v := fish_value(sp, float(c.weight))
+	if not has_gear(&"cooler") and Camp.now_abs() - float(c.get("caught_at", Camp.now_abs())) > STALE_AFTER_MIN:
+		v = maxi(1, int(round(v * STALE_MULT)))
+	return v
+
+
 func add_to_creel(c: Dictionary) -> bool:
 	if creel.size() >= CREEL_LIMIT:
 		return false
+	if not c.has("caught_at"):
+		c["caught_at"] = Camp.now_abs()
 	creel.append(c)
 	creel_changed.emit()
 	return true
@@ -136,9 +213,7 @@ func add_to_creel(c: Dictionary) -> bool:
 func creel_value() -> int:
 	var total := 0
 	for c in creel:
-		var sp: FishSpecies = DB.species.get(StringName(c.species))
-		if sp:
-			total += fish_value(sp, float(c.weight))
+		total += creel_fish_value(c)
 	return total
 
 
@@ -183,17 +258,21 @@ func save_game() -> void:
 		"minutes": WorldClock.minutes,
 		"weather": String(WorldClock.weather),
 		"log": FishLog.to_dict(),
+		"owned_reels": owned_reels.map(func(x): return String(x)),
+		"rod_reels": _keys_to_str(rod_reels),
+		"gear": _keys_to_str(gear),
+		"use_leader": use_leader,
 		"camp": Camp.to_dict(),
 	}
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(data, "  "))
 
 
 func load_game() -> bool:
-	if not FileAccess.file_exists(SAVE_PATH):
+	if not FileAccess.file_exists(save_path):
 		return false
-	var txt := FileAccess.get_file_as_string(SAVE_PATH)
+	var txt := FileAccess.get_file_as_string(save_path)
 	var data = JSON.parse_string(txt)
 	if typeof(data) != TYPE_DICTIONARY:
 		return false
@@ -214,6 +293,14 @@ func load_game() -> bool:
 	WorldClock.minutes = float(data.get("minutes", 360.0))
 	WorldClock.weather = StringName(data.get("weather", "overcast"))
 	FishLog.from_dict(data.get("log", {}))
+	owned_reels.clear()
+	for r in data.get("owned_reels", ["basic_spinning"]):
+		owned_reels.append(StringName(r))
+	rod_reels = _keys_to_sn(data.get("rod_reels", {"medium_spinning": "basic_spinning"}), true)
+	gear = _keys_to_sn(data.get("gear", {"tent": 1}), false)
+	for k in gear:
+		gear[k] = int(gear[k])
+	use_leader = bool(data.get("use_leader", false))
 	Camp.from_dict(data.get("camp", {}))
 	cash_changed.emit(cash)
 	tackle_changed.emit()
@@ -223,8 +310,8 @@ func load_game() -> bool:
 
 
 func new_game() -> void:
-	if FileAccess.file_exists(SAVE_PATH):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+	if FileAccess.file_exists(save_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
 
 
 func _keys_to_str(d: Dictionary) -> Dictionary:

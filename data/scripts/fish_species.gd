@@ -61,6 +61,8 @@ extends Resource
 @export var dive: float = 0.2
 ## Soft mouths (crappie) tear free when tension stays high.
 @export var soft_mouth: bool = false
+## Toothy fish (pickerel, pike) can bite through light line unless you use a wire leader.
+@export var sharp_teeth: bool = false
 
 @export_group("Placeholder look")
 @export var swim_speed: float = 28.0

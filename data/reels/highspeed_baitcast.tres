@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ReelData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/reel_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"highspeed_baitcast"
+display_name = "High-Speed Baitcast Reel"
+description = "A fast 8:1 gear and a carbon drag. Rips lures back and pulls fish out of the pads."
+reel_type = "baitcaster"
+price = 95
+retrieve_mult = 1.35
+drag_quality = 0.7
+basic = false

@@ -7,6 +7,9 @@ var lures: Dictionary = {}     # id -> LureData
 var rods: Dictionary = {}      # id -> RodData
 var lines: Dictionary = {}     # id -> LineData
 var maps: Dictionary = {}      # id -> MapData
+var reels: Dictionary = {}     # id -> ReelData
+var gear: Dictionary = {}      # id -> GearData (camp gear, electronics, terminal tackle)
+var food: Dictionary = {}      # id -> FoodData
 
 const DIRS := {
 	"species": "res://data/species",
@@ -14,6 +17,9 @@ const DIRS := {
 	"rods": "res://data/rods",
 	"lines": "res://data/lines",
 	"maps": "res://data/maps",
+	"reels": "res://data/reels",
+	"gear": "res://data/gear",
+	"food": "res://data/food",
 }
 
 
@@ -49,6 +55,24 @@ func rod(id: StringName) -> RodData:
 
 func line(id: StringName) -> LineData:
 	return lines.get(id)
+
+
+func reel(id: StringName) -> ReelData:
+	return reels.get(id)
+
+
+## The reel that comes with a rod of this type.
+func basic_reel(rod_type: String) -> ReelData:
+	for r in reels.values():
+		if r.basic and r.reel_type == rod_type:
+			return r
+	return null
+
+
+func by_price(dict: Dictionary) -> Array:
+	var arr: Array = dict.values()
+	arr.sort_custom(func(a, b): return [a.price, a.display_name] < [b.price, b.display_name])
+	return arr
 
 
 func sorted_lures() -> Array:

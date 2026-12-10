@@ -18,8 +18,8 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	var save := ProjectSettings.globalize_path("user://save.json")
-	if FileAccess.file_exists("user://save.json"):
+	var save := ProjectSettings.globalize_path("user://test_save.json")
+	if FileAccess.file_exists("user://test_save.json"):
 		DirAccess.remove_absolute(save)
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(shots_dir))
 	main = load("res://scenes/main/main.tscn").instantiate()

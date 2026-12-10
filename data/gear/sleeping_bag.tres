@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="GearData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/gear_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"sleeping_bag"
+display_name = "Sleeping Bag"
+description = "A warm bag. Sleep gives back about 40% more energy."
+category = "camp"
+price = 25
+consumable = false
+pack_count = 1
+starter = false

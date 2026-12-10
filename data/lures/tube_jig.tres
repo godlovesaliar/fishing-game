@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="LureData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/lure_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"tube_jig"
+display_name = "Tube Jig"
+description = "A hollow soft tube on a jighead. Hop it along the bottom like a crawfish for bass, perch and crappie."
+is_live_bait = false
+price = 4
+pack_count = 3
+size = "small"
+depth_zone = "bottom"
+action = "hop"
+color_tag = "natural"
+prey = "crawfish"
+weedless = false
+hook = "single"
+weight_oz = 0.19
+sink_rate = 1.1
+buoyant = false
+dive_depth_m = 0.0
+reel_lift = 0.3
+color_a = Color(0.45, 0.4, 0.25, 1)
+color_b = Color(0.6, 0.5, 0.3, 1)

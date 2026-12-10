@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="GearData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/gear_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"wire_leader"
+display_name = "Wire Leaders"
+description = "Six inches of wire between the line and the lure. Pickerel can't bite through it. Comes in threes; you lose one with the lure."
+category = "terminal"
+price = 6
+consumable = true
+pack_count = 3
+starter = false

@@ -10,8 +10,8 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	if FileAccess.file_exists("user://save.json"):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://save.json"))
+	if FileAccess.file_exists("user://test_save.json"):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_save.json"))
 	var main = load("res://scenes/main/main.tscn").instantiate()
 	root.add_child(main)
 	await process_frame
@@ -53,6 +53,7 @@ func _run() -> void:
 	_expect(camp.energy > 60.0 and hours > 8.0, "a night's sleep restores energy (%.0f%%)" % camp.energy)
 
 	# cook a kept fish for the well-fed bonus
+	gs.gear[&"cook_kit"] = 1
 	gs.creel.append({"species": "yellow_perch", "weight": 0.8, "length": 9.0, "lure": "Nightcrawlers"})
 	var before: float = p.cast_distance(1.0)
 	camp.cook(gs.creel.size() - 1)

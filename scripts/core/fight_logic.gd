@@ -23,6 +23,10 @@ var headshake := 0.3
 var run_chance := 0.3
 var dive := 0.2
 var soft_mouth := false
+var drag_quality := 0.5        # reel: a smooth drag lets less of a surge through
+var sharp_teeth := false       # the fish can bite through the line...
+var bite_proof := false        # ...unless there's a wire leader or heavy line
+var bite_t := 0.0
 
 # State
 var distance_m := 12.0
@@ -79,7 +83,7 @@ func is_jumping() -> bool:
 
 
 ## reel: 0..1. rod_action: the player pressed the rod button this frame.
-## Returns "", "jump", "snap", "thrown", "torn" or "landed".
+## Returns "", "jump", "snap", "thrown", "torn", "bitten" or "landed".
 func step(dt: float, reel: float, rod_action: bool) -> String:
 	if finished:
 		return ""
@@ -103,7 +107,7 @@ func step(dt: float, reel: float, rod_action: bool) -> String:
 	if tension_lb > dl:
 		slipping = true
 		var excess := tension_lb - dl
-		tension_lb = dl + excess * 0.2   # sticky drag lets a little spike through
+		tension_lb = dl + excess * lerpf(0.35, 0.08, drag_quality)   # a rough drag lets more of the spike through
 		# Only the fish pulling past the drag takes line; reeling into a
 		# slipping drag just spins the spool.
 		if fish_part > dl:
@@ -148,6 +152,12 @@ func step(dt: float, reel: float, rod_action: bool) -> String:
 
 	if tension_lb > line_strength_lb:
 		return _finish("snap")
+
+	# Teeth: a head-shaking or running pickerel can saw through light line.
+	if sharp_teeth and not bite_proof:
+		var risk := 0.06 if mode == Mode.SHAKE else (0.02 if mode == Mode.RUN else 0.003)
+		if rng.randf() < risk * dt:
+			return _finish("bitten")
 
 	if distance_m <= 0.6:
 		if stamina > 0.45:

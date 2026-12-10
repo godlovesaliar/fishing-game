@@ -38,4 +38,5 @@ headshake = 0.7
 run_chance = 0.55
 dive = 0.1
 soft_mouth = false
+sharp_teeth = true
 swim_speed = 40.0

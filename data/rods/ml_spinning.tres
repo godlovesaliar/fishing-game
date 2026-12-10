@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="RodData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/rod_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"ml_spinning"
+display_name = "Medium-Light Spinning Rod"
+description = "A light, sensitive rod for perch, crappie and small jigs that still handles a bass."
+rod_type = "spinning"
+price = 55
+power = 0.38
+cast_distance_px = 145.0
+lure_weight_min_oz = 0.04
+lure_weight_max_oz = 0.35
+reel_speed = 1.7
+sensitivity = 0.8

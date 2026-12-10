@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ReelData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/reel_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"smooth_spinning"
+display_name = "Smooth Spinning Reel"
+description = "Ball bearings and a sealed drag: slips evenly when a fish runs, and winds in a touch faster."
+reel_type = "spinning"
+price = 45
+retrieve_mult = 1.15
+drag_quality = 0.75
+basic = false

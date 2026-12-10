@@ -388,7 +388,7 @@ func fit_for(f: FishActor) -> float:
 		speed = 0.1
 	if lure.depth_zone == "topwater" and twitched_recently():
 		speed = maxf(speed, 0.6)
-	return BaitFit.score(f.species, lure, line, f.effective_activity(), clarity, speed, gap_m, bait_alive)
+	return BaitFit.score(f.species, lure, line, f.effective_activity(), clarity, speed, gap_m, bait_alive, GameState.leader_on())
 
 
 # ---------------------------------------------------------------- per frame
@@ -472,7 +472,7 @@ func _rod_action_retrieve() -> void:
 
 func _move_lure(dt: float, reel: float) -> void:
 	var before := lure_pos
-	var px_per_s := reel * rod.reel_speed * hppm
+	var px_per_s := reel * GameState.reel_speed() * hppm
 	lure_pos.x -= dir * px_per_s * dt
 	var depth := (lure_pos.y - SURF_Y) / PPM_V
 	var bottom := depth_at_x(lure_pos.x)
@@ -581,7 +581,7 @@ func _snagged(dt: float) -> void:
 	var reel := GameInput.reel_strength() * Camp.reel_mult()
 	snag_tension = maxf(0.0, snag_tension + (reel * 0.55 - 0.3) * dt)
 	if Input.is_action_just_pressed("cancel"):
-		GameState.consume(lure.id)
+		GameState.lose_rig(lure.id)
 		_end({"result": "cut", "message": "Cut the line. Lost your %s." % lure.display_name})
 		return
 	if GameInput.rod_pressed():
@@ -594,7 +594,7 @@ func _snagged(dt: float) -> void:
 			return
 		snag_tension += 0.28
 	if snag_tension >= 1.0:
-		GameState.consume(lure.id)
+		GameState.lose_rig(lure.id)
 		_end({"result": "snap", "message": "Snap! The snag won. Lost your %s." % lure.display_name})
 
 
@@ -661,6 +661,11 @@ func _start_fight() -> void:
 	fight.rng.randomize()
 	var dist_m := absf(hooked.position.x - angler_x) / hppm
 	fight.setup(hooked.species, hooked.weight_lb, rod, line, lure.hook, GameState.drag, maxf(2.0, dist_m))
+	var reel_d := GameState.reel()
+	fight.reel_speed_m = rod.reel_speed * reel_d.retrieve_mult
+	fight.drag_quality = reel_d.drag_quality
+	fight.sharp_teeth = hooked.species.sharp_teeth
+	fight.bite_proof = GameState.leader_on() or line.strength_lb >= 20.0
 	_fight_y = hooked.position.y
 	phase = Phase.FIGHT
 	_tap(hooked.position, "Fish on!")
@@ -685,8 +690,13 @@ func _fight(dt: float) -> void:
 		"jump":
 			_tap(hooked.position, "JUMP!")
 			_rumble(0.9, 0.25)
+		"bitten":
+			GameState.lose_rig(lure.id)
+			_end({"result": "snap", "message": "The %s's teeth cut the line. Lost your %s. A wire leader stops that." % [hooked.species.display_name.to_lower(), lure.display_name], "species": hooked.species})
+			_rumble(0.8, 0.25)
+			return
 		"snap":
-			GameState.consume(lure.id)
+			GameState.lose_rig(lure.id)
 			_end({"result": "snap", "message": "Snap! The line broke. Lost your %s." % lure.display_name, "species": hooked.species})
 			_rumble(1.0, 0.35)   # one last jolt as the line parts
 			return

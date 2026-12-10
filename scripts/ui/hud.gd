@@ -5,6 +5,7 @@ extends Control
 
 var top_left: Label
 var energy_label: Label
+var depth_label: Label
 var top_right: Label
 var prompt_label: Label
 var toast_label: Label
@@ -23,6 +24,12 @@ func _ready() -> void:
 	top_left = UiTheme.shadow_label("")
 	top_left.position = Vector2(4, 0)
 	add_child(top_left)
+	depth_label = UiTheme.shadow_label("")
+	depth_label.position = Vector2(296, 244)
+	depth_label.size = Vector2(180, 12)
+	depth_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	depth_label.add_theme_color_override("font_color", Color(0.6, 0.9, 0.85))
+	add_child(depth_label)
 	energy_label = UiTheme.shadow_label("")
 	energy_label.position = Vector2(4, 13)
 	add_child(energy_label)

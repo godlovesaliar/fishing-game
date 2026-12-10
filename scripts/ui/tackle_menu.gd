@@ -31,8 +31,14 @@ func build() -> void:
 		var r := DB.rod(id)
 		var mark := "> " if id == GameState.equipped_rod else "   "
 		var ln := DB.line(GameState.rod_lines.get(id, &"mono_6"))
+		var rl := DB.reel(GameState.rod_reels.get(id, &""))
+		if rl == null:
+			rl = DB.basic_reel(r.rod_type)
 		add_button("%s%s" % [mark, r.display_name], func(): GameState.equip_rod(id); refresh(), right)
-		right.add_child(UiTheme.label("      %s" % ln.display_name, UiTheme.MUTED))
+		right.add_child(UiTheme.label("      %s, %s" % [rl.display_name if rl else "reel", ln.display_name], UiTheme.MUTED))
+	if GameState.has_gear(&"wire_leader"):
+		add_button("Wire leader: %s (%d left)" % ["On" if GameState.use_leader else "Off", int(GameState.gear[&"wire_leader"])],
+			func(): GameState.use_leader = not GameState.use_leader; refresh(), right)
 	var lure := GameState.lure()
 	if lure and lure.uses_bobber:
 		right.add_child(UiTheme.label("Bobber depth: %.1f m" % GameState.bobber_depth_m, UiTheme.ACCENT))

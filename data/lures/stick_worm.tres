@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="LureData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/lure_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"stick_worm"
+display_name = "Stick Worm"
+description = "A plain soft stick, rigged wacky through the middle. It shimmies down slowly and bass can't leave it alone."
+is_live_bait = false
+price = 6
+pack_count = 5
+size = "medium"
+depth_zone = "mid"
+action = "still"
+color_tag = "natural"
+prey = "worm"
+weedless = false
+hook = "single"
+weight_oz = 0.15
+sink_rate = 0.35
+buoyant = false
+dive_depth_m = 0.0
+reel_lift = 0.1
+color_a = Color(0.35, 0.3, 0.22, 1)
+color_b = Color(0.3, 0.25, 0.2, 1)

@@ -31,12 +31,18 @@ func build() -> void:
 		row.add_child(UiTheme.label("Sleep until", UiTheme.TEXT))
 		for k in ["dawn", "noon", "dusk", "night"]:
 			add_button(k.capitalize(), func(): _sleep(k), row)
+		var kit := GameState.has_gear(&"cook_kit")
 		for i in GameState.creel.size():
 			var c: Dictionary = GameState.creel[i]
 			var sp: FishSpecies = DB.species.get(StringName(c.species))
-			add_button("Cook the %.1f lb %s over the fire" % [float(c.weight), sp.display_name if sp else c.species], func(): _say(Camp.cook(i)))
+			add_button("Cook the %.1f lb %s over the fire" % [float(c.weight), sp.display_name if sp else c.species], func(): _say(Camp.cook(i)), null, kit)
+		if not kit and not GameState.creel.is_empty():
+			body.add_child(UiTheme.label("You need a cook kit to cook fish (bait shack).", UiTheme.MUTED))
 		_food_buttons()
 		add_button("Pack up camp", func(): Camp.pack_up(); _say("Camp packed up."))
+	elif not GameState.has_gear(&"tent"):
+		body.add_child(UiTheme.label("You need a tent to make camp (bait shack).", UiTheme.MUTED))
+		_food_buttons()
 	elif Camp.can_camp_on(map, tile):
 		var verb := "Move camp here" if Camp.has_camp() else "Make camp here"
 		add_button(verb + " (tent and campfire)", func(): Camp.pitch(tile); _say("Tent up and a fire going. Sleep here to pass the time, or cook a fish you kept."))
@@ -78,8 +84,12 @@ func _status() -> String:
 
 
 func _food_buttons() -> void:
-	if Camp.enabled and Camp.snacks > 0:
-		add_button("Eat a snack (%d left)" % Camp.snacks, func(): _say(Camp.eat_snack()))
+	if not Camp.enabled:
+		return
+	for id in Camp.food:
+		var f: FoodData = DB.food.get(id)
+		if f and int(Camp.food[id]) > 0:
+			add_button("Eat %s (%d in pack)" % [f.display_name.to_lower(), int(Camp.food[id])], func(): _say(Camp.eat(id)))
 
 
 func _toggle_button() -> void:

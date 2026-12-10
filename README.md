@@ -160,6 +160,9 @@ godot --headless -s tests/run_tests.gd      # bait fit, activity and fight balan
 godot --headless -s tests/smoke_test.gd     # scripted playthrough of the whole loop
 godot --headless -s tests/boat_nav_test.gd  # drives the boat round the island and to every part of the pond
 godot --headless -s tests/camp_test.gd      # camping, sleep, energy, cooking, digging and trapping bait
+godot --headless -s tests/store_test.gd     # gear, reels, leaders and bite-offs, camp gear, food, the store
+
+Tests use their own save (user://test_save.json) and never touch yours.
 godot -s tests/smoke_test.gd                # same, and saves screenshots to tests/screenshots/
 ```
 

@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="LureData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/lure_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"weedless_spoon"
+display_name = "Weedless Spoon"
+description = "A wobbling gold spoon with a wire weed guard. Skitter it over the pads and through the grass for bass and pickerel."
+is_live_bait = false
+price = 5
+pack_count = 1
+size = "medium"
+depth_zone = "shallow"
+action = "flutter"
+color_tag = "metallic"
+prey = "baitfish"
+weedless = true
+hook = "single"
+weight_oz = 0.375
+sink_rate = 0.9
+buoyant = false
+dive_depth_m = 0.0
+reel_lift = 0.4
+color_a = Color(0.9, 0.75, 0.3, 1)
+color_b = Color(0.95, 0.9, 0.6, 1)

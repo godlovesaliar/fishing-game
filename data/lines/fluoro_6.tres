@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="LineData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/line_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"fluoro_6"
+display_name = "6 lb Fluorocarbon"
+line_type = "fluorocarbon"
+price = 11
+strength_lb = 6.0
+visibility = 0.1
+stretch = 0.35

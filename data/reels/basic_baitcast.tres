@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ReelData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/reel_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"basic_baitcast"
+display_name = "Basic Baitcast Reel"
+description = "The low-profile reel that comes with a baitcaster. Stout, slow and a little rough."
+reel_type = "baitcaster"
+price = 0
+retrieve_mult = 0.95
+drag_quality = 0.4
+basic = true

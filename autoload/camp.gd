@@ -31,7 +31,8 @@ var enabled := true
 var energy := 100.0               # 0..100
 var fullness := 80.0              # 0..100
 var well_fed_until := -1.0        # absolute game minute
-var snacks := 3
+var food: Dictionary = {&"sandwich": 2, &"trail_mix": 2}   # food id -> count, in your pack
+const PACK_FOOD := 6               # meals your pack holds; a cooler holds six more
 var camp_tile := Vector2i(-1, -1) # where the tent is pitched (-1 = no camp)
 var traps: Array = []             # {tile: Vector2i, set_at: float}
 var _last_abs := -1.0
@@ -128,8 +129,9 @@ func sleep_until(which: String) -> float:
 	if mins <= 30.0:
 		mins += 1440.0
 	var fed_factor := 0.5 + 0.5 * fullness / 100.0
+	var bag := 1.4 if GameState.has_gear(&"sleeping_bag") else 1.0
 	if enabled:
-		energy = minf(100.0, energy + mins / 60.0 * 14.0 * fed_factor)
+		energy = minf(100.0, energy + mins / 60.0 * 10.0 * fed_factor * bag)
 	WorldClock.advance(mins)
 	_last_abs = now_abs()
 	if enabled:
@@ -156,14 +158,36 @@ func cook(creel_index: int) -> String:
 	return "You cook the %s over the fire. Well fed: longer casts and stronger reeling for a while." % (sp.display_name if sp else "fish")
 
 
-func eat_snack() -> String:
-	if snacks <= 0:
-		return "No snacks left."
-	snacks -= 1
-	fullness = minf(100.0, fullness + 25.0)
-	energy = minf(100.0, energy + 5.0)
+func food_count() -> int:
+	var n := 0
+	for k in food:
+		n += int(food[k])
+	return n
+
+
+func food_capacity() -> int:
+	return PACK_FOOD + (6 if GameState.has_gear(&"cooler") else 0)
+
+
+func add_food(id: StringName) -> bool:
+	if food_count() >= food_capacity():
+		return false
+	food[id] = int(food.get(id, 0)) + 1
 	changed.emit()
-	return "A sandwich and an apple. %d snacks left." % snacks
+	return true
+
+
+func eat(id: StringName) -> String:
+	var f: FoodData = DB.food.get(id)
+	if f == null or int(food.get(id, 0)) <= 0:
+		return "Nothing like that in your pack."
+	food[id] = int(food[id]) - 1
+	if food[id] <= 0:
+		food.erase(id)
+	fullness = minf(100.0, fullness + f.fullness)
+	energy = minf(100.0, energy + f.energy)
+	changed.emit()
+	return "You eat the %s. %d meals left in your pack." % [f.display_name.to_lower(), food_count()]
 
 
 # ------------------------------------------------------------ bait
@@ -174,8 +198,12 @@ func dig_worms() -> String:
 	var n := randi_range(2, 5)
 	var why := ""
 	if h >= 20.0 or h < 5.0:
-		n *= 2
-		why = " Night is when they come up: easy picking by flashlight."
+		if GameState.has_gear(&"headlamp"):
+			n *= 2
+			why = " Night is when they come up: easy picking by headlamp."
+		else:
+			n += 1
+			why = " They're up on the grass tonight. A headlamp would help you see them."
 	if WorldClock.weather == &"rain":
 		n += 4
 		why += " The rain brought them up."
@@ -240,7 +268,7 @@ func to_dict() -> Dictionary:
 	for t in traps:
 		tr.append({"x": t.tile.x, "y": t.tile.y, "set_at": t.set_at})
 	return {"enabled": enabled, "energy": energy, "fullness": fullness, "well_fed_until": well_fed_until,
-		"snacks": snacks, "camp": [camp_tile.x, camp_tile.y], "traps": tr}
+		"food": GameState._keys_to_str(food), "camp": [camp_tile.x, camp_tile.y], "traps": tr}
 
 
 func from_dict(d: Dictionary) -> void:
@@ -248,7 +276,9 @@ func from_dict(d: Dictionary) -> void:
 	energy = float(d.get("energy", 100.0))
 	fullness = float(d.get("fullness", 80.0))
 	well_fed_until = float(d.get("well_fed_until", -1.0))
-	snacks = int(d.get("snacks", 3))
+	food = GameState._keys_to_sn(d.get("food", {"sandwich": 2, "trail_mix": 2}), false)
+	for k in food:
+		food[k] = int(food[k])
 	var c: Array = d.get("camp", [-1, -1])
 	camp_tile = Vector2i(int(c[0]), int(c[1]))
 	traps.clear()

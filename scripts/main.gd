@@ -103,6 +103,7 @@ func _ready() -> void:
 	view_label.add_theme_color_override("font_color", UiTheme.MUTED)
 	ui_root.add_child(view_label)
 	shop = ShopMenu.new()
+	shop.shop_name = "%s Bait Shack" % map_data.display_name
 	tackle = TackleMenu.new()
 	fish_log = FishLogMenu.new()
 	fish_log.map_data = map_data
@@ -149,6 +150,7 @@ func _process(dt: float) -> void:
 	match mode:
 		Mode.OVERWORLD:
 			hud.set_prompts(overworld.prompts())
+			hud.depth_label.text = _depth_readout()
 			var idle := overworld.player.state in [Player.State.WALK, Player.State.BOAT]
 			if idle and _grace <= 0.0:
 				if Input.is_action_just_pressed("tackle"):
@@ -168,6 +170,7 @@ func _process(dt: float) -> void:
 			overworld.player.locked = _grace > 0.0
 		Mode.UNDERWATER:
 			hud.set_prompts(underwater.prompts())
+			hud.depth_label.text = ""
 		Mode.MENU:
 			hud.set_prompts([])
 
@@ -215,6 +218,29 @@ func _draw_power_meter() -> void:
 	var bar := Rect2(c + Vector2(-12, -4), Vector2(24, 4))
 	power_meter.draw_rect(bar, Color(0, 0, 0, 0.7))
 	power_meter.draw_rect(Rect2(bar.position + Vector2(1, 1), Vector2(22 * p.power, 2)), Color(1.0, 0.85, 0.3).lerp(Color(1, 0.4, 0.3), p.power))
+
+
+## Depth finder: depth and bottom cover under the boat, or where an aimed cast will land.
+func _depth_readout() -> String:
+	if not GameState.has_gear(&"depth_finder"):
+		return ""
+	var p := overworld.player
+	var map := overworld.map
+	var at := Vector2.INF
+	var what := ""
+	if p.state == Player.State.AIM:
+		at = p.position + p.aim_dir * p.cast_distance(p.power)
+		what = "Cast lands in"
+	elif p.in_boat:
+		at = overworld.boat.position
+		what = "Under the boat"
+	if at == Vector2.INF:
+		return ""
+	var t := LakeMap.to_tile(at)
+	if not map.is_water(t):
+		return "%s: no water" % what
+	var cover := map.cover_at_tile(t)
+	return "%s: %.1f m (%d ft)%s" % [what, map.depth_at(at), int(round(map.depth_at(at) * 3.28)), ("  " + cover) if cover != "" else ""]
 
 
 ## The jon boat's little outboard: a pull-start when you climb in, idle while you sit,

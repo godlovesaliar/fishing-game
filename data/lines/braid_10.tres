@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="LineData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/line_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"braid_10"
+display_name = "10 lb Braid"
+line_type = "braid"
+price = 14
+strength_lb = 10.0
+visibility = 0.75
+stretch = 0.05

@@ -6,7 +6,7 @@ extends RefCounted
 ## speed_norm: the lure's current speed, 0 (still) .. 1 (burned).
 ## depth_gap_m: vertical distance between the fish and the lure.
 static func score(sp: FishSpecies, lure: LureData, line: LineData, activity: float,
-		clarity: float, speed_norm: float, depth_gap_m: float, bait_alive: bool = true) -> float:
+		clarity: float, speed_norm: float, depth_gap_m: float, bait_alive: bool = true, leader: bool = false) -> float:
 	var prey := float(sp.diet.get(lure.prey, 0.0))
 	var size := float(sp.size_prefs.get(lure.size, 0.3))
 	var color := _color_fit(sp, lure.color_tag, clarity)
@@ -27,7 +27,7 @@ static func score(sp: FishSpecies, lure: LureData, line: LineData, activity: flo
 	fit *= clampf(1.0 - (absf(depth_gap_m) - 0.5) / reach, 0.0, 1.0)
 	# Visible line in clear water puts wary fish off.
 	if line:
-		fit -= line.visibility * sp.wariness * clarity * 0.3
+		fit -= (line.visibility + (0.25 if leader else 0.0)) * sp.wariness * clarity * 0.3   # a wire leader shows too
 	return clampf(fit, 0.0, 1.0)
 
 
