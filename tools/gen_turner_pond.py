@@ -164,6 +164,12 @@ def main():
     while x > 0 and region[cy][x - 1] != "B":
         x -= 1
         region[cy][x] = "C"
+    channel_tiles = []
+    x = cx
+    while x < W and region[cy][x] == "C" and x < cx + 12:
+        x += 1
+    # (the tiles just carved, plus their neighbors, get weeds below)
+    channel_row = cy
     # The neck under Shawmut Ave: water runs through the culvert from the West pond to the main pond.
     for (x, y) in line_tiles([(578, 968), (628, 922)], 2):
         if region[y][x] is None:
@@ -187,6 +193,9 @@ def main():
     legend_t = tile_of(*LEGEND)
 
     grid = [["T"] * W for _ in range(H)]
+    # the short channel itself: about 10 ft of open water between weed-choked edges
+    chan = [(x, channel_row) for x in range(W) if region[channel_row][x] == "C"
+            and any(region[channel_row][x + k] == "B" for k in (-1, -2, -3) if 0 <= x + k < W)]
 
     def wooded_nearby(x, y):
         for dx in (-1, 0, 1):
@@ -206,10 +215,11 @@ def main():
             ch = "1"
             if r == "C":
                 ch = "h" if d <= 1 else ("2" if d == 2 else "3")
-                if d <= 1 and (xs > 560 or ys < 1250) and rng.random() < 0.45:
-                    ch = "g"                    # weed growth along the east and north edges
-                elif d == 2 and rng.random() < 0.12:
-                    ch = "r"                    # gravel slopes of the old pit
+                # sandy bottom with muck and weed cover (Booker), weediest on the east and north edges
+                if d <= 1 and rng.random() < (0.6 if (xs > 560 or ys < 1250) else 0.35):
+                    ch = "g"
+                elif d == 2 and rng.random() < 0.25:
+                    ch = "o" if rng.random() < 0.2 else "2"
             else:
                 if d <= 1:
                     ch = "1"
@@ -249,6 +259,13 @@ def main():
                     ch = "k"                    # dam riprap
             grid[y][x] = ch
 
+    for (x, y) in chan:
+        grid[y][x] = "1"
+        for dx, dy in ((0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1), (-2, 0), (2, 0)):
+            nx, ny = x + dx, y + dy
+            if 0 <= nx < W and 0 <= ny < H and region[ny][nx] and (nx, ny) not in chan:
+                grid[ny][nx] = "v" if grid[ny][nx] in "1vlq" else "g"
+
     # ---------------------------------------------------------------- land
     for y in range(H):
         for x in range(W):
@@ -259,8 +276,12 @@ def main():
                 0 <= x + dx < W and 0 <= y + dy < H and region[y + dy][x + dx]
                 for dx in (-1, 0, 1) for dy in (-1, 0, 1))
             swamp = xs > 820 and ys < 960 and not (xs > 1250 and ys > 900)
+            # the big sand pit around the Swimming Hole's southeast side, sparse cedar clumps
+            sand_pit = 560 <= xs <= 820 and 1230 <= ys <= 1470 and (xs - 560) + (ys - 1230) > 120
             bog_shore = xs > 780 and ys < 720 and xs < 1300
-            if shore and bog_shore:
+            if sand_pit:
+                grid[y][x] = "C" if rng.random() < 0.07 else "s"
+            elif shore and bog_shore:
                 grid[y][x] = "M" if rng.random() < 0.7 else "."
             elif shore:
                 grid[y][x] = "." if rng.random() < 0.55 else "T"
