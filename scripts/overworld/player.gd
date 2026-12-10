@@ -26,6 +26,8 @@ var _flight_t := 0.0
 var _flight_from := Vector2.ZERO
 var _flight_to := Vector2.ZERO
 var sprite: Sprite2D
+## Optional: returns the mouse aim point in map pixels (the 3D view sets this).
+var aim_target: Callable
 
 const FLIGHT_TIME := 0.55
 
@@ -120,7 +122,8 @@ func _aim(dt: float) -> void:
 		if stick.length() > 0.3:
 			aim_dir = stick.normalized()
 	else:
-		var m := get_global_mouse_position() - global_position
+		var mouse: Vector2 = aim_target.call() if aim_target.is_valid() else get_global_mouse_position()
+		var m := mouse - position
 		if m.length() > 4.0:
 			aim_dir = m.normalized()
 	_face(aim_dir)

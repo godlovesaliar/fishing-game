@@ -100,8 +100,13 @@ func right_stick() -> Vector2:
 	return Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
 
 
+## Rotation applied to stick/WASD input so "up" means up the screen.
+## The isometric camera sets this to -45 degrees.
+var move_rotation := 0.0
+
+
 func move_vector() -> Vector2:
-	return Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	return Input.get_vector("move_left", "move_right", "move_up", "move_down").rotated(move_rotation)
 
 
 ## True on the frame the player twitches the rod / sets the hook.

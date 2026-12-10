@@ -1,0 +1,808 @@
+class_name IsoWorld
+extends Node3D
+## Prototype isometric 3D view of the lake. It renders the same map and
+## mirrors the same angler and boat that the 2D overworld simulates, so the
+## two looks can be compared with one key. 1 map tile = 1 meter-ish unit here.
+
+const H_GRASS := 0.30
+const H_PATH := 0.27
+const H_SAND := 0.13
+const H_RAMP := 0.04
+const SHORE_H := -0.09
+const BED_SCALE := 0.2
+const DOCK_H := 0.36
+
+const C_GRASS := Color(0.40, 0.47, 0.30)
+const C_GRASS2 := Color(0.45, 0.50, 0.32)
+const C_SAND := Color(0.70, 0.64, 0.50)
+const C_PATH := Color(0.52, 0.43, 0.32)
+const C_RAMP := Color(0.55, 0.55, 0.52)
+const C_BED := Color(0.50, 0.46, 0.35)
+const C_BED_DEEP := Color(0.20, 0.23, 0.20)
+const C_PLANK := Color(0.55, 0.40, 0.27)
+const C_POST := Color(0.32, 0.23, 0.16)
+
+var map: LakeMap
+var ow: Overworld
+var camera: Camera3D
+var sun: DirectionalLight3D
+var env: Environment
+var world_env: WorldEnvironment
+var player_model: Node3D
+var boat_model: Node3D
+var rod_mesh: MeshInstance3D
+var lines: ImmediateMesh
+var night_lights: Array[Light3D] = []
+var night_glows: Array[StandardMaterial3D] = []
+var water_mat: ShaderMaterial
+var zoom := 12.0
+var _corner_h: PackedFloat32Array
+var _rng := RandomNumberGenerator.new()
+var _cam_target := Vector3.ZERO
+var _t := 0.0
+
+const CAM_OFFSET := Vector3(10.0, 8.165, 10.0)   # yaw 45°, pitch 30° (2:1 dimetric)
+
+
+func build(overworld: Overworld) -> void:
+	ow = overworld
+	map = overworld.map
+	_rng.seed = 4242
+	_build_env()
+	_compute_corners()
+	_build_terrain()
+	_build_water()
+	_build_trees()
+	_build_cover()
+	_build_dock()
+	_build_shop()
+	boat_model = _make_boat()
+	add_child(boat_model)
+	player_model = _make_angler()
+	add_child(player_model)
+	var lm := MeshInstance3D.new()
+	lines = ImmediateMesh.new()
+	lm.mesh = lines
+	var lmat := StandardMaterial3D.new()
+	lmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	lmat.vertex_color_use_as_albedo = true
+	lmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	lmat.no_depth_test = true
+	lm.material_override = lmat
+	lm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(lm)
+	camera = Camera3D.new()
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = zoom
+	camera.near = 0.1
+	camera.far = 80.0
+	add_child(camera)
+	_cam_target = to3(ow.player.position)
+	_place_camera(1.0)
+
+
+func set_active(on: bool) -> void:
+	visible = on
+	if camera:
+		camera.current = on
+
+
+# ------------------------------------------------------------ coordinates
+
+static func to3(p: Vector2, y: float = 0.0) -> Vector3:
+	return Vector3(p.x / LakeMap.TILE, y, p.y / LakeMap.TILE)
+
+
+static func to_px(v: Vector3) -> Vector2:
+	return Vector2(v.x * LakeMap.TILE, v.z * LakeMap.TILE)
+
+
+## Mouse position projected onto the water plane, in map pixels (for aiming).
+func mouse_ground_px() -> Vector2:
+	var mp := get_viewport().get_mouse_position()
+	var o := camera.project_ray_origin(mp)
+	var d := camera.project_ray_normal(mp)
+	if absf(d.y) < 0.0001:
+		return ow.player.position
+	var t := -o.y / d.y
+	return to_px(o + d * t)
+
+
+func _wet(t: Vector2i) -> bool:
+	return map.is_water(t) or map.char_at(t) == "D"
+
+
+func _land_h(c: String) -> float:
+	match c:
+		"s", "@":
+			return H_SAND
+		"p":
+			return H_PATH
+		"R":
+			return H_RAMP
+	return H_GRASS
+
+
+func _compute_corners() -> void:
+	var w := map.width + 1
+	_corner_h.resize(w * (map.height + 1))
+	for cy in map.height + 1:
+		for cx in map.width + 1:
+			var wet := 0
+			var depth_sum := 0.0
+			var land_sum := 0.0
+			var land_n := 0
+			for t in [Vector2i(cx - 1, cy - 1), Vector2i(cx, cy - 1), Vector2i(cx - 1, cy), Vector2i(cx, cy)]:
+				if _wet(t):
+					wet += 1
+					depth_sum += map.depth_at_tile(t)
+				else:
+					land_sum += _land_h(map.char_at(t))
+					land_n += 1
+			var h := 0.0
+			if wet == 4:
+				h = -maxf(0.15, depth_sum / 4.0 * BED_SCALE)
+			elif wet > 0:
+				h = SHORE_H
+			else:
+				h = land_sum / land_n
+			_corner_h[cy * w + cx] = h
+
+
+func corner_h(cx: int, cy: int) -> float:
+	cx = clampi(cx, 0, map.width)
+	cy = clampi(cy, 0, map.height)
+	return _corner_h[cy * (map.width + 1) + cx]
+
+
+## Terrain height at a 3D x/z point (bilinear over the tile corners).
+func ground_h(x: float, z: float) -> float:
+	var cx := floori(x)
+	var cz := floori(z)
+	var fx := x - cx
+	var fz := z - cz
+	return lerpf(lerpf(corner_h(cx, cz), corner_h(cx + 1, cz), fx), lerpf(corner_h(cx, cz + 1), corner_h(cx + 1, cz + 1), fx), fz)
+
+
+# ------------------------------------------------------------ environment
+
+func _build_env() -> void:
+	env = Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.7, 0.75, 0.78)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.55, 0.6, 0.65)
+	env.ambient_light_energy = 0.8
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.fog_enabled = true
+	env.fog_density = 0.02
+	env.fog_light_color = Color(0.72, 0.77, 0.8)
+	world_env = WorldEnvironment.new()
+	world_env.environment = env
+	add_child(world_env)
+	sun = DirectionalLight3D.new()
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 30.0
+	sun.shadow_blur = 1.5
+	add_child(sun)
+
+
+func _update_lighting() -> void:
+	var h := WorldClock.hour()
+	# key times: [hour, sun color, sun energy, ambient color, fog color, fog density]
+	var keys := [
+		[0.0, Color(0.55, 0.62, 0.9), 0.18, Color(0.16, 0.2, 0.32), Color(0.07, 0.09, 0.14), 0.02],
+		[4.5, Color(0.55, 0.62, 0.9), 0.15, Color(0.18, 0.21, 0.32), Color(0.1, 0.12, 0.18), 0.03],
+		[6.0, Color(1.0, 0.72, 0.52), 0.55, Color(0.5, 0.46, 0.52), Color(0.78, 0.74, 0.72), 0.075],
+		[8.0, Color(1.0, 0.9, 0.78), 0.95, Color(0.55, 0.57, 0.62), Color(0.76, 0.79, 0.8), 0.03],
+		[12.0, Color(1.0, 0.97, 0.9), 1.15, Color(0.58, 0.62, 0.67), Color(0.74, 0.79, 0.83), 0.012],
+		[17.0, Color(1.0, 0.9, 0.75), 1.0, Color(0.56, 0.57, 0.6), Color(0.74, 0.76, 0.78), 0.015],
+		[19.3, Color(1.0, 0.58, 0.38), 0.6, Color(0.46, 0.38, 0.44), Color(0.6, 0.48, 0.48), 0.03],
+		[21.0, Color(0.55, 0.62, 0.9), 0.2, Color(0.2, 0.22, 0.34), Color(0.12, 0.13, 0.2), 0.03],
+		[24.0, Color(0.55, 0.62, 0.9), 0.18, Color(0.16, 0.2, 0.32), Color(0.07, 0.09, 0.14), 0.02],
+	]
+	var a: Array = keys[0]
+	var b: Array = keys[1]
+	for i in keys.size() - 1:
+		if h >= float(keys[i][0]) and h <= float(keys[i + 1][0]):
+			a = keys[i]
+			b = keys[i + 1]
+			break
+	var k := (h - float(a[0])) / maxf(0.001, float(b[0]) - float(a[0]))
+	var sun_col: Color = (a[1] as Color).lerp(b[1], k)
+	var sun_e := lerpf(a[2], b[2], k)
+	var amb: Color = (a[3] as Color).lerp(b[3], k)
+	var fog: Color = (a[4] as Color).lerp(b[4], k)
+	var dens := lerpf(a[5], b[5], k)
+	if WorldClock.weather == &"overcast" or WorldClock.weather == &"rain":
+		sun_e *= 0.55
+		dens *= 1.5
+		var g := fog.get_luminance()
+		fog = fog.lerp(Color(g, g, g), 0.5)
+	sun.light_color = sun_col
+	sun.light_energy = sun_e
+	env.ambient_light_color = amb
+	env.fog_light_color = fog
+	env.fog_density = dens
+	env.background_color = fog
+	# sun path: rises east (+x), sets west; the moon stands in at night
+	var day := clampf((h - 5.0) / 16.0, 0.0, 1.0)
+	var ang := day * PI
+	var dir := Vector3(cos(ang), maxf(0.25, sin(ang)), 0.55).normalized()
+	if h < 5.0 or h > 21.0:
+		dir = Vector3(-0.4, 0.8, 0.5).normalized()
+	sun.global_transform = Transform3D(Basis.looking_at(-dir, Vector3.UP), Vector3.ZERO)
+	var night := 1.0 - WorldClock.daylight()
+	for l in night_lights:
+		l.light_energy = night * 1.6
+		l.visible = night > 0.05
+	for m in night_glows:
+		m.emission_energy_multiplier = 0.2 + night * 2.5
+
+
+# ------------------------------------------------------------ terrain and water
+
+func _build_terrain() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(0xFFFFFFFF)   # flat-shaded low poly
+	for y in map.height:
+		for x in map.width:
+			var t := Vector2i(x, y)
+			var col := _tile_color(t)
+			var a := Vector3(x, corner_h(x, y), y)
+			var b := Vector3(x + 1, corner_h(x + 1, y), y)
+			var c := Vector3(x + 1, corner_h(x + 1, y + 1), y + 1)
+			var d := Vector3(x, corner_h(x, y + 1), y + 1)
+			for v in [a, c, b, a, d, c]:
+				st.set_color(col)
+				st.add_vertex(v)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = _vc_material()
+	add_child(mi)
+
+
+func _tile_color(t: Vector2i) -> Color:
+	var c := map.char_at(t)
+	var n := _rng.randf_range(-0.025, 0.025)
+	var col: Color
+	if _wet(t):
+		var d := map.depth_at_tile(t) / 7.5
+		col = C_BED.lerp(C_BED_DEEP, clampf(d, 0.0, 1.0))
+		if map.cover_at_tile(t) == "weeds":
+			col = col.lerp(Color(0.25, 0.35, 0.2), 0.5)
+	else:
+		match c:
+			"s", "@":
+				col = C_SAND
+			"p":
+				col = C_PATH
+			"R":
+				col = C_RAMP
+			",":
+				col = C_GRASS2
+			_:
+				col = C_GRASS if _rng.randf() < 0.7 else C_GRASS2
+	return Color(col.r + n, col.g + n, col.b + n)
+
+
+func _build_water() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for y in map.height:
+		for x in map.width:
+			var any_low := corner_h(x, y) < 0.0 or corner_h(x + 1, y) < 0.0 or corner_h(x, y + 1) < 0.0 or corner_h(x + 1, y + 1) < 0.0
+			if not any_low:
+				continue
+			var cs := [Vector2i(x, y), Vector2i(x + 1, y), Vector2i(x + 1, y + 1), Vector2i(x, y + 1)]
+			var verts: Array[Vector3] = []
+			var cols: Array[Color] = []
+			for c in cs:
+				var h := corner_h(c.x, c.y)
+				var depth := clampf(-h / (7.5 * BED_SCALE), 0.0, 1.0)
+				var shore := 1.0 if h > -0.12 else 0.0
+				verts.append(Vector3(c.x, 0.0, c.y))
+				cols.append(Color(depth, shore, 0.0))
+			for i in [0, 2, 1, 0, 3, 2]:
+				st.set_color(cols[i])
+				st.set_normal(Vector3.UP)
+				st.add_vertex(verts[i])
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	water_mat = ShaderMaterial.new()
+	water_mat.shader = load("res://assets/shaders/water.gdshader")
+	mi.material_override = water_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+
+func _vc_material(unshaded := false) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.roughness = 1.0
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if unshaded:
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	return m
+
+
+func _mat(c: Color, rough := 1.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = rough
+	return m
+
+
+# ------------------------------------------------------------ props
+
+func _multimesh(mesh: Mesh, xforms: Array, colors: Array) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	mm.instance_count = xforms.size()
+	for i in xforms.size():
+		mm.set_instance_transform(i, xforms[i])
+		mm.set_instance_color(i, colors[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = _vc_material()
+	add_child(mmi)
+	return mmi
+
+
+func _build_trees() -> void:
+	var pine_lo := CylinderMesh.new()
+	pine_lo.top_radius = 0.0
+	pine_lo.bottom_radius = 0.5
+	pine_lo.height = 0.9
+	pine_lo.radial_segments = 6
+	pine_lo.rings = 1
+	var pine_hi := pine_lo.duplicate()
+	pine_hi.bottom_radius = 0.36
+	pine_hi.height = 0.75
+	var leafy := SphereMesh.new()
+	leafy.radius = 0.48
+	leafy.height = 0.8
+	leafy.radial_segments = 7
+	leafy.rings = 4
+	var trunk := CylinderMesh.new()
+	trunk.top_radius = 0.06
+	trunk.bottom_radius = 0.08
+	trunk.height = 0.6
+	trunk.radial_segments = 5
+	trunk.rings = 1
+	var x_lo := []
+	var c_lo := []
+	var x_hi := []
+	var c_hi := []
+	var x_leaf := []
+	var c_leaf := []
+	var x_trunk := []
+	var c_trunk := []
+	for y in map.height:
+		for x in map.width:
+			if map.char_at(Vector2i(x, y)) != "T":
+				continue
+			var p := Vector3(x + 0.5 + _rng.randf_range(-0.2, 0.2), 0.0, y + 0.5 + _rng.randf_range(-0.2, 0.2))
+			p.y = ground_h(p.x, p.z)
+			var s := _rng.randf_range(0.85, 1.45)
+			var rot := Basis(Vector3.UP, _rng.randf() * TAU)
+			var birch := _rng.randf() < 0.12
+			x_trunk.append(Transform3D(rot.scaled(Vector3(s, s, s)), p + Vector3(0, 0.3 * s, 0)))
+			c_trunk.append(Color(0.85, 0.84, 0.78) if birch else Color(0.33, 0.25, 0.18))
+			if _rng.randf() < 0.6 and not birch:
+				var g := Color(0.17, 0.29, 0.21).lightened(_rng.randf_range(0.0, 0.12))
+				x_lo.append(Transform3D(rot.scaled(Vector3(s, s, s)), p + Vector3(0, 0.75 * s, 0)))
+				c_lo.append(g)
+				x_hi.append(Transform3D(rot.scaled(Vector3(s, s, s)), p + Vector3(0, 1.25 * s, 0)))
+				c_hi.append(g.lightened(0.05))
+			else:
+				var g2 := Color(0.33, 0.41, 0.22).lerp(Color(0.42, 0.45, 0.24), _rng.randf())
+				x_leaf.append(Transform3D(rot.scaled(Vector3(s, s * 1.1, s)), p + Vector3(0, 0.85 * s, 0)))
+				c_leaf.append(g2)
+	_multimesh(trunk, x_trunk, c_trunk)
+	_multimesh(pine_lo, x_lo, c_lo)
+	_multimesh(pine_hi, x_hi, c_hi)
+	_multimesh(leafy, x_leaf, c_leaf)
+
+
+func _build_cover() -> void:
+	var rock := SphereMesh.new()
+	rock.radius = 0.5
+	rock.height = 0.7
+	rock.radial_segments = 6
+	rock.rings = 3
+	var blade := BoxMesh.new()
+	blade.size = Vector3(0.03, 0.55, 0.03)
+	var pad := CylinderMesh.new()
+	pad.top_radius = 0.17
+	pad.bottom_radius = 0.17
+	pad.height = 0.012
+	pad.radial_segments = 8
+	pad.rings = 1
+	var log_mesh := CylinderMesh.new()
+	log_mesh.top_radius = 0.09
+	log_mesh.bottom_radius = 0.12
+	log_mesh.height = 1.8
+	log_mesh.radial_segments = 6
+	log_mesh.rings = 1
+	var xr := []
+	var cr := []
+	var xw := []
+	var cw := []
+	var xp := []
+	var cp := []
+	var xl := []
+	var cl := []
+	for y in map.height:
+		for x in map.width:
+			var t := Vector2i(x, y)
+			var cv := map.cover_at_tile(t)
+			var c := Vector3(x + 0.5, 0, y + 0.5)
+			match cv:
+				"rock":
+					for i in 2:
+						var s := _rng.randf_range(0.35, 0.75)
+						var p := c + Vector3(_rng.randf_range(-0.3, 0.3), 0, _rng.randf_range(-0.3, 0.3))
+						p.y = maxf(ground_h(p.x, p.z), -0.35) + 0.05
+						xr.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * 0.8, s * 0.9)), p))
+						cr.append(Color(0.45, 0.45, 0.43).lightened(_rng.randf_range(0.0, 0.15)))
+				"weeds":
+					for i in 7:
+						var p := c + Vector3(_rng.randf_range(-0.45, 0.45), 0.02, _rng.randf_range(-0.45, 0.45))
+						var b := Basis(Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)).normalized(), _rng.randf_range(0.0, 0.35))
+						xw.append(Transform3D(b, p))
+						cw.append(Color(0.3, 0.45, 0.26).lightened(_rng.randf_range(0.0, 0.15)))
+				"lily":
+					for i in 4:
+						var p := c + Vector3(_rng.randf_range(-0.38, 0.38), 0.015, _rng.randf_range(-0.38, 0.38))
+						var s := _rng.randf_range(0.7, 1.2)
+						xp.append(Transform3D(Basis.IDENTITY.scaled(Vector3(s, 1, s)), p))
+						cp.append(Color(0.33, 0.5, 0.28) if _rng.randf() < 0.85 else Color(0.85, 0.6, 0.7))
+				"wood":
+					if _rng.randf() < 0.6:
+						var ang := _rng.randf() * TAU
+						var b := Basis(Vector3.UP, ang) * Basis(Vector3.FORWARD, PI / 2 - 0.12)
+						xl.append(Transform3D(b, c + Vector3(0, -0.02, 0)))
+						cl.append(Color(0.36, 0.28, 0.2))
+	# shore boulders on the rocky point
+	for y in map.height:
+		for x in map.width:
+			var t := Vector2i(x, y)
+			if map.is_walkable(t) and map.char_at(t) in ["s", "."] and _near_cover(t, "rock") and _rng.randf() < 0.5:
+				var p := Vector3(x + 0.5 + _rng.randf_range(-0.3, 0.3), 0, y + 0.5 + _rng.randf_range(-0.3, 0.3))
+				p.y = ground_h(p.x, p.z)
+				var s := _rng.randf_range(0.3, 0.6)
+				xr.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * 0.7, s)), p))
+				cr.append(Color(0.5, 0.5, 0.47))
+	_multimesh(rock, xr, cr)
+	_multimesh(blade, xw, cw)
+	_multimesh(pad, xp, cp)
+	if not xl.is_empty():
+		_multimesh(log_mesh, xl, cl)
+
+
+func _near_cover(t: Vector2i, kind: String) -> bool:
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			if map.cover_at_tile(t + Vector2i(dx, dy)) == kind:
+				return true
+	return false
+
+
+func _build_dock() -> void:
+	var plank := BoxMesh.new()
+	plank.size = Vector3(1.0, 0.07, 0.3)
+	var post := CylinderMesh.new()
+	post.top_radius = 0.05
+	post.bottom_radius = 0.05
+	post.height = 1.4
+	post.radial_segments = 5
+	post.rings = 1
+	var xp := []
+	var cp := []
+	var xs := []
+	var cs := []
+	var lantern_at := Vector3.ZERO
+	var far_y := 9999
+	for y in map.height:
+		for x in map.width:
+			if map.char_at(Vector2i(x, y)) != "D":
+				continue
+			for k in 3:
+				var vertical := map.char_at(Vector2i(x, y - 1)) == "D" or map.char_at(Vector2i(x, y + 1)) == "D"
+				var b := Basis(Vector3.UP, PI / 2) if vertical else Basis.IDENTITY
+				var off := Vector3(0, 0, -0.33 + k * 0.33)
+				if vertical:
+					off = Vector3(-0.33 + k * 0.33, 0, 0)
+				xp.append(Transform3D(b, Vector3(x + 0.5, DOCK_H, y + 0.5) + off))
+				cp.append(C_PLANK.lightened(_rng.randf_range(-0.05, 0.08)))
+			for corner in [Vector3(0.08, 0, 0.08), Vector3(0.92, 0, 0.92)]:
+				xs.append(Transform3D(Basis.IDENTITY, Vector3(x, DOCK_H - 0.7, y) + corner))
+				cs.append(C_POST)
+			if y < far_y:
+				far_y = y
+				lantern_at = Vector3(x + 0.85, DOCK_H, y + 0.15)
+	_multimesh(plank, xp, cp)
+	_multimesh(post, xs, cs)
+	# lantern post at the end of the dock
+	var pole := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = 0.03
+	pm.bottom_radius = 0.03
+	pm.height = 0.9
+	pole.mesh = pm
+	pole.material_override = _mat(C_POST)
+	pole.position = lantern_at + Vector3(0, 0.45, 0)
+	add_child(pole)
+	_add_lamp(lantern_at + Vector3(0, 0.95, 0), 4.0)
+
+
+func _add_lamp(pos: Vector3, rng_dist: float) -> void:
+	var glow := MeshInstance3D.new()
+	var gm := SphereMesh.new()
+	gm.radius = 0.08
+	gm.height = 0.16
+	glow.mesh = gm
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.85, 0.55)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.75, 0.4)
+	glow.material_override = mat
+	glow.position = pos
+	add_child(glow)
+	night_glows.append(mat)
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.72, 0.42)
+	light.omni_range = rng_dist
+	light.position = pos
+	add_child(light)
+	night_lights.append(light)
+
+
+func _build_shop() -> void:
+	var lo := Vector2i(9999, 9999)
+	var hi := Vector2i(-1, -1)
+	for y in map.height:
+		for x in map.width:
+			if map.char_at(Vector2i(x, y)) in ["H", "W", "O"]:
+				lo = Vector2i(mini(lo.x, x), mini(lo.y, y))
+				hi = Vector2i(maxi(hi.x, x), maxi(hi.y, y))
+	if hi.x < 0:
+		return
+	var w := float(hi.x - lo.x + 1)
+	var d := float(hi.y - lo.y + 1)
+	var center := Vector3(lo.x + w / 2.0, H_GRASS, lo.y + d / 2.0)
+	var walls := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(w - 0.1, 1.3, d - 0.2)
+	walls.mesh = bm
+	walls.material_override = _mat(Color(0.82, 0.78, 0.66))
+	walls.position = center + Vector3(0, 0.65, 0)
+	add_child(walls)
+	var roof := MeshInstance3D.new()
+	var rm := PrismMesh.new()
+	rm.size = Vector3(d + 0.3, 0.9, w + 0.3)
+	roof.mesh = rm
+	roof.material_override = _mat(Color(0.52, 0.24, 0.2))
+	roof.rotation.y = PI / 2
+	roof.position = center + Vector3(0, 1.3 + 0.45, 0)
+	add_child(roof)
+	var door_x := float(map.shop_door.x) + 0.5
+	var front_z := lo.y + d - 0.1
+	var door := MeshInstance3D.new()
+	var dm := BoxMesh.new()
+	dm.size = Vector3(0.5, 0.85, 0.05)
+	door.mesh = dm
+	door.material_override = _mat(Color(0.3, 0.2, 0.13))
+	door.position = Vector3(door_x, H_GRASS + 0.43, front_z)
+	add_child(door)
+	for wx in [lo.x + 0.8, hi.x + 0.2]:
+		var win := MeshInstance3D.new()
+		var wm := BoxMesh.new()
+		wm.size = Vector3(0.55, 0.4, 0.05)
+		win.mesh = wm
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.35, 0.45, 0.5)
+		mat.emission_enabled = true
+		mat.emission = Color(1.0, 0.75, 0.4)
+		night_glows.append(mat)
+		win.material_override = mat
+		win.position = Vector3(wx, H_GRASS + 0.75, front_z)
+		add_child(win)
+	# sign board
+	var sign := MeshInstance3D.new()
+	var sm := BoxMesh.new()
+	sm.size = Vector3(1.4, 0.3, 0.06)
+	sign.mesh = sm
+	sign.material_override = _mat(Color(0.86, 0.8, 0.6))
+	sign.position = Vector3(center.x, H_GRASS + 1.15, front_z + 0.02)
+	add_child(sign)
+	_add_lamp(Vector3(door_x + 0.45, H_GRASS + 1.0, front_z + 0.2), 5.0)
+
+
+# ------------------------------------------------------------ models
+
+func _box(parent: Node3D, size: Vector3, pos: Vector3, col: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var m := BoxMesh.new()
+	m.size = size
+	mi.mesh = m
+	mi.material_override = _mat(col)
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+
+func _make_boat() -> Node3D:
+	var root := Node3D.new()
+	_box(root, Vector3(1.5, 0.22, 0.62), Vector3(0, 0.05, 0), Color(0.42, 0.48, 0.43))
+	_box(root, Vector3(1.36, 0.06, 0.5), Vector3(0, 0.14, 0), Color(0.3, 0.34, 0.31))
+	_box(root, Vector3(0.14, 0.06, 0.5), Vector3(-0.2, 0.18, 0), Color(0.6, 0.48, 0.32))
+	_box(root, Vector3(0.14, 0.06, 0.5), Vector3(0.35, 0.18, 0), Color(0.6, 0.48, 0.32))
+	_box(root, Vector3(0.2, 0.32, 0.18), Vector3(-0.82, 0.26, 0), Color(0.18, 0.19, 0.2))
+	_box(root, Vector3(0.06, 0.3, 0.06), Vector3(-0.86, 0.0, 0), Color(0.18, 0.19, 0.2))
+	return root
+
+
+func _make_angler() -> Node3D:
+	var root := Node3D.new()
+	var body := Node3D.new()
+	body.name = "Body"
+	root.add_child(body)
+	_box(body, Vector3(0.1, 0.24, 0.08), Vector3(0, 0.12, -0.06), Color(0.3, 0.27, 0.24))
+	_box(body, Vector3(0.1, 0.24, 0.08), Vector3(0, 0.12, 0.06), Color(0.3, 0.27, 0.24))
+	_box(body, Vector3(0.18, 0.28, 0.28), Vector3(0, 0.38, 0), Color(0.28, 0.42, 0.5))
+	_box(body, Vector3(0.2, 0.2, 0.3), Vector3(0, 0.42, 0), Color(0.45, 0.52, 0.38))   # vest
+	var head := MeshInstance3D.new()
+	var hm := SphereMesh.new()
+	hm.radius = 0.1
+	hm.height = 0.2
+	hm.radial_segments = 8
+	hm.rings = 4
+	head.mesh = hm
+	head.material_override = _mat(Color(0.85, 0.68, 0.53))
+	head.position = Vector3(0, 0.62, 0)
+	body.add_child(head)
+	_box(body, Vector3(0.22, 0.06, 0.22), Vector3(0, 0.7, 0), Color(0.72, 0.3, 0.24))
+	_box(body, Vector3(0.1, 0.02, 0.18), Vector3(0.13, 0.68, 0), Color(0.72, 0.3, 0.24))
+	rod_mesh = MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.006
+	cm.bottom_radius = 0.015
+	cm.height = 1.3
+	cm.radial_segments = 4
+	cm.rings = 1
+	rod_mesh.mesh = cm
+	rod_mesh.material_override = _mat(Color(0.15, 0.13, 0.12))
+	rod_mesh.position = Vector3(0.35, 0.65, 0.1)
+	rod_mesh.rotation = Vector3(0, 0, -0.95)
+	body.add_child(rod_mesh)
+	return root
+
+
+# ------------------------------------------------------------ per frame
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible:
+		return
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			zoom = clampf(zoom - 1.0, 7.0, 22.0)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			zoom = clampf(zoom + 1.0, 7.0, 22.0)
+
+
+func _process(dt: float) -> void:
+	if not visible:
+		return
+	_t += dt
+	_update_lighting()
+	var p := ow.player
+	var b := ow.boat
+	# boat
+	var bpos := to3(b.position)
+	bpos.y = sin(_t * 1.7) * 0.02 - 0.02
+	boat_model.position = bpos
+	boat_model.rotation = Vector3(sin(_t * 1.3) * 0.02, -b.heading, sin(_t * 1.1) * 0.025)
+	# angler
+	var ppos := to3(p.position)
+	var moving := false
+	if p.in_boat:
+		ppos = bpos + Vector3(0, 0.08, 0)
+		player_model.scale = Vector3(1, 0.8, 1)
+	else:
+		player_model.scale = Vector3.ONE
+		var tile := LakeMap.to_tile(p.position)
+		ppos.y = DOCK_H + 0.04 if map.char_at(tile) == "D" else ground_h(ppos.x, ppos.z)
+		moving = player_model.position.distance_to(ppos) > 0.005
+	var body: Node3D = player_model.get_node("Body")
+	body.position.y = absf(sin(_t * 11.0)) * 0.035 if moving else 0.0
+	player_model.position = ppos
+	var face: Vector2 = p.aim_dir if p.state == Player.State.AIM else p.facing
+	player_model.rotation.y = -atan2(face.y, face.x)
+	rod_mesh.rotation.z = -0.4 if p.state == Player.State.AIM else -0.95
+	# camera
+	_cam_target = _cam_target.lerp(ppos, clampf(dt * 4.0, 0.0, 1.0))
+	_place_camera(dt)
+	_draw_lines()
+
+
+func _place_camera(_dt: float) -> void:
+	camera.size = lerpf(camera.size, zoom, 0.15)
+	camera.global_transform = Transform3D(Basis.IDENTITY, _cam_target + CAM_OFFSET)
+	camera.look_at(_cam_target, Vector3.UP)
+
+
+func _draw_lines() -> void:
+	lines.clear_surfaces()
+	var p := ow.player
+	var have := false
+	# ripples from the shared "read the water" cues
+	var cues = ow.cues
+	for r in cues._rings:
+		var k: float = r.age / r.life
+		var c := to3(r.pos, 0.03)
+		var rad := (0.05 + k * 0.45) if r.kind == "swirl" else (0.1 + k * 0.5)
+		if not have:
+			lines.surface_begin(Mesh.PRIMITIVE_LINES)
+			have = true
+		var col := Color(1, 1, 1, 0.55 * (1.0 - k))
+		for i in 12:
+			var a0 := TAU * i / 12.0
+			var a1 := TAU * (i + 1) / 12.0
+			lines.surface_set_color(col)
+			lines.surface_add_vertex(c + Vector3(cos(a0), 0, sin(a0)) * rad)
+			lines.surface_set_color(col)
+			lines.surface_add_vertex(c + Vector3(cos(a1), 0, sin(a1)) * rad)
+	if p.state == Player.State.AIM:
+		if not have:
+			lines.surface_begin(Mesh.PRIMITIVE_LINES)
+			have = true
+		var origin := player_model.position + Vector3(0, 0.05, 0)
+		var dist: float = p.cast_distance(p.power) / LakeMap.TILE
+		var max_d: float = p.cast_distance(1.0) / LakeMap.TILE
+		var dir := Vector3(p.aim_dir.x, 0, p.aim_dir.y)
+		var steps := int(max_d / 0.4)
+		for i in steps:
+			var d0 := i * 0.4 + 0.2
+			var col := Color(1, 1, 1, 0.9) if d0 < dist else Color(1, 1, 1, 0.25)
+			var q := origin + dir * d0
+			q.y = 0.05
+			lines.surface_set_color(col)
+			lines.surface_add_vertex(q)
+			lines.surface_set_color(col)
+			lines.surface_add_vertex(q + dir * 0.18)
+		var land := origin + dir * dist
+		land.y = 0.04
+		var water: bool = map.is_water(LakeMap.to_tile(to_px(land)))
+		var mc := Color(0.6, 1.0, 0.7) if water else Color(1.0, 0.5, 0.4)
+		for i in 16:
+			var a0 := TAU * i / 16.0
+			var a1 := TAU * (i + 1) / 16.0
+			lines.surface_set_color(mc)
+			lines.surface_add_vertex(land + Vector3(cos(a0), 0, sin(a0)) * 0.25)
+			lines.surface_set_color(mc)
+			lines.surface_add_vertex(land + Vector3(cos(a1), 0, sin(a1)) * 0.25)
+	elif p.state == Player.State.FLIGHT:
+		if not have:
+			lines.surface_begin(Mesh.PRIMITIVE_LINES)
+			have = true
+		var tip := player_model.position + Vector3(0, 1.0, 0)
+		var fp: Vector2 = p.flight_point()
+		var t := clampf(p._flight_t / Player.FLIGHT_TIME, 0.0, 1.0)
+		var lp := to3(p._flight_from.lerp(p._flight_to, t), 0.1 + sin(t * PI) * 1.5)
+		lines.surface_set_color(Color(1, 1, 1, 0.7))
+		lines.surface_add_vertex(tip)
+		lines.surface_set_color(Color(1, 1, 1, 0.7))
+		lines.surface_add_vertex(lp)
+	if have:
+		lines.surface_end()
+
+
+## Screen position (canvas coords) above the angler, for the power meter.
+func angler_screen_pos() -> Vector2:
+	return camera.unproject_position(player_model.position + Vector3(0, 1.1, 0))

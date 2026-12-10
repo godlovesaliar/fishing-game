@@ -64,9 +64,13 @@ func _process(_dt: float) -> void:
 		tint.color = WorldClock.tint()
 
 
+## False when another view (the isometric 3D one) draws the lake instead.
+var render_2d := true
+
+
 func set_active(on: bool) -> void:
-	visible = on
-	tint.visible = on
+	visible = on and render_2d
+	tint.visible = on and render_2d
 	camera.enabled = on
 	if on:
 		camera.make_current()
