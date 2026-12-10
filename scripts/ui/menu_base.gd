@@ -24,7 +24,7 @@ func open() -> void:
 	body = VBoxContainer.new()
 	box.add_child(body)
 	build()
-	var footer := UiTheme.label(GameInput.prompt([["cancel", "Close"]]), UiTheme.MUTED)
+	var footer := UiTheme.label(GameInput.prompt([["accept", "Select"], ["cancel", "Close"]]), UiTheme.MUTED)
 	box.add_child(footer)
 	visible = true
 	await get_tree().process_frame

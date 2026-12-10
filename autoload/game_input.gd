@@ -27,15 +27,17 @@ const BINDINGS := {
 	"help": [[KEY_F1, KEY_H], [], [JOY_BUTTON_START], []],
 }
 
+# PlayStation names. Godot reads buttons by position, so Cross is JOY_BUTTON_A,
+# Circle is B, Square is X, Triangle is Y, Create is BACK and Options is START.
 const PAD_NAMES := {
-	"cast": "A", "reel": "RT", "rod": "R-Stick", "drag_down": "LB", "drag_up": "RB",
-	"interact": "X", "tackle": "Y", "fish_log": "View", "cancel": "B", "help": "Menu",
-	"move": "L-Stick", "aim": "L-Stick", "hookset": "A / R-Stick",
+	"cast": "Cross", "reel": "R2", "rod": "R-Stick", "drag_down": "L1", "drag_up": "R1",
+	"interact": "Square", "tackle": "Triangle", "fish_log": "Create", "cancel": "Circle", "help": "Options",
+	"move": "L-Stick", "aim": "L-Stick", "hookset": "Cross / R-Stick", "accept": "Cross",
 }
 const KBM_NAMES := {
 	"cast": "Hold LMB", "reel": "LMB", "rod": "RMB", "drag_down": "Q", "drag_up": "E",
 	"interact": "F", "tackle": "Tab", "fish_log": "L", "cancel": "Esc", "help": "F1",
-	"move": "WASD", "aim": "Mouse", "hookset": "RMB",
+	"move": "WASD", "aim": "Mouse", "hookset": "RMB", "accept": "Enter",
 }
 
 
@@ -61,6 +63,17 @@ func _enter_tree() -> void:
 			var e := InputEventJoypadMotion.new()
 			e.axis = b[3][0]
 			e.axis_value = b[3][1]
+			InputMap.action_add_event(action, e)
+	_add_pad_ui_events()
+
+
+func _add_pad_ui_events() -> void:
+	# Godot's built-in menu actions have no gamepad confirm/back buttons.
+	var pairs := {"ui_accept": JOY_BUTTON_A, "ui_cancel": JOY_BUTTON_B}
+	for action in pairs:
+		var e := InputEventJoypadButton.new()
+		e.button_index = pairs[action]
+		if not InputMap.action_has_event(action, e):
 			InputMap.action_add_event(action, e)
 
 

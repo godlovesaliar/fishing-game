@@ -30,6 +30,11 @@ func _run() -> void:
 	clock.set_weather(&"overcast")
 	await _frames(10)
 	_expect(main.help.visible, "help opens on a new game")
+	var cross := InputEventJoypadButton.new()
+	cross.button_index = JOY_BUTTON_A
+	var circle := InputEventJoypadButton.new()
+	circle.button_index = JOY_BUTTON_B
+	_expect(InputMap.action_has_event("ui_accept", cross) and InputMap.action_has_event("ui_cancel", circle), "Cross and Circle drive menus")
 	await _shot("01_help")
 	main.help.close()
 	await _frames(15)
@@ -114,8 +119,18 @@ func _run() -> void:
 		if main.catch_popup.visible:
 			caught = true
 			await _shot("07_catch")
-			main.catch_popup._keep()
+			# press Cross on the focused Keep button, like a controller would
+			var down := InputEventJoypadButton.new()
+			down.button_index = JOY_BUTTON_A
+			down.pressed = true
+			Input.parse_input_event(down)
+			await _frames(2)
+			var up := InputEventJoypadButton.new()
+			up.button_index = JOY_BUTTON_A
+			up.pressed = false
+			Input.parse_input_event(up)
 			await _frames(5)
+			_expect(not main.catch_popup.visible, "Cross selects Keep on the catch popup")
 			break
 		else:
 			print("  fight ended without a catch, cash $%d" % gs.cash)
@@ -166,7 +181,12 @@ func _run() -> void:
 	Input.action_release("move_up")
 	Input.action_press("move_left")
 	await _frames(40)
+	var boat = ow.boat
+	var before_speed: float = boat.speed
+	var before_pos: Vector2 = boat.position
 	Input.action_release("move_left")
+	await _frames(1)
+	_expect(boat.speed <= before_speed and boat.position.distance_to(before_pos) <= before_speed / 60.0 * 1.5 + 0.5, "no boost when letting go of the stick")
 	await _frames(10)
 	await _shot("12_boat")
 	clock.minutes = 20.0 * 60.0

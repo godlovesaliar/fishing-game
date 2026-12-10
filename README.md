@@ -22,22 +22,23 @@ whole steps so the pixels stay crisp.
 
 ## Controls
 
-Gamepad is primary; keyboard and mouse work fully. On-screen prompts switch to
-whichever device you used last.
+A PlayStation controller is primary; keyboard and mouse work fully. On-screen
+prompts switch to whichever device you used last.
 
-| Action | Gamepad | Keyboard + mouse |
+| Action | PlayStation controller | Keyboard + mouse |
 |---|---|---|
 | Walk / steer boat | Left stick | WASD |
 | Aim cast | Left stick | Mouse |
-| Cast (hold to charge, release) | A | Hold LMB or Space |
-| Reel | RT (analog) | LMB or Space |
-| Twitch, set the hook, lower rod on a jump | A or flick right stick | RMB or Shift |
-| Drag down / up | LB / RB | Q / E |
-| Board boat, bait shop, step ashore | X | F |
-| Tackle box | Y | Tab |
-| Fish log | View | L |
-| Back, reel in, cut a snagged line | B | Esc |
-| Controls help | Menu | F1 |
+| Cast (hold to charge, release) | Cross | Hold LMB or Space |
+| Reel | R2 (analog) | LMB or Space |
+| Twitch, set the hook, lower rod on a jump | Cross or flick right stick | RMB or Shift |
+| Drag down / up | L1 / R1 | Q / E |
+| Board boat, bait shop, step ashore | Square | F |
+| Tackle box | Triangle | Tab |
+| Fish log | Create | L |
+| Back, reel in, cut a snagged line | Circle | Esc |
+| Controls help | Options | F1 |
+| Menus | D-pad or left stick, Cross to select, Circle to close | Arrows, Enter, Esc |
 
 ## What's in the slice
 

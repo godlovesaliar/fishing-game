@@ -36,7 +36,7 @@ func drive(dt: float, input: Vector2) -> void:
 		var facing_match := clampf(Vector2.from_angle(heading).dot(input.normalized()), 0.2, 1.0)
 		speed = move_toward(speed, max_speed * minf(1.0, input.length()) * cover_mult * facing_match, accel * dt)
 	else:
-		coast(dt)
+		speed = move_toward(speed, 0.0, accel * 0.9 * dt)
 	_move(dt)
 
 
