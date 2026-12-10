@@ -57,6 +57,8 @@ func _physics_process(dt: float) -> void:
 				_interact()
 		State.BOAT:
 			boat.drive(dt, GameInput.move_vector())
+			if GameInput.move_vector().length() > 0.2:
+				Camp.drain(Camp.DRAIN_BOAT * dt)
 			position = boat.position
 			_face(Vector2.from_angle(boat.heading))
 			if Input.is_action_just_pressed("cast"):
@@ -79,7 +81,9 @@ func _walk(dt: float) -> void:
 	var v := GameInput.move_vector()
 	if v.length() > 0.1:
 		_face(v)
-		var step := v.limit_length(1.0) * WALK_SPEED * map.walk_mult(LakeMap.to_tile(position)) * dt
+		var wm := map.walk_mult(LakeMap.to_tile(position))
+		var step := v.limit_length(1.0) * WALK_SPEED * wm * dt
+		Camp.drain(Camp.DRAIN_WALK * dt / wm)   # rough ground is harder going
 		if _feet_ok(position + Vector2(step.x, 0)):
 			position.x += step.x
 		if _feet_ok(position + Vector2(0, step.y)):
@@ -145,7 +149,7 @@ func _aim(dt: float) -> void:
 func cast_distance(p: float) -> float:
 	var rod := GameState.rod()
 	var lure := GameState.lure()
-	return maxf(MIN_CAST, p * rod.cast_distance_px * rod.cast_factor(lure.weight_oz))
+	return maxf(MIN_CAST, p * rod.cast_distance_px * rod.cast_factor(lure.weight_oz) * Camp.cast_mult())
 
 
 func _release_cast() -> void:
@@ -153,6 +157,7 @@ func _release_cast() -> void:
 	_flight_to = position + aim_dir * cast_distance(power)
 	_flight_t = 0.0
 	state = State.FLIGHT
+	Camp.drain(Camp.DRAIN_CAST)
 	var heavy := power > 0.65 or GameState.lure().weight_oz >= 0.4
 	Sfx.play("cast_swish_heavy_01" if heavy else "cast_swish_light_01")
 	Sfx.play("cast_line_out_01", 0.8)

@@ -4,6 +4,7 @@ extends Control
 ## prompts along the bottom, and short toast messages.
 
 var top_left: Label
+var energy_label: Label
 var top_right: Label
 var prompt_label: Label
 var toast_label: Label
@@ -22,6 +23,9 @@ func _ready() -> void:
 	top_left = UiTheme.shadow_label("")
 	top_left.position = Vector2(4, 0)
 	add_child(top_left)
+	energy_label = UiTheme.shadow_label("")
+	energy_label.position = Vector2(4, 13)
+	add_child(energy_label)
 	top_right = UiTheme.shadow_label("")
 	top_right.position = Vector2(176, 0)
 	top_right.size = Vector2(300, 12)
@@ -42,6 +46,11 @@ func _ready() -> void:
 func _process(dt: float) -> void:
 	top_left.text = "$%d   Day %d   %s   %s   Water %d°F" % [
 		GameState.cash, WorldClock.day, WorldClock.time_text(), WorldClock.weather_text(), int(round(WorldClock.water_temp_f()))]
+	energy_label.visible = Camp.enabled
+	if Camp.enabled:
+		energy_label.text = "Energy %d%%   Fed %d%%%s" % [int(round(Camp.energy)), int(round(Camp.fullness)),
+			"   Well fed" if Camp.is_well_fed() else ("   Tired" if Camp.energy < Camp.ENERGY_LOW else "")]
+		energy_label.add_theme_color_override("font_color", UiTheme.GOOD if Camp.is_well_fed() else (UiTheme.BAD if Camp.energy < Camp.ENERGY_LOW else UiTheme.MUTED))
 	var lure := GameState.lure()
 	var lure_txt := "%s x%d" % [lure.display_name, GameState.lure_count(lure.id)] if lure else "-"
 	top_right.text = "%s  •  %s  •  %s  •  Drag %d%%" % [

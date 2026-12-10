@@ -16,6 +16,12 @@ extends Resource
 @export var clarity: float = 0.75
 @export var base_water_temp_f: PackedFloat32Array = PackedFloat32Array([58.0, 72.0, 60.0, 40.0])
 
+@export_group("Bait")
+## What a minnow trap and a seine net bring up here (lure ids). Mumpers on brackish
+## water; golden shiners in a freshwater pond.
+@export var trap_bait: StringName = &"mumpers"
+@export var seine_bait: StringName = &"shiners"
+
 @export_group("Water look")
 ## Water color in the shallows and the deeps (3D lake, side view). Swamp ponds run tea-red.
 @export var water_shallow: Color = Color(0.42, 0.54, 0.48)

@@ -183,6 +183,7 @@ func save_game() -> void:
 		"minutes": WorldClock.minutes,
 		"weather": String(WorldClock.weather),
 		"log": FishLog.to_dict(),
+		"camp": Camp.to_dict(),
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
@@ -213,6 +214,7 @@ func load_game() -> bool:
 	WorldClock.minutes = float(data.get("minutes", 360.0))
 	WorldClock.weather = StringName(data.get("weather", "overcast"))
 	FishLog.from_dict(data.get("log", {}))
+	Camp.from_dict(data.get("camp", {}))
 	cash_changed.emit(cash)
 	tackle_changed.emit()
 	equipment_changed.emit()

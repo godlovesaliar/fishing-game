@@ -431,7 +431,7 @@ func _process(dt: float) -> void:
 
 
 func _retrieve(dt: float) -> void:
-	var reel := GameInput.reel_strength()
+	var reel := GameInput.reel_strength() * Camp.reel_mult()
 	if Input.is_action_just_pressed("cancel"):
 		_end({"result": "empty", "message": "Reeled in."})
 		return
@@ -578,7 +578,7 @@ func _check_snag(dt: float, reel: float) -> void:
 
 
 func _snagged(dt: float) -> void:
-	var reel := GameInput.reel_strength()
+	var reel := GameInput.reel_strength() * Camp.reel_mult()
 	snag_tension = maxf(0.0, snag_tension + (reel * 0.55 - 0.3) * dt)
 	if Input.is_action_just_pressed("cancel"):
 		GameState.consume(lure.id)
@@ -677,7 +677,8 @@ func _fight(dt: float) -> void:
 	elif Input.is_action_just_pressed("drag_down"):
 		GameState.set_drag(GameState.drag - 0.1)
 	fight.drag_frac = GameState.drag
-	var ev := fight.step(dt, GameInput.reel_strength(), GameInput.rod_pressed())
+	var ev := fight.step(dt, GameInput.reel_strength() * Camp.reel_mult(), GameInput.rod_pressed())
+	Camp.drain(Camp.DRAIN_FIGHT * dt)
 	_fight_rumble(dt)
 	_drag_sound()
 	match ev:

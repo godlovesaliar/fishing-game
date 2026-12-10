@@ -98,5 +98,5 @@ func prompts() -> Array:
 	elif player.near_shop():
 		p2.append(["interact", "Bait shop"])
 	p2.append(["tackle", "Tackle"])
-	p2.append(["fish_log", "Log"])
+	p2.append(["camp", "Camp"])
 	return p2

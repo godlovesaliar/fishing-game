@@ -25,3 +25,5 @@ jobs:
         run: ./godot --headless -s tests/smoke_test.gd
       - name: Boat navigation
         run: ./godot --headless -s tests/boat_nav_test.gd
+      - name: Camping and bait
+        run: ./godot --headless -s tests/camp_test.gd

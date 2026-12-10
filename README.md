@@ -35,7 +35,8 @@ switch back to the 2D slice and compare.
 |---|---|---|
 | Switch 3D isometric / 2D top-down | L3 (press left stick) | V |
 | Switch look: Painterly (chosen) or Plain 3D | R3 (press right stick) | C |
-| Skip ahead 3 hours (see dawn, dusk, night) | Touchpad | T |
+| Camp and bait menu (make camp, sleep, cook, dig, seine, trap) | Touchpad | K |
+| Skip ahead 3 hours (testing) | | T |
 | Zoom (3D) | | Mouse wheel |
 
 In 3D the stick moves relative to the screen. `godot -s tests/iso_shots.gd`
@@ -158,6 +159,7 @@ tests/             logic tests and a scripted playthrough
 godot --headless -s tests/run_tests.gd      # bait fit, activity and fight balance checks
 godot --headless -s tests/smoke_test.gd     # scripted playthrough of the whole loop
 godot --headless -s tests/boat_nav_test.gd  # drives the boat round the island and to every part of the pond
+godot --headless -s tests/camp_test.gd      # camping, sleep, energy, cooking, digging and trapping bait
 godot -s tests/smoke_test.gd                # same, and saves screenshots to tests/screenshots/
 ```
 

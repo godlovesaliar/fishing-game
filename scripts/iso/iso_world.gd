@@ -664,7 +664,9 @@ func _build_dock() -> void:
 	_add_lamp(lantern_at + Vector3(0, 0.95, 0), 4.0)
 
 
-func _add_lamp(pos: Vector3, rng_dist: float) -> void:
+func _add_lamp(pos: Vector3, rng_dist: float, parent: Node3D = null) -> void:
+	if parent == null:
+		parent = self
 	var glow := MeshInstance3D.new()
 	var gm := SphereMesh.new()
 	gm.radius = 0.08
@@ -676,13 +678,13 @@ func _add_lamp(pos: Vector3, rng_dist: float) -> void:
 	mat.emission = Color(1.0, 0.75, 0.4)
 	glow.material_override = mat
 	glow.position = pos
-	add_child(glow)
+	parent.add_child(glow)
 	night_glows.append(mat)
 	var light := OmniLight3D.new()
 	light.light_color = Color(1.0, 0.72, 0.42)
 	light.omni_range = rng_dist
 	light.position = pos
-	add_child(light)
+	parent.add_child(light)
 	night_lights.append(light)
 
 
@@ -973,7 +975,7 @@ func _build_roadside() -> void:
 					xpost.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1.4, 2.0, 1.4)), Vector3(x + 0.5, BRIDGE_H - 0.1, y + side)))
 					cpost.append(C_POST)
 			elif c == "K":
-				_build_camp(Vector3(x + 0.5, ground_h(x + 0.5, y + 0.5), y + 0.5))
+				_build_camp(Vector3(x + 0.5, ground_h(x + 0.5, y + 0.5), y + 0.5), self, false)
 			if c == "M":
 				for k in 6:
 					var p := Vector3(x + _rng.randf(), 0, y + _rng.randf())
@@ -995,7 +997,7 @@ func _near_water(t: Vector2i, r: int) -> bool:
 
 
 ## The suggested campsite: a canvas tent, a stone fire ring that glows at night, two log seats.
-func _build_camp(at: Vector3) -> void:
+func _build_camp(at: Vector3, parent: Node3D, tent_and_fire: bool) -> void:
 	var tent := MeshInstance3D.new()
 	var pm := PrismMesh.new()
 	pm.size = Vector3(0.9, 0.6, 1.1)
@@ -1003,7 +1005,8 @@ func _build_camp(at: Vector3) -> void:
 	tent.material_override = _mat(Color(0.55, 0.5, 0.36))
 	tent.position = at + Vector3(-0.35, 0.3, -0.3)
 	tent.rotation.y = 0.4
-	add_child(tent)
+	if tent_and_fire:
+		parent.add_child(tent)
 	for i in 8:
 		var a := TAU * i / 8.0
 		var st := MeshInstance3D.new()
@@ -1015,7 +1018,7 @@ func _build_camp(at: Vector3) -> void:
 		st.mesh = sm
 		st.material_override = _mat(Color(0.5, 0.49, 0.46))
 		st.position = at + Vector3(0.5 + cos(a) * 0.16, 0.03, 0.4 + sin(a) * 0.16)
-		add_child(st)
+		parent.add_child(st)
 	for k in 2:
 		var lg := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
@@ -1028,8 +1031,9 @@ func _build_camp(at: Vector3) -> void:
 		lg.material_override = _mat(Color(0.4, 0.3, 0.2))
 		lg.position = at + Vector3(0.5 + (k * 2 - 1) * 0.38, 0.06, 0.4)
 		lg.rotation = Vector3(PI / 2, 0, 0)
-		add_child(lg)
-	_add_lamp(at + Vector3(0.5, 0.08, 0.4), 3.0)
+		parent.add_child(lg)
+	if tent_and_fire:
+		_add_lamp(at + Vector3(0.5, 0.08, 0.4), 3.0, parent)
 
 
 # ------------------------------------------------------------ smooth roads and paths
@@ -1184,3 +1188,60 @@ func _curve(pts: PackedVector2Array, step: float) -> PackedVector2Array:
 			out.append(0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3))
 	out.append(pts[-1])
 	return out
+
+
+
+# ------------------------------------------------------------ your camp and traps
+
+var _camp_node: Node3D
+var _trap_node: Node3D
+
+
+## Puts your tent and fire where you made camp (or clears them), and the minnow
+## trap floats where you set traps.
+func refresh_camp() -> void:
+	if _camp_node:
+		for c in _camp_node.get_children():
+			if c is Light3D:
+				night_lights.erase(c)
+			elif c is MeshInstance3D and (c as MeshInstance3D).material_override in night_glows:
+				night_glows.erase((c as MeshInstance3D).material_override)
+		_camp_node.queue_free()
+		_camp_node = null
+	if Camp.has_camp():
+		_camp_node = Node3D.new()
+		add_child(_camp_node)
+		var t := Camp.camp_tile
+		_build_camp(Vector3(t.x + 0.5, ground_h(t.x + 0.5, t.y + 0.5), t.y + 0.5), _camp_node, true)
+
+
+func refresh_traps() -> void:
+	if _trap_node:
+		_trap_node.queue_free()
+	_trap_node = Node3D.new()
+	add_child(_trap_node)
+	for tr in Camp.traps:
+		var t: Vector2i = tr.tile
+		# the float marking the trap line, on the water just off the bank
+		var best := Vector3(t.x + 0.5, 0.0, t.y + 0.5)
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			if map.is_water(t + d):
+				best = Vector3(t.x + d.x + 0.5, 0.02, t.y + d.y + 0.5)
+				break
+		var buoy := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.07
+		sm.height = 0.12
+		buoy.mesh = sm
+		buoy.material_override = _mat(Color(0.85, 0.5, 0.15))
+		buoy.position = best
+		_trap_node.add_child(buoy)
+		var stake := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.02
+		cm.bottom_radius = 0.025
+		cm.height = 0.4
+		stake.mesh = cm
+		stake.material_override = _mat(C_POST)
+		stake.position = Vector3(t.x + 0.5, ground_h(t.x + 0.5, t.y + 0.5) + 0.2, t.y + 0.5)
+		_trap_node.add_child(stake)

@@ -23,6 +23,8 @@ const LOOK_ORDER := [1, 0]   # Painterly is the chosen look; Plain 3D kept for c
 var iso: IsoWorld
 var slice: IsoSlice
 var population: FishPopulation
+var camp_menu: CampMenu
+var fade: ColorRect
 var post_layer: CanvasLayer
 var post: ColorRect
 var power_meter: Control
@@ -47,6 +49,10 @@ func _ready() -> void:
 	iso = IsoWorld.new()
 	add_child(iso)
 	iso.build(overworld)
+	Camp.camp_moved.connect(iso.refresh_camp)
+	Camp.traps_changed.connect(iso.refresh_traps)
+	iso.refresh_camp()
+	iso.refresh_traps()
 	slice = IsoSlice.new()
 	add_child(slice)
 	slice.build(iso)
@@ -100,9 +106,19 @@ func _ready() -> void:
 	fish_log.map_data = map_data
 	catch_popup = CatchPopup.new()
 	help = HelpMenu.new()
-	for m in [shop, tackle, fish_log, catch_popup, help]:
+	camp_menu = CampMenu.new()
+	camp_menu.map = overworld.map
+	camp_menu.map_data = map_data
+	camp_menu.message.connect(func(t): hud.toast(t, 5.0))
+	camp_menu.slept.connect(_on_slept)
+	fade = ColorRect.new()
+	fade.color = Color(0.02, 0.02, 0.05, 0.0)
+	fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for m in [shop, tackle, fish_log, catch_popup, help, camp_menu]:
 		ui_root.add_child(m)
 		m.closed.connect(_on_menu_closed.bind(m))
+	ui_root.add_child(fade)
 
 	overworld.set_active(true)
 	set_view_3d(true)
@@ -138,6 +154,10 @@ func _process(dt: float) -> void:
 					_open_menu(fish_log)
 				elif Input.is_action_just_pressed("help"):
 					_open_menu(help)
+				elif Input.is_action_just_pressed("camp"):
+					camp_menu.tile = LakeMap.to_tile(overworld.player.position)
+					camp_menu.in_boat = overworld.player.in_boat
+					_open_menu(camp_menu)
 				elif Input.is_action_just_pressed("drag_up"):
 					GameState.set_drag(GameState.drag + 0.1)
 				elif Input.is_action_just_pressed("drag_down"):
@@ -192,6 +212,16 @@ func _draw_power_meter() -> void:
 	var bar := Rect2(c + Vector2(-12, -4), Vector2(24, 4))
 	power_meter.draw_rect(bar, Color(0, 0, 0, 0.7))
 	power_meter.draw_rect(Rect2(bar.position + Vector2(1, 1), Vector2(22 * p.power, 2)), Color(1.0, 0.85, 0.3).lerp(Color(1, 0.4, 0.3), p.power))
+
+
+## Sleeping: fade to night and back, then say how long and what time it is.
+func _on_slept(hours: float) -> void:
+	fade.color.a = 1.0
+	var tw := create_tween()
+	tw.tween_interval(0.4)
+	tw.tween_property(fade, "color:a", 0.0, 1.2)
+	hud.toast("You sleep %.0f hours. It's %s, day %d." % [hours, WorldClock.time_text(), WorldClock.day], 5.0)
+	GameState.save_game()
 
 
 func _open_menu(m: MenuBase) -> void:

@@ -1,0 +1,260 @@
+extends Node
+## Camping, energy and hunger, and gathering your own bait.
+##
+## Energy and hunger are gentle: they never stop you. Low energy (below a third)
+## shortens casts and weakens reeling, down to 70% at worst. Hunger only slows how
+## much energy sleep gives back. Cooking a kept fish over the campfire makes you
+## "well fed" for a few hours: longer casts and stronger reeling. The whole system
+## can be switched off.
+
+signal changed
+signal camp_moved
+signal traps_changed
+
+const ENERGY_LOW := 35.0          # below this, casting and reeling start to weaken
+const LOW_MULT := 0.7             # the weakest you ever get
+const WELL_FED_MULT := 1.1
+const WELL_FED_MIN := 240.0       # game minutes of "well fed" from a cooked fish
+const SLEEP_TIMES := {"dawn": 5.5, "noon": 12.0, "dusk": 18.5, "night": 22.0}
+const MAX_TRAPS := 2
+const TRAP_PER_HOUR := 0.8        # baitfish a minnow trap catches per game hour
+const TRAP_MAX := 8
+
+# drain per real second of each activity (the clock runs 2 game minutes a second)
+const DRAIN_WALK := 0.09
+const DRAIN_BOAT := 0.05
+const DRAIN_FIGHT := 0.25
+const DRAIN_CAST := 0.6
+const HUNGER_PER_GAME_MIN := 0.06
+
+var enabled := true
+var energy := 100.0               # 0..100
+var fullness := 80.0              # 0..100
+var well_fed_until := -1.0        # absolute game minute
+var snacks := 3
+var camp_tile := Vector2i(-1, -1) # where the tent is pitched (-1 = no camp)
+var traps: Array = []             # {tile: Vector2i, set_at: float}
+var _last_abs := -1.0
+
+
+func _process(_dt: float) -> void:
+	var now := now_abs()
+	if _last_abs >= 0.0 and now > _last_abs and enabled:
+		fullness = maxf(0.0, fullness - (now - _last_abs) * HUNGER_PER_GAME_MIN)
+	_last_abs = now
+
+
+## Absolute game time in minutes since day 1, 00:00.
+func now_abs() -> float:
+	return float(WorldClock.day - 1) * 1440.0 + WorldClock.minutes
+
+
+func has_camp() -> bool:
+	return camp_tile.x >= 0
+
+
+func is_well_fed() -> bool:
+	return enabled and now_abs() < well_fed_until
+
+
+# ------------------------------------------------------------ effects on fishing
+
+func cast_mult() -> float:
+	return _mult()
+
+
+func reel_mult() -> float:
+	return _mult()
+
+
+func _mult() -> float:
+	if not enabled:
+		return 1.0
+	var m := 1.0
+	if energy < ENERGY_LOW:
+		m = lerpf(LOW_MULT, 1.0, energy / ENERGY_LOW)
+	if is_well_fed():
+		m *= WELL_FED_MULT
+	return m
+
+
+func drain(amount: float) -> void:
+	if not enabled or amount <= 0.0:
+		return
+	energy = maxf(0.0, energy - amount)
+	changed.emit()
+
+
+func set_enabled(on: bool) -> void:
+	enabled = on
+	changed.emit()
+
+
+# ------------------------------------------------------------ camp
+
+## Flat, dry, open ground: grass, a clearing, sand, the sand-pit campsite.
+static func can_camp_on(map: LakeMap, t: Vector2i) -> bool:
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var c := map.char_at(t + Vector2i(dx, dy))
+			if map.is_water(t + Vector2i(dx, dy)) and dx == 0 and dy == 0:
+				return false
+			if c in ["H", "W", "O", "=", "U", "Z"]:
+				return false
+	return map.char_at(t) in [".", ",", "s", "K", "@", "p"]
+
+
+func pitch(t: Vector2i) -> void:
+	camp_tile = t
+	camp_moved.emit()
+	changed.emit()
+
+
+func pack_up() -> void:
+	camp_tile = Vector2i(-1, -1)
+	camp_moved.emit()
+	changed.emit()
+
+
+func near_camp(t: Vector2i, r: int = 3) -> bool:
+	return has_camp() and absi(t.x - camp_tile.x) <= r and absi(t.y - camp_tile.y) <= r
+
+
+## Sleeps until the next dawn, noon, dusk or night. Returns the hours slept.
+func sleep_until(which: String) -> float:
+	var target: float = SLEEP_TIMES[which] * 60.0
+	var now := WorldClock.minutes
+	var mins := target - now
+	if mins <= 30.0:
+		mins += 1440.0
+	var fed_factor := 0.5 + 0.5 * fullness / 100.0
+	if enabled:
+		energy = minf(100.0, energy + mins / 60.0 * 14.0 * fed_factor)
+	WorldClock.advance(mins)
+	_last_abs = now_abs()
+	if enabled:
+		fullness = maxf(0.0, fullness - mins * HUNGER_PER_GAME_MIN * 0.5)   # you burn less asleep
+	changed.emit()
+	return mins / 60.0
+
+
+## Cooks a kept fish over the fire. Returns a line for the HUD.
+func cook(creel_index: int) -> String:
+	if creel_index < 0 or creel_index >= GameState.creel.size():
+		return ""
+	var c: Dictionary = GameState.creel[creel_index]
+	GameState.creel.remove_at(creel_index)
+	GameState.creel_changed.emit()
+	var sp: FishSpecies = DB.species.get(StringName(c.species))
+	var w := float(c.weight)
+	fullness = minf(100.0, fullness + 20.0 + w * 18.0)
+	energy = minf(100.0, energy + 10.0)
+	well_fed_until = now_abs() + WELL_FED_MIN
+	WorldClock.advance(30.0)
+	_last_abs = now_abs()
+	changed.emit()
+	return "You cook the %s over the fire. Well fed: longer casts and stronger reeling for a while." % (sp.display_name if sp else "fish")
+
+
+func eat_snack() -> String:
+	if snacks <= 0:
+		return "No snacks left."
+	snacks -= 1
+	fullness = minf(100.0, fullness + 25.0)
+	energy = minf(100.0, energy + 5.0)
+	changed.emit()
+	return "A sandwich and an apple. %d snacks left." % snacks
+
+
+# ------------------------------------------------------------ bait
+
+## Digging for nightcrawlers on grass: an hour's work, best at night or in the rain.
+func dig_worms() -> String:
+	var h := WorldClock.hour()
+	var n := randi_range(2, 5)
+	var why := ""
+	if h >= 20.0 or h < 5.0:
+		n *= 2
+		why = " Night is when they come up: easy picking by flashlight."
+	if WorldClock.weather == &"rain":
+		n += 4
+		why += " The rain brought them up."
+	WorldClock.advance(60.0)
+	drain(4.0)
+	GameState.add_tackle(&"nightcrawlers", n)
+	return "You dig up %d nightcrawlers.%s" % [n, why]
+
+
+## Seining the shallows: half an hour, best along weedy or sandy shallows by day.
+func seine(map: LakeMap, t: Vector2i, bait: StringName) -> String:
+	var weedy := 0
+	for dy in range(-2, 3):
+		for dx in range(-2, 3):
+			var cv := map.cover_at_tile(t + Vector2i(dx, dy))
+			if cv == "weeds" or cv == "lily":
+				weedy += 1
+	var n := randi_range(1, 3) + mini(4, weedy / 3)
+	if WorldClock.daylight() < 0.3:
+		n = maxi(0, n - 2)
+	WorldClock.advance(30.0)
+	drain(5.0)
+	var lure: LureData = DB.lure(bait)
+	if n <= 0:
+		return "The net comes up empty. Try weedy shallows in daylight."
+	GameState.add_tackle(bait, n)
+	return "The seine comes up with %d %s." % [n, lure.display_name.to_lower() if lure else "baitfish"]
+
+
+func set_trap(t: Vector2i) -> String:
+	if traps.size() >= MAX_TRAPS:
+		return "Both traps are out already. Check one to bring it back."
+	traps.append({"tile": t, "set_at": now_abs()})
+	traps_changed.emit()
+	return "Trap set, baited with bread. Come back in a few hours."
+
+
+func trap_near(t: Vector2i, r: int = 2) -> int:
+	for i in traps.size():
+		var tt: Vector2i = traps[i].tile
+		if absi(tt.x - t.x) <= r and absi(tt.y - t.y) <= r:
+			return i
+	return -1
+
+
+func check_trap(i: int, bait: StringName) -> String:
+	var hours := (now_abs() - float(traps[i].set_at)) / 60.0
+	var n := mini(TRAP_MAX, int(floor(hours * TRAP_PER_HOUR + randf() * 0.8)))
+	traps.remove_at(i)
+	traps_changed.emit()
+	var lure: LureData = DB.lure(bait)
+	if n <= 0:
+		return "Nothing in the trap yet. Leave it longer next time."
+	GameState.add_tackle(bait, n)
+	return "%d %s in the trap after %.0f hours." % [n, lure.display_name.to_lower() if lure else "baitfish", hours]
+
+
+# ------------------------------------------------------------ save
+
+func to_dict() -> Dictionary:
+	var tr: Array = []
+	for t in traps:
+		tr.append({"x": t.tile.x, "y": t.tile.y, "set_at": t.set_at})
+	return {"enabled": enabled, "energy": energy, "fullness": fullness, "well_fed_until": well_fed_until,
+		"snacks": snacks, "camp": [camp_tile.x, camp_tile.y], "traps": tr}
+
+
+func from_dict(d: Dictionary) -> void:
+	enabled = bool(d.get("enabled", true))
+	energy = float(d.get("energy", 100.0))
+	fullness = float(d.get("fullness", 80.0))
+	well_fed_until = float(d.get("well_fed_until", -1.0))
+	snacks = int(d.get("snacks", 3))
+	var c: Array = d.get("camp", [-1, -1])
+	camp_tile = Vector2i(int(c[0]), int(c[1]))
+	traps.clear()
+	for t in d.get("traps", []):
+		traps.append({"tile": Vector2i(int(t.x), int(t.y)), "set_at": float(t.set_at)})
+	_last_abs = now_abs()
+	camp_moved.emit()
+	traps_changed.emit()
+	changed.emit()

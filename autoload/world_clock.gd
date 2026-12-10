@@ -46,6 +46,21 @@ func _process(delta: float) -> void:
 				roll_weather()
 
 
+## Moves the clock forward (sleeping, digging, cooking), rolling over days.
+func advance(mins: float) -> void:
+	minutes += mins
+	while minutes >= 24.0 * 60.0:
+		minutes -= 24.0 * 60.0
+		day += 1
+		_midday_roll_done = false
+		roll_weather()
+		day_changed.emit(day)
+	var h := int(minutes / 60.0)
+	if h != _last_hour:
+		_last_hour = h
+		hour_changed.emit(h)
+
+
 func hour() -> float:
 	return minutes / 60.0
 

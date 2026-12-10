@@ -20,6 +20,7 @@ func build() -> void:
 		["Board boat, shop, step ashore", "interact"],
 		["Tackle box", "tackle"],
 		["Fish log", "fish_log"],
+		["Camp, sleep, cook, gather bait", "camp"],
 		["Back, reel in, cut line", "cancel"],
 		["Menu confirm", "accept"],
 	]
