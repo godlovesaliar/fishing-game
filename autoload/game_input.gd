@@ -1,0 +1,113 @@
+extends Node
+## Registers input actions in code (gamepad first, full keyboard and mouse),
+## tracks which device was used last, and builds on-screen prompts for it.
+
+signal device_changed(is_pad: bool)
+
+var using_pad: bool = false
+var _rod_stick_was_out := false
+var rod_flick_this_frame := false
+
+# action -> [keys], [mouse buttons], [joy buttons], [joy axis, sign]
+const BINDINGS := {
+	"move_left": [[KEY_A, KEY_LEFT], [], [JOY_BUTTON_DPAD_LEFT], [JOY_AXIS_LEFT_X, -1.0]],
+	"move_right": [[KEY_D, KEY_RIGHT], [], [JOY_BUTTON_DPAD_RIGHT], [JOY_AXIS_LEFT_X, 1.0]],
+	"move_up": [[KEY_W, KEY_UP], [], [JOY_BUTTON_DPAD_UP], [JOY_AXIS_LEFT_Y, -1.0]],
+	"move_down": [[KEY_S, KEY_DOWN], [], [JOY_BUTTON_DPAD_DOWN], [JOY_AXIS_LEFT_Y, 1.0]],
+	"cast": [[KEY_SPACE], [MOUSE_BUTTON_LEFT], [JOY_BUTTON_A], []],
+	"reel": [[KEY_SPACE], [MOUSE_BUTTON_LEFT], [], [JOY_AXIS_TRIGGER_RIGHT, 1.0]],
+	# Twitch while retrieving, set the hook on a bite, lower the rod on a jump.
+	"rod": [[KEY_SHIFT], [MOUSE_BUTTON_RIGHT], [JOY_BUTTON_A], []],
+	"drag_down": [[KEY_Q], [], [JOY_BUTTON_LEFT_SHOULDER], []],
+	"drag_up": [[KEY_E], [], [JOY_BUTTON_RIGHT_SHOULDER], []],
+	"interact": [[KEY_F], [], [JOY_BUTTON_X], []],
+	"tackle": [[KEY_TAB], [], [JOY_BUTTON_Y], []],
+	"fish_log": [[KEY_L], [], [JOY_BUTTON_BACK], []],
+	"cancel": [[KEY_ESCAPE], [], [JOY_BUTTON_B], []],
+	"help": [[KEY_F1, KEY_H], [], [JOY_BUTTON_START], []],
+}
+
+const PAD_NAMES := {
+	"cast": "A", "reel": "RT", "rod": "R-Stick", "drag_down": "LB", "drag_up": "RB",
+	"interact": "X", "tackle": "Y", "fish_log": "View", "cancel": "B", "help": "Menu",
+	"move": "L-Stick", "aim": "L-Stick", "hookset": "A / R-Stick",
+}
+const KBM_NAMES := {
+	"cast": "Hold LMB", "reel": "LMB", "rod": "RMB", "drag_down": "Q", "drag_up": "E",
+	"interact": "F", "tackle": "Tab", "fish_log": "L", "cancel": "Esc", "help": "F1",
+	"move": "WASD", "aim": "Mouse", "hookset": "RMB",
+}
+
+
+func _enter_tree() -> void:
+	for action in BINDINGS:
+		if InputMap.has_action(action):
+			InputMap.erase_action(action)
+		InputMap.add_action(action, 0.25)
+		var b: Array = BINDINGS[action]
+		for k in b[0]:
+			var e := InputEventKey.new()
+			e.physical_keycode = k
+			InputMap.action_add_event(action, e)
+		for m in b[1]:
+			var e := InputEventMouseButton.new()
+			e.button_index = m
+			InputMap.action_add_event(action, e)
+		for j in b[2]:
+			var e := InputEventJoypadButton.new()
+			e.button_index = j
+			InputMap.action_add_event(action, e)
+		if b[3].size() == 2:
+			var e := InputEventJoypadMotion.new()
+			e.axis = b[3][0]
+			e.axis_value = b[3][1]
+			InputMap.action_add_event(action, e)
+
+
+func _input(event: InputEvent) -> void:
+	var pad: bool = event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.4)
+	var kbm: bool = event is InputEventKey or event is InputEventMouseButton or (event is InputEventMouseMotion and event.relative.length() > 2.0)
+	if pad and not using_pad:
+		using_pad = true
+		device_changed.emit(true)
+	elif kbm and using_pad:
+		using_pad = false
+		device_changed.emit(false)
+
+
+func _process(_delta: float) -> void:
+	# The right stick "flick" counts as a rod action (twitch / hookset / lower rod).
+	var rs := right_stick()
+	var out := rs.length() > 0.65
+	rod_flick_this_frame = out and not _rod_stick_was_out
+	_rod_stick_was_out = rs.length() > 0.35 if _rod_stick_was_out else out
+
+
+func right_stick() -> Vector2:
+	return Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
+
+
+func move_vector() -> Vector2:
+	return Input.get_vector("move_left", "move_right", "move_up", "move_down")
+
+
+## True on the frame the player twitches the rod / sets the hook.
+func rod_pressed() -> bool:
+	return Input.is_action_just_pressed("rod") or rod_flick_this_frame
+
+
+## Reel strength 0..1 (analog on the trigger).
+func reel_strength() -> float:
+	return Input.get_action_strength("reel")
+
+
+func name_of(action: String) -> String:
+	return (PAD_NAMES if using_pad else KBM_NAMES).get(action, action)
+
+
+## Builds a prompt line like "[A] Cast   [Y] Tackle".
+func prompt(pairs: Array) -> String:
+	var parts: PackedStringArray = []
+	for p in pairs:
+		parts.append("[%s] %s" % [name_of(p[0]), p[1]])
+	return "   ".join(parts)

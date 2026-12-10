@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="LureData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/lure_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"chug_popper"
+display_name = "Chug Popper"
+description = "Topwater lure that spits and pops when twitched. Best at dawn and dusk when bass look up. Leave it still, then pop it."
+price = 7
+pack_count = 1
+size = "small"
+depth_zone = "topwater"
+action = "walk"
+color_tag = "natural"
+prey = "frog"
+weedless = false
+hook = "treble"
+weight_oz = 0.25
+sink_rate = -1.0
+buoyant = true
+dive_depth_m = 0.0
+reel_lift = 0.0
+color_a = Color(0.4, 0.6, 0.3, 1)
+color_b = Color(0.95, 0.95, 0.8, 1)

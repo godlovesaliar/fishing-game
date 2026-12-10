@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="LureData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/lure_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"nightcrawlers"
+display_name = "Nightcrawlers"
+description = "A dozen worms. Under a bobber they catch nearly everything. Circle hooks: just start reeling when the bobber goes down."
+is_live_bait = true
+price = 4
+pack_count = 12
+size = "small"
+depth_zone = "mid"
+action = "still"
+color_tag = "natural"
+prey = "worm"
+weedless = false
+hook = "circle"
+weight_oz = 0.2
+sink_rate = 0.4
+uses_bobber = true
+swims = false
+bait_stamina = 150.0
+default_bobber_depth_m = 1.2
+color_a = Color(0.75, 0.4, 0.45, 1)
+color_b = Color(0.6, 0.3, 0.35, 1)

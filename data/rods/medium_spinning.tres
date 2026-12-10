@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="RodData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/rod_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"medium_spinning"
+display_name = "Medium Spinning Rod"
+description = "A do-everything starter rod. Throws light lures and live bait well."
+rod_type = "spinning"
+price = 0
+power = 0.45
+cast_distance_px = 150.0
+lure_weight_min_oz = 0.06
+lure_weight_max_oz = 0.5
+reel_speed = 1.6
+sensitivity = 0.65

@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="LureData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/lure_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"spinnerbait"
+display_name = "Spinnerbait"
+description = "Flashing blade over a skirted hook. Comes through weeds without snagging. Burn it fast for active fish."
+price = 7
+pack_count = 1
+size = "medium"
+depth_zone = "shallow"
+action = "flutter"
+color_tag = "bright"
+prey = "baitfish"
+weedless = true
+hook = "single"
+weight_oz = 0.375
+sink_rate = 0.8
+buoyant = false
+dive_depth_m = 0.0
+reel_lift = 0.6
+color_a = Color(0.95, 0.85, 0.2, 1)
+color_b = Color(0.85, 0.85, 0.9, 1)

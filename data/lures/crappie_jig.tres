@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="LureData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/lure_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"crappie_jig"
+display_name = "Marabou Crappie Jig"
+description = "Tiny feathered jig that pulses when hopped. Made for crappie and perch. Too light to throw far on a baitcaster."
+price = 4
+pack_count = 3
+size = "tiny"
+depth_zone = "mid"
+action = "hop"
+color_tag = "bright"
+prey = "baitfish"
+weedless = false
+hook = "single"
+weight_oz = 0.0625
+sink_rate = 0.4
+buoyant = false
+dive_depth_m = 0.0
+reel_lift = 0.35
+color_a = Color(0.95, 0.95, 0.95, 1)
+color_b = Color(0.95, 0.5, 0.7, 1)

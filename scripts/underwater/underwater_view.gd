@@ -1,0 +1,922 @@
+class_name UnderwaterView
+extends Node2D
+## Side-view cross-section along the cast line. The lure lands on the far side
+## and reels back toward the angler, so a cast to the left lands on the left
+## edge and reels left to right. Handles the retrieve, fish, bites and the fight.
+
+signal finished(result: Dictionary)
+
+const W := 480.0
+const H := 270.0
+const SURF_Y := 70.0
+const PPM_V := 21.0          # vertical pixels per meter
+const SAMPLES := 48
+const EXTRA_T := 1.08        # sample a little past the landing point
+const MAX_FISH := 6
+
+enum Phase { RETRIEVE, BITE, FIGHT, SNAGGED, DONE }
+
+var phase: Phase = Phase.DONE
+var map_data: MapData
+var lure: LureData
+var rod: RodData
+var line: LineData
+var in_boat := false
+var on_dock := false
+var dir := 1.0               # +1: lure lands on the right, angler on the left
+var angler_x := 36.0
+var land_x := 440.0
+var hppm := 18.0             # horizontal pixels per meter
+var clarity := 0.75
+var samples: Array = []
+var fish: Array = []
+var rng := RandomNumberGenerator.new()
+
+# lure / rig state
+var lure_pos := Vector2.ZERO
+var lure_vel_px := 0.0
+var _speed_mps := 0.0
+var _still_t := 0.0
+var _twitch_t := 0.0
+var bobber_pos := Vector2.ZERO
+var bait_pos := Vector2.ZERO
+var bait_life := 0.0
+var bait_alive := true
+var panic := false
+var _t := 0.0
+var _splashes: Array = []    # {pos, age}
+var _taps: Array = []        # {pos, age, text}
+
+# bite / snag / fight
+var biter: FishActor
+var bite_window := 0.0
+var snag_tension := 0.0
+var fight: FightLogic
+var hooked: FishActor
+var fight_msg := ""
+var _fight_y := 0.0
+
+var front: Node2D
+var overlay: Node2D
+var fish_layer: Node2D
+
+
+func _ready() -> void:
+	rng.randomize()
+	fish_layer = Node2D.new()
+	add_child(fish_layer)
+	front = Node2D.new()
+	add_child(front)
+	front.draw.connect(_draw_front)
+	overlay = Node2D.new()
+	add_child(overlay)
+	overlay.draw.connect(_draw_overlay)
+	visible = false
+	set_process(false)
+
+
+# ---------------------------------------------------------------- setup
+
+## params: map (LakeMap), map_data, origin, landing (overworld px), in_boat
+func start(lake: LakeMap, data: MapData, origin: Vector2, landing: Vector2, boat: bool) -> void:
+	map_data = data
+	lure = GameState.lure()
+	rod = GameState.rod()
+	line = GameState.line()
+	clarity = data.clarity
+	in_boat = boat
+	on_dock = lake.char_at(LakeMap.to_tile(origin)) == "D"
+	var cast_vec := landing - origin
+	if absf(cast_vec.x) > 4.0:
+		dir = signf(cast_vec.x)
+	else:
+		dir = 1.0
+	angler_x = 34.0 if dir > 0.0 else W - 34.0
+	land_x = W - 40.0 if dir > 0.0 else 40.0
+	var slice_m := origin.distance_to(landing) / LakeMap.TILE * LakeMap.TILE_METERS
+	hppm = absf(land_x - angler_x) / maxf(3.0, slice_m)
+	var far := origin + cast_vec * EXTRA_T
+	samples = lake.sample_line(origin, far, SAMPLES)
+	if in_boat:
+		# The boat floats over water; keep the near end from reading as land.
+		for s in samples:
+			s.depth = maxf(float(s.depth), 0.6)
+
+	for f in fish:
+		f.queue_free()
+	fish.clear()
+	_splashes.clear()
+	_taps.clear()
+	biter = null
+	hooked = null
+	fight = null
+	fight_msg = ""
+	snag_tension = 0.0
+	_t = 0.0
+	_twitch_t = 0.0
+	_still_t = 0.0
+	panic = false
+	bait_alive = true
+	bait_life = lure.bait_stamina
+
+	lure_pos = Vector2(land_x, SURF_Y)
+	bobber_pos = Vector2(land_x, SURF_Y)
+	_update_bait_anchor(0.0)
+	_splashes.append({"pos": Vector2(land_x, SURF_Y), "age": 0.0})
+	_spawn_fish(landing, lake)
+	_splash_reaction()
+	phase = Phase.RETRIEVE
+	visible = true
+	set_process(true)
+
+
+func _spawn_fish(landing: Vector2, lake: LakeMap) -> void:
+	var hour := WorldClock.hour()
+	var temp := WorldClock.water_temp_f()
+	var noise := GameState.noise_near(landing)
+	var total := 0
+	for i in map_data.species.size():
+		var sp: FishSpecies = map_data.species[i]
+		var weight := map_data.spawn_weights[i] if i < map_data.spawn_weights.size() else 1.0
+		var act := sp.activity_at(hour, WorldClock.weather, temp)
+		var band := sp.depth_band(WorldClock.season)
+		# habitat score per sample
+		var scores: Array[float] = []
+		var sum := 0.0
+		for s in samples:
+			var h := 0.0
+			if s.water and float(s.t) > 0.12:
+				h = _habitat(sp, band, float(s.depth), String(s.cover))
+				if noise > 0.3 and float(s.depth) < 2.5:
+					h *= 1.0 - noise * 0.8   # an outboard just roared through
+			scores.append(h)
+			sum += h
+		var avg := sum / maxf(1.0, samples.size())
+		var expected := weight * avg * 1.7 * (0.5 + 0.5 * act)
+		var groups := int(floor(expected + rng.randf()))
+		for g in groups:
+			var idx := _weighted_pick(scores, sum)
+			if idx < 0:
+				break
+			var n := rng.randi_range(sp.school_size.x, sp.school_size.y)
+			for k in n:
+				if total >= MAX_FISH:
+					return
+				var s: Dictionary = samples[idx]
+				var x := _x_of_t(float(s.t)) + rng.randf_range(-30, 30)
+				var usable := Vector2(0.4, maxf(0.5, float(s.depth) - 0.3))
+				var dm := clampf(rng.randf_range(band.x, band.y), usable.x, usable.y)
+				var pos := clamp_to_water(Vector2(x, SURF_Y + dm * PPM_V + rng.randf_range(-6, 6)))
+				var f := FishActor.new()
+				f.view = self
+				var skew_mult := 1.0
+				if lure.size == "medium" or lure.size == "large":
+					skew_mult = 0.75
+				elif lure.size == "tiny":
+					skew_mult = 1.25
+				var old_skew := sp.size_skew
+				sp.size_skew = old_skew * skew_mult
+				var w := sp.roll_weight(rng)
+				sp.size_skew = old_skew
+				f.setup(sp, w, pos, act, noise * 0.8)
+				f.modulate = WorldClock.tint()
+				fish_layer.add_child(f)
+				fish.append(f)
+				FishLog.mark_seen(sp.id)
+				total += 1
+
+
+func _habitat(sp: FishSpecies, band: Vector2, depth_m: float, cover: String) -> float:
+	if depth_m < 0.4:
+		return 0.0
+	var lo := 0.3
+	var hi := depth_m - 0.2
+	var overlap := minf(hi, band.y) - maxf(lo, band.x)
+	var depth_fit := clampf(overlap / maxf(0.5, band.y - band.x), 0.0, 1.0)
+	if depth_fit <= 0.0:
+		depth_fit = 0.12
+	var key := cover if cover != "" else "open"
+	if key == "dock_edge":
+		return depth_fit * float(sp.cover_prefs.get("dock", 0.3)) * 0.8
+	return depth_fit * float(sp.cover_prefs.get(key, 0.3))
+
+
+func _weighted_pick(scores: Array[float], sum: float) -> int:
+	if sum <= 0.0:
+		return -1
+	var r := rng.randf() * sum
+	for i in scores.size():
+		r -= scores[i]
+		if r <= 0.0:
+			return i
+	return scores.size() - 1
+
+
+func _splash_reaction() -> void:
+	for f in fish:
+		var d: float = f.position.distance_to(bait_point())
+		if d < 30.0:
+			if rng.randf() < f.species.wariness * 0.5 * (lure.weight_oz / 0.25):
+				f.spook()
+			elif f.effective_activity() > 0.6:
+				f.state = FishActor.State.INTERESTED
+				f.timer = 0.6
+
+
+# ---------------------------------------------------------------- geometry
+
+func _x_of_t(t: float) -> float:
+	return angler_x + (land_x - angler_x) * t
+
+
+func _t_of_x(x: float) -> float:
+	return (x - angler_x) / (land_x - angler_x)
+
+
+func depth_at_x(x: float) -> float:
+	var t := clampf(_t_of_x(x), 0.0, EXTRA_T) / EXTRA_T * (SAMPLES - 1)
+	var i := int(floor(t))
+	var j := mini(i + 1, SAMPLES - 1)
+	return lerpf(float(samples[i].depth), float(samples[j].depth), t - i)
+
+
+func cover_at_x(x: float) -> String:
+	var t := clampf(_t_of_x(x), 0.0, EXTRA_T) / EXTRA_T * (SAMPLES - 1)
+	return String(samples[int(round(t))].cover)
+
+
+func bottom_y(x: float) -> float:
+	return SURF_Y + depth_at_x(x) * PPM_V
+
+
+func clamp_to_water(p: Vector2) -> Vector2:
+	var x := clampf(p.x, 6.0, W - 6.0)
+	var by := bottom_y(x) - 4.0
+	return Vector2(x, clampf(p.y, SURF_Y + 5.0, maxf(SURF_Y + 5.0, by)))
+
+
+func away_dir() -> Vector2:
+	return Vector2(dir, 0)
+
+
+func near_angler(x: float, within: float) -> bool:
+	return absf(x - angler_x) < within
+
+
+func rod_tip() -> Vector2:
+	var h := 20.0 if in_boat else 30.0
+	return Vector2(angler_x + dir * 14.0, SURF_Y - h)
+
+
+# ---------------------------------------------------------------- queries for fish
+
+func bait_point() -> Vector2:
+	return bait_pos if lure.uses_bobber else lure_pos
+
+
+func lure_available() -> bool:
+	return phase == Phase.RETRIEVE
+
+
+func lure_speed_norm() -> float:
+	return clampf(_speed_mps / 1.6, 0.0, 1.0)
+
+
+func lure_paused() -> bool:
+	return _still_t > 0.4
+
+
+func twitched_recently() -> bool:
+	return _twitch_t > 0.0
+
+
+func bait_panicking() -> bool:
+	return panic
+
+
+func fit_for(f: FishActor) -> float:
+	var gap_m := (f.position.y - bait_point().y) / PPM_V
+	var speed := lure_speed_norm()
+	if lure.uses_bobber:
+		speed = 0.1
+	if lure.depth_zone == "topwater" and twitched_recently():
+		speed = maxf(speed, 0.6)
+	return BaitFit.score(f.species, lure, line, f.effective_activity(), clarity, speed, gap_m, bait_alive)
+
+
+# ---------------------------------------------------------------- per frame
+
+func _process(dt: float) -> void:
+	_t += dt
+	_twitch_t = maxf(0.0, _twitch_t - dt)
+	for s in _splashes:
+		s.age += dt
+	_splashes = _splashes.filter(func(s): return s.age < 0.8)
+	for tp in _taps:
+		tp.age += dt
+	_taps = _taps.filter(func(tp): return tp.age < 0.9)
+	self_modulate = WorldClock.tint()
+
+	match phase:
+		Phase.RETRIEVE:
+			_retrieve(dt)
+		Phase.BITE:
+			_bite(dt)
+		Phase.SNAGGED:
+			_snagged(dt)
+		Phase.FIGHT:
+			_fight(dt)
+	if phase != Phase.FIGHT:
+		for f in fish:
+			f.tick(dt)
+		_update_panic()
+	queue_redraw()
+	front.queue_redraw()
+	overlay.queue_redraw()
+
+
+func _retrieve(dt: float) -> void:
+	var reel := GameInput.reel_strength()
+	if Input.is_action_just_pressed("cancel"):
+		_end({"result": "empty", "message": "Reeled in."})
+		return
+	if GameInput.rod_pressed():
+		_rod_action_retrieve()
+	if lure.uses_bobber:
+		_move_bobber(dt, reel)
+	else:
+		_move_lure(dt, reel)
+		_check_snag(dt, reel)
+	if phase != Phase.RETRIEVE:
+		return
+	var p := bobber_pos if lure.uses_bobber else lure_pos
+	if absf(p.x - angler_x) < 16.0:
+		var msg := "Nothing this time."
+		if lure.uses_bobber and not bait_alive:
+			GameState.consume(lure.id)
+			msg = "Your bait gave out. Put on a fresh one."
+		_end({"result": "empty", "message": msg})
+
+
+func _rod_action_retrieve() -> void:
+	# Pulling while a fish is mid-strike yanks the bait away from it.
+	for f in fish:
+		if f.state == FishActor.State.STRIKE:
+			f.missed()
+			_tap(f.position, "too soon!")
+	_twitch_t = 0.6
+	if lure.uses_bobber:
+		bobber_pos.x -= dir * 3.0
+		return
+	lure_pos.x -= dir * 8.0
+	lure_pos.y -= 0.35 * PPM_V
+	if lure.depth_zone == "topwater":
+		_splashes.append({"pos": Vector2(lure_pos.x, SURF_Y), "age": 0.0})
+	lure_pos = _clamp_lure(lure_pos)
+
+
+func _move_lure(dt: float, reel: float) -> void:
+	var before := lure_pos
+	var px_per_s := reel * rod.reel_speed * hppm
+	lure_pos.x -= dir * px_per_s * dt
+	var depth := (lure_pos.y - SURF_Y) / PPM_V
+	var bottom := depth_at_x(lure_pos.x)
+	var dy := 0.0
+	if lure.buoyant:
+		if lure.dive_depth_m > 0.0 and reel > 0.05:
+			var target := minf(lure.dive_depth_m * clampf(reel * 1.4, 0.0, 1.0), bottom - 0.1)
+			dy = clampf(target - depth, -1.0, 1.0) * 1.2
+		else:
+			dy = lure.sink_rate   # negative: floats up
+	else:
+		dy = lure.sink_rate - lure.reel_lift * reel * 2.0
+	# The line pulls the lure up as it nears the rod.
+	var near := absf(lure_pos.x - angler_x)
+	if near < 70.0:
+		dy -= (1.0 - near / 70.0) * 1.2 * maxf(reel, 0.2)
+	depth = clampf(depth + dy * dt, 0.0, maxf(0.0, bottom - 0.08))
+	lure_pos.y = SURF_Y + depth * PPM_V
+	lure_pos = _clamp_lure(lure_pos)
+	var moved := before.distance_to(lure_pos) / maxf(1.0, hppm) / maxf(dt, 0.0001)
+	_speed_mps = lerpf(_speed_mps, moved, clampf(dt * 6.0, 0.0, 1.0))
+	_still_t = _still_t + dt if _speed_mps < 0.15 else 0.0
+
+
+func _clamp_lure(p: Vector2) -> Vector2:
+	var x := clampf(p.x, 4.0, W - 4.0)
+	return Vector2(x, clampf(p.y, SURF_Y, maxf(SURF_Y, bottom_y(x) - 1.0)))
+
+
+func _move_bobber(dt: float, reel: float) -> void:
+	bobber_pos.x -= dir * reel * 0.7 * hppm * dt
+	_speed_mps = reel * 0.7
+	_still_t = _still_t + dt if reel < 0.05 else 0.0
+	_update_bait_anchor(dt)
+
+
+func _update_bait_anchor(dt: float) -> void:
+	var depth := minf(GameState.bobber_depth_m, maxf(0.3, depth_at_x(bobber_pos.x) - 0.2))
+	var anchor := Vector2(bobber_pos.x, SURF_Y + depth * PPM_V)
+	if lure.swims and bait_alive:
+		bait_life -= dt * (2.5 if panic else 1.0)
+		if bait_life <= 0.0:
+			bait_alive = false
+		var amp := 1.8 if panic else 1.0
+		var spd := 3.2 if panic else 1.0
+		var off := Vector2(sin(_t * 1.6 * spd) * 13.0 + sin(_t * 4.1 * spd) * 3.0, cos(_t * 2.2 * spd) * 5.0) * amp
+		bait_pos = anchor + off
+		# A swimming bait drags the bobber around.
+		bobber_pos.x += (bait_pos.x - bobber_pos.x) * 0.15 * dt
+	else:
+		bait_pos = anchor + Vector2(0, sin(_t * 2.0) * 1.0)
+	bobber_pos.x = clampf(bobber_pos.x, 6.0, W - 6.0)
+
+
+func _update_panic() -> void:
+	panic = false
+	if not (lure.uses_bobber and lure.swims and bait_alive):
+		return
+	for f in fish:
+		if f.is_engaged() and f.position.distance_to(bait_pos) < 60.0:
+			panic = true
+			return
+
+
+func bobber_draw_pos() -> Vector2:
+	var p := bobber_pos
+	var bob := sin(_t * 3.0) * 0.6
+	if lure.swims and bait_alive:
+		p.x += (bait_pos.x - bobber_pos.x) * 0.25
+		bob += sin(_t * 9.0) * (1.6 if panic else 0.4)
+		if panic:
+			p.x += sin(_t * 23.0) * 2.0
+	if phase == Phase.BITE or phase == Phase.FIGHT:
+		return Vector2(p.x, SURF_Y + 7.0)
+	return Vector2(p.x, SURF_Y - 2.0 + bob)
+
+
+func _check_snag(dt: float, reel: float) -> void:
+	if lure.weedless or _speed_mps < 0.05:
+		return
+	var cv := cover_at_x(lure_pos.x)
+	var depth := (lure_pos.y - SURF_Y) / PPM_V
+	var bottom := depth_at_x(lure_pos.x)
+	var in_cover := false
+	match cv:
+		"weeds":
+			in_cover = depth > 0.5
+		"lily":
+			in_cover = depth < 0.6
+		"wood":
+			in_cover = depth > bottom - 1.6
+		"rock":
+			in_cover = depth > bottom - 0.5
+	if not in_cover and depth > bottom - 0.15 and bottom > 0.5:
+		in_cover = rng.randf() < 0.2   # dragging open hooks on bare bottom
+	if not in_cover:
+		return
+	var chance := (0.45 if lure.hook == "treble" else 0.25) * (0.5 + reel)
+	if rng.randf() < chance * dt:
+		phase = Phase.SNAGGED
+		snag_tension = 0.0
+		_tap(lure_pos, "snagged!")
+
+
+func _snagged(dt: float) -> void:
+	var reel := GameInput.reel_strength()
+	snag_tension = maxf(0.0, snag_tension + (reel * 0.55 - 0.3) * dt)
+	if Input.is_action_just_pressed("cancel"):
+		GameState.consume(lure.id)
+		_end({"result": "cut", "message": "Cut the line. Lost your %s." % lure.display_name})
+		return
+	if GameInput.rod_pressed():
+		if rng.randf() < 0.42:
+			phase = Phase.RETRIEVE
+			lure_pos.y -= 0.6 * PPM_V
+			lure_pos.x -= dir * 6.0
+			lure_pos = _clamp_lure(lure_pos)
+			_tap(lure_pos, "free!")
+			return
+		snag_tension += 0.28
+	if snag_tension >= 1.0:
+		GameState.consume(lure.id)
+		_end({"result": "snap", "message": "Snap! The snag won. Lost your %s." % lure.display_name})
+
+
+# ---------------------------------------------------------------- bites
+
+func on_nip(f: FishActor) -> void:
+	_tap(bait_point(), "tap")
+	if lure.uses_bobber:
+		bobber_pos.y = SURF_Y
+		_twitch_t = 0.0
+	_rumble(0.3, 0.1)
+
+
+func on_bite(f: FishActor) -> void:
+	if phase != Phase.RETRIEVE:
+		f.missed()
+		return
+	biter = f
+	phase = Phase.BITE
+	var base := {"treble": 0.75, "single": 0.5, "circle": 1.5}
+	bite_window = float(base.get(lure.hook, 0.6)) + rod.sensitivity * 0.3
+	_tap(bait_point(), "BITE!")
+	_rumble(0.8, 0.25)
+	for other in fish:
+		if other != f and other.is_engaged():
+			other.state = FishActor.State.CRUISE
+			other.cooldown = 3.0
+
+
+func _bite(dt: float) -> void:
+	bite_window -= dt
+	# The fish swims off with it.
+	var away := away_dir() * 10.0 * dt
+	if lure.uses_bobber:
+		bobber_pos += away
+		bait_pos += away + Vector2(0, 4.0 * dt)
+	else:
+		lure_pos += away
+	var set_hook := GameInput.rod_pressed()
+	if lure.hook == "circle" and GameInput.reel_strength() > 0.3:
+		set_hook = true   # circle hooks set themselves when you reel
+	if set_hook:
+		_start_fight()
+		return
+	if bite_window <= 0.0:
+		var f := biter
+		biter = null
+		f.missed()
+		if lure.is_live_bait and rng.randf() < 0.6:
+			GameState.consume(lure.id)
+			_end({"result": "stolen", "message": "Bait stolen! Something cleaned your hook."})
+			return
+		_tap(bait_point(), "spit it")
+		phase = Phase.RETRIEVE
+
+
+# ---------------------------------------------------------------- fight
+
+func _start_fight() -> void:
+	hooked = biter
+	biter = null
+	hooked.state = FishActor.State.HOOKED
+	fight = FightLogic.new()
+	fight.rng.randomize()
+	var dist_m := absf(hooked.position.x - angler_x) / hppm
+	fight.setup(hooked.species, hooked.weight_lb, rod, line, lure.hook, GameState.drag, maxf(2.0, dist_m))
+	_fight_y = hooked.position.y
+	phase = Phase.FIGHT
+	_tap(hooked.position, "Fish on!")
+	_rumble(1.0, 0.3)
+	for f in fish:
+		if f != hooked and f.position.distance_to(hooked.position) < 60.0:
+			f.spook()
+
+
+func _fight(dt: float) -> void:
+	if Input.is_action_just_pressed("drag_up"):
+		GameState.set_drag(GameState.drag + 0.1)
+	elif Input.is_action_just_pressed("drag_down"):
+		GameState.set_drag(GameState.drag - 0.1)
+	fight.drag_frac = GameState.drag
+	var ev := fight.step(dt, GameInput.reel_strength(), GameInput.rod_pressed())
+	if fight.tension_frac() > 0.85:
+		_rumble(0.4, 0.05)
+	match ev:
+		"jump":
+			_tap(hooked.position, "JUMP!")
+		"snap":
+			GameState.consume(lure.id)
+			_end({"result": "snap", "message": "Snap! The line broke. Lost your %s." % lure.display_name, "species": hooked.species})
+			return
+		"thrown":
+			_end({"result": "thrown", "message": "The %s threw the hook!" % hooked.species.display_name, "species": hooked.species})
+			return
+		"torn":
+			_end({"result": "thrown", "message": "The hook tore free. Crappie have paper mouths: ease off the tension.", "species": hooked.species})
+			return
+		"landed":
+			if lure.is_live_bait:
+				GameState.consume(lure.id)
+			_end({"result": "landed", "species": hooked.species, "weight": hooked.weight_lb, "length": hooked.length_in, "lure": lure})
+			return
+	# Place the hooked fish along the line.
+	var x := clampf(angler_x + dir * maxf(0.8, fight.distance_m) * hppm, 8.0, W - 8.0)
+	var bottom := bottom_y(x) - 5.0
+	var target_y := _fight_y
+	match fight.mode:
+		FightLogic.Mode.DIVE:
+			target_y = bottom
+		FightLogic.Mode.RUN:
+			target_y = lerpf(_fight_y, bottom, 0.5)
+		FightLogic.Mode.PULL:
+			target_y = lerpf(bottom, SURF_Y + 10.0, 0.5)
+	if fight.distance_m < 3.0:
+		target_y = lerpf(target_y, SURF_Y + 6.0, 0.7)
+	_fight_y = lerpf(_fight_y, clampf(target_y, SURF_Y + 6.0, bottom), clampf(dt * 2.0, 0.0, 1.0))
+	var y := _fight_y
+	if fight.mode == FightLogic.Mode.JUMP:
+		var k := 1.0 - fight.mode_t / 0.9
+		y = SURF_Y - sin(clampf(k, 0.0, 1.0) * PI) * 26.0
+		if k < 0.1 or k > 0.9:
+			_splashes.append({"pos": Vector2(x, SURF_Y), "age": 0.0})
+	var shake := sin(_t * 30.0) * 2.0 if fight.mode == FightLogic.Mode.SHAKE else 0.0
+	hooked.position = Vector2(x, y + shake)
+	hooked.sprite.flip_h = dir > 0.0 if fight.slipping else dir < 0.0
+	hooked.sprite.rotation = -0.6 * dir if fight.mode == FightLogic.Mode.JUMP else 0.0
+	lure_pos = hooked.position - Vector2(dir * 8.0, 0)
+	bait_pos = lure_pos
+	if lure.uses_bobber:
+		bobber_pos.x = lerpf(bobber_pos.x, x, 0.5)
+
+
+func _end(result: Dictionary) -> void:
+	phase = Phase.DONE
+	set_process(false)
+	visible = false
+	result["lure"] = result.get("lure", lure)
+	finished.emit(result)
+
+
+func _tap(p: Vector2, text: String) -> void:
+	_taps.append({"pos": p, "age": 0.0, "text": text})
+
+
+func _rumble(strength: float, dur: float) -> void:
+	if GameInput.using_pad:
+		Input.start_joy_vibration(0, strength * 0.6, strength, dur)
+
+
+# ---------------------------------------------------------------- prompts
+
+func prompts() -> Array:
+	match phase:
+		Phase.RETRIEVE:
+			var p := [["reel", "Reel"], ["rod", "Twitch"], ["cancel", "Reel in"]]
+			if lure.uses_bobber:
+				p = [["reel", "Reel"], ["cancel", "Reel in"]]
+			return p
+		Phase.BITE:
+			if lure.hook == "circle":
+				return [["reel", "Reel to set the hook!"]]
+			return [["hookset", "Set the hook!"]]
+		Phase.SNAGGED:
+			return [["rod", "Pop it free"], ["cancel", "Cut line"]]
+		Phase.FIGHT:
+			return [["reel", "Reel"], ["drag_down", "Drag -"], ["drag_up", "Drag +"], ["rod", "Lower rod on jumps"]]
+	return []
+
+
+# ---------------------------------------------------------------- drawing
+
+const C_SKY_TOP := Color("9cc8de")
+const C_SKY_LOW := Color("d6e8df")
+const C_WATER_TOP := Color("3f8fb5")
+const C_WATER_DEEP := Color("12304a")
+const C_BOTTOM := Color("6b5a3e")
+const C_BOTTOM_EDGE := Color("8c7752")
+const C_LAND := Color("4f8a3c")
+const C_LAND_DIRT := Color("6b4a30")
+const C_WEED := Color("3f7d3a")
+const C_WEED2 := Color("5aa04c")
+const C_ROCK := Color("7d7d78")
+const C_WOOD := Color("5a3a20")
+const C_LINE := Color(1, 1, 1, 0.55)
+
+
+func _draw() -> void:
+	if samples.is_empty():
+		return
+	# sky and far shore
+	for i in int(SURF_Y / 6.0) + 1:
+		var k := float(i * 6) / SURF_Y
+		draw_rect(Rect2(0, i * 6, W, 6), C_SKY_TOP.lerp(C_SKY_LOW, k))
+	for i in 32:
+		var x := i * 16.0
+		var h := 10.0 + absf(sin(i * 1.7)) * 8.0
+		draw_rect(Rect2(x, SURF_Y - h, 16, h), Color("2f5a2a"))
+		draw_circle(Vector2(x + 8, SURF_Y - h), 8.0, Color("2f6b2c"))
+	# water column, darker with depth
+	for i in int((H - SURF_Y) / 4.0) + 1:
+		var y := SURF_Y + i * 4.0
+		var k := clampf((y - SURF_Y) / (8.0 * PPM_V), 0.0, 1.0)
+		draw_rect(Rect2(0, y, W, 4), C_WATER_TOP.lerp(C_WATER_DEEP, k))
+	# light shafts
+	if WorldClock.daylight() > 0.5:
+		for i in 5:
+			var x0 := fmod(i * 110.0 + _t * 4.0, W + 80.0) - 40.0
+			var pts := PackedVector2Array([Vector2(x0, SURF_Y), Vector2(x0 + 14, SURF_Y), Vector2(x0 + 54, H), Vector2(x0 + 30, H)])
+			draw_colored_polygon(pts, Color(1, 1, 1, 0.04))
+	# surface line
+	draw_line(Vector2(0, SURF_Y), Vector2(W, SURF_Y), Color(0.85, 0.95, 1.0, 0.8), 1.0)
+	# bottom
+	var poly := PackedVector2Array()
+	var step := 4.0
+	var x := 0.0
+	while x <= W:
+		poly.append(Vector2(x, bottom_y(x)))
+		x += step
+	var edge := poly.duplicate()
+	poly.append(Vector2(W, H))
+	poly.append(Vector2(0, H))
+	draw_colored_polygon(poly, C_BOTTOM)
+	draw_polyline(edge, C_BOTTOM_EDGE, 2.0)
+	# land above the surface where depth is zero (shore side)
+	x = 0.0
+	while x <= W:
+		if depth_at_x(x) <= 0.05:
+			draw_rect(Rect2(x, SURF_Y - 6, step, H), C_LAND_DIRT)
+			draw_rect(Rect2(x, SURF_Y - 8, step, 3), C_LAND)
+		x += step
+	_draw_cover()
+	_draw_angler()
+
+
+func _draw_cover() -> void:
+	var x := 0.0
+	var i := 0
+	while x <= W:
+		var cv := cover_at_x(x)
+		var by := bottom_y(x)
+		var sway := sin(_t * 1.5 + i * 0.7) * 2.0
+		match cv:
+			"weeds":
+				var top := SURF_Y + 6.0 + absf(sin(i * 2.3)) * 10.0
+				draw_line(Vector2(x, by), Vector2(x + sway, top), C_WEED if i % 2 else C_WEED2, 2.0)
+				draw_line(Vector2(x + 2, by), Vector2(x + 3 + sway * 0.7, lerpf(by, top, 0.6)), C_WEED2, 1.0)
+			"lily":
+				if i % 3 == 0:
+					draw_line(Vector2(x, by), Vector2(x + sway * 0.5, SURF_Y), C_WEED, 1.0)
+					draw_rect(Rect2(x - 5, SURF_Y - 1, 10, 2), Color("4c9a3f"))
+			"rock":
+				if i % 2 == 0:
+					var r := 4.0 + absf(sin(i * 3.1)) * 5.0
+					draw_circle(Vector2(x, by - r * 0.5), r, C_ROCK)
+					draw_circle(Vector2(x - 1, by - r * 0.8), r * 0.4, Color("9a9a94"))
+			"wood":
+				if i % 5 == 0:
+					var top := maxf(SURF_Y + 4.0, by - 1.6 * PPM_V)
+					draw_line(Vector2(x - 10, by), Vector2(x + 14, top), C_WOOD, 3.0)
+					draw_line(Vector2(x + 2, lerpf(by, top, 0.5)), Vector2(x - 6, lerpf(by, top, 0.9)), C_WOOD, 1.0)
+					draw_line(Vector2(x + 8, lerpf(by, top, 0.7)), Vector2(x + 16, lerpf(by, top, 0.95) + 4), C_WOOD, 1.0)
+			"dock":
+				draw_rect(Rect2(x, SURF_Y - 5, step_or(4.0), 3), Color("a8743f"))
+				if i % 6 == 0:
+					draw_rect(Rect2(x, SURF_Y - 5, 3, by - SURF_Y + 5), Color("6b4225"))
+		x += 4.0
+		i += 1
+
+
+func step_or(v: float) -> float:
+	return v
+
+
+func _draw_angler() -> void:
+	var base := Vector2(angler_x, SURF_Y)
+	if in_boat:
+		var hull := PackedVector2Array([base + Vector2(-26, -4), base + Vector2(26, -4), base + Vector2(20, 4), base + Vector2(-20, 4)])
+		draw_colored_polygon(hull, Color("7f8f7a"))
+		draw_rect(Rect2(base + Vector2(-26, -5), Vector2(52, 2)), Color("5d6b59"))
+		base.y -= 4
+	elif on_dock:
+		draw_rect(Rect2(base.x - 30, SURF_Y - 6, 60, 4), Color("a8743f"))
+		draw_rect(Rect2(base.x - 24, SURF_Y - 6, 3, 40), Color("6b4225"))
+		draw_rect(Rect2(base.x + 20, SURF_Y - 6, 3, 40), Color("6b4225"))
+		base.y -= 6
+	else:
+		base.y = SURF_Y - 8
+	# little angler figure
+	draw_rect(Rect2(base + Vector2(-3, -10), Vector2(6, 8)), Color("3d6b8f"))
+	draw_rect(Rect2(base + Vector2(-2, -15), Vector2(5, 5)), Color("e8b98f"))
+	draw_rect(Rect2(base + Vector2(-3, -17), Vector2(7, 3)), Color("c94f3a"))
+	draw_rect(Rect2(base + Vector2(-3, -2), Vector2(2, 3)), Color("4a4038"))
+	draw_rect(Rect2(base + Vector2(1, -2), Vector2(2, 3)), Color("4a4038"))
+	var bend := 0.0
+	if fight:
+		bend = fight.tension_frac() * 10.0
+	var tip := rod_tip() + Vector2(dir * -bend * 0.4, bend)
+	var hand := base + Vector2(dir * 2.0, -8)
+	draw_line(hand, hand.lerp(tip, 0.5) + Vector2(0, bend * 0.3), Color("2a2420"), 1.0)
+	draw_line(hand.lerp(tip, 0.5) + Vector2(0, bend * 0.3), tip, Color("2a2420"), 1.0)
+
+
+func _draw_front() -> void:
+	if samples.is_empty():
+		return
+	var tip := rod_tip()
+	if fight:
+		var bend := fight.tension_frac() * 10.0
+		tip += Vector2(dir * -bend * 0.4, bend)
+	var tint := WorldClock.tint()
+	if lure.uses_bobber:
+		var b := bobber_draw_pos()
+		front.draw_line(tip, b, C_LINE, 1.0)
+		front.draw_line(b, bait_pos, Color(1, 1, 1, 0.35), 1.0)
+		front.draw_rect(Rect2(b + Vector2(-2, -3), Vector2(5, 3)), Color("e04a3a") * tint)
+		front.draw_rect(Rect2(b + Vector2(-2, 0), Vector2(5, 2)), Color("f2f2f2") * tint)
+		_draw_bait(bait_pos, tint)
+	else:
+		front.draw_line(tip, lure_pos, C_LINE, 1.0)
+		if not (fight and hooked):
+			_draw_lure(lure_pos, tint)
+	for s in _splashes:
+		var k: float = s.age / 0.8
+		front.draw_arc(s.pos, 2.0 + k * 10.0, PI, TAU, 10, Color(1, 1, 1, 0.8 * (1.0 - k)), 1.0)
+	if WorldClock.weather == &"rain":
+		for i in 50:
+			var rx := fmod(i * 37.0 + _t * 40.0, W)
+			var ry := fmod(i * 53.0 + _t * 220.0, SURF_Y)
+			front.draw_line(Vector2(rx, ry), Vector2(rx - 1, ry + 4), Color(0.8, 0.9, 1.0, 0.5), 1.0)
+
+
+func _draw_lure(p: Vector2, tint: Color) -> void:
+	var a := lure.color_a * tint
+	var b := lure.color_b * tint
+	var face := -dir
+	match lure.action:
+		"flutter":   # spinnerbait: skirt + blade on an arm
+			front.draw_rect(Rect2(p + Vector2(-3, -1), Vector2(6, 3)), a)
+			var blade := p + Vector2(face * 2.0, -5.0 + sin(_t * 30.0))
+			front.draw_line(p, blade, b, 1.0)
+			front.draw_rect(Rect2(blade - Vector2(1, 1), Vector2(3, 2)), b)
+		"wobble":    # crankbait with a bill
+			front.draw_rect(Rect2(p + Vector2(-4, -2), Vector2(8, 4)), a)
+			front.draw_rect(Rect2(p + Vector2(face * 4.0 - 1.0, 0), Vector2(2, 2)), b)
+		"drag":      # worm
+			for k in 5:
+				var q := p + Vector2(dir * k * 1.6, sin(_t * 6.0 + k) * 0.8)
+				front.draw_rect(Rect2(q, Vector2(2, 2)), a)
+		"hop":       # jig
+			front.draw_rect(Rect2(p + Vector2(-1, -1), Vector2(3, 3)), b)
+			front.draw_rect(Rect2(p + Vector2(dir * 2.0 - 1.0, -1), Vector2(4, 3)), a)
+		"walk":      # popper
+			front.draw_rect(Rect2(p + Vector2(-4, -3), Vector2(8, 4)), a)
+			front.draw_rect(Rect2(p + Vector2(face * 4.0 - 1.0, -3), Vector2(2, 4)), b)
+		_:           # inline spinner
+			front.draw_rect(Rect2(p + Vector2(-2, -1), Vector2(5, 2)), b)
+			front.draw_rect(Rect2(p + Vector2(face * 3.0 - 1.0, -2 + sin(_t * 25.0)), Vector2(2, 3)), a)
+
+
+func _draw_bait(p: Vector2, tint: Color) -> void:
+	var a := lure.color_a * tint
+	if lure.swims:
+		var c := a if bait_alive else a.darkened(0.4)
+		front.draw_rect(Rect2(p + Vector2(-3, -1), Vector2(6, 3)), c)
+		front.draw_rect(Rect2(p + Vector2(3 if sin(_t * 1.6) > 0 else -5, -1), Vector2(2, 3)), lure.color_b * tint)
+	else:
+		for k in 4:
+			front.draw_rect(Rect2(p + Vector2(sin(_t * 3.0 + k) * 1.5, k * 1.5 - 2), Vector2(2, 2)), a)
+
+
+func _draw_overlay() -> void:
+	var font := ThemeDB.fallback_font
+	for tp in _taps:
+		var k: float = tp.age / 0.9
+		var pos: Vector2 = tp.pos + Vector2(-20, -10 - k * 10)
+		overlay.draw_string(font, pos + Vector2(1, 1), tp.text, HORIZONTAL_ALIGNMENT_CENTER, 40, 8, Color(0, 0, 0, 1.0 - k))
+		overlay.draw_string(font, pos, tp.text, HORIZONTAL_ALIGNMENT_CENTER, 40, 8, Color(1, 0.95, 0.6, 1.0 - k))
+	# depth of the lure (on-screen scale is enough without a depth finder)
+	if phase == Phase.RETRIEVE and not lure.uses_bobber:
+		var d := (lure_pos.y - SURF_Y) / PPM_V
+		overlay.draw_string(font, Vector2(W - 92, H - 6), "Lure %.1f m" % d, HORIZONTAL_ALIGNMENT_RIGHT, 88, 8, Color(1, 1, 1, 0.7))
+	if lure.uses_bobber and phase == Phase.RETRIEVE:
+		var state := "lively" if bait_alive and bait_life > lure.bait_stamina * 0.4 else ("tired" if bait_alive else "dead")
+		if not lure.swims:
+			state = "on"
+		overlay.draw_string(font, Vector2(W - 140, H - 6), "Bait %s  •  bobber %.1f m" % [state, GameState.bobber_depth_m], HORIZONTAL_ALIGNMENT_RIGHT, 136, 8, Color(1, 1, 1, 0.7))
+	if phase == Phase.SNAGGED:
+		_draw_bar(Rect2(140, H - 20, 200, 7), snag_tension, 1.0, 1.0, "Snag")
+	if phase == Phase.FIGHT and fight:
+		var drag_mark := clampf(fight.drag_frac, 0.0, 1.0)
+		_draw_bar(Rect2(140, H - 20, 200, 7), fight.tension_frac(), drag_mark, 0.85, "Tension")
+		overlay.draw_string(font, Vector2(344, H - 13), "Drag %d%%" % int(round(GameState.drag * 100.0)), HORIZONTAL_ALIGNMENT_LEFT, 80, 8, Color(1, 1, 1) if GameState.drag <= 1.0 else Color(1, 0.5, 0.4))
+		# fish stamina
+		overlay.draw_rect(Rect2(140, H - 29, 200, 3), Color(0, 0, 0, 0.6))
+		overlay.draw_rect(Rect2(140, H - 29, 200 * fight.stamina, 3), Color("7fd1a4"))
+		overlay.draw_string(font, Vector2(96, H - 25), "Fish", HORIZONTAL_ALIGNMENT_RIGHT, 40, 8, Color(1, 1, 1, 0.8))
+		overlay.draw_string(font, Vector2(344, H - 24), "%.0f m" % fight.distance_m, HORIZONTAL_ALIGNMENT_LEFT, 60, 8, Color(1, 1, 1, 0.8))
+		if fight.slipping:
+			overlay.draw_string(font, Vector2(190, H - 34), "zzz drag slipping", HORIZONTAL_ALIGNMENT_CENTER, 100, 8, Color(1, 1, 0.7))
+		if fight.is_jumping() and fight.jump_window > 0.0 and not fight.jump_saved:
+			var txt := "LOWER THE ROD!  [%s]" % GameInput.name_of("rod")
+			overlay.draw_string(font, Vector2(140, 104), txt, HORIZONTAL_ALIGNMENT_CENTER, 200, 12, Color(1, 0.9, 0.3))
+	if phase == Phase.BITE:
+		var pulse := 0.6 + 0.4 * sin(_t * 20.0)
+		overlay.draw_string(font, bait_point() + Vector2(-20, -16), "!", HORIZONTAL_ALIGNMENT_CENTER, 40, 16, Color(1, 0.9, 0.3, pulse))
+
+
+func _draw_bar(r: Rect2, frac: float, mark: float, red_from: float, label: String) -> void:
+	var font := ThemeDB.fallback_font
+	overlay.draw_rect(r.grow(1), Color(0, 0, 0, 0.75))
+	overlay.draw_rect(Rect2(r.position + Vector2(r.size.x * red_from, 0), Vector2(r.size.x * (1.0 - red_from), r.size.y)), Color(0.5, 0.12, 0.1))
+	overlay.draw_rect(Rect2(r.position + Vector2(r.size.x * 0.25, 0), Vector2(r.size.x * (red_from - 0.25), r.size.y)), Color(0.12, 0.3, 0.16))
+	var f := clampf(frac, 0.0, 1.0)
+	var col := Color("6fd08c") if f < 0.6 else (Color("f2c14e") if f < red_from else Color("e2553f"))
+	if f < 0.08:
+		col = Color("8aa0b4")   # slack
+	overlay.draw_rect(Rect2(r.position, Vector2(r.size.x * f, r.size.y)), col)
+	var mx := r.position.x + r.size.x * mark
+	overlay.draw_line(Vector2(mx, r.position.y - 2), Vector2(mx, r.end.y + 2), Color(1, 1, 1), 1.0)
+	overlay.draw_string(font, Vector2(r.position.x - 44, r.end.y), label, HORIZONTAL_ALIGNMENT_RIGHT, 40, 8, Color(1, 1, 1, 0.8))

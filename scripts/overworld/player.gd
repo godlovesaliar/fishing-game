@@ -1,0 +1,250 @@
+class_name Player
+extends Node2D
+## The angler in the overworld: walks, boards the boat, aims and casts.
+
+signal cast_landed(origin: Vector2, landing: Vector2, in_boat: bool)
+signal toast(text: String)
+signal shop_requested
+
+enum State { WALK, BOAT, AIM, FLIGHT }
+
+const WALK_SPEED := 62.0
+const POWER_SPEED := 1.1
+const MIN_CAST := 28.0
+
+var map: LakeMap
+var boat: Boat
+var state: State = State.WALK
+var locked := false
+var in_boat := false
+var facing := Vector2.DOWN
+var aim_dir := Vector2.UP
+var power := 0.0
+var _power_dir := 1.0
+var _anim_t := 0.0
+var _flight_t := 0.0
+var _flight_from := Vector2.ZERO
+var _flight_to := Vector2.ZERO
+var sprite: Sprite2D
+
+const FLIGHT_TIME := 0.55
+
+
+func _ready() -> void:
+	sprite = Sprite2D.new()
+	sprite.texture = load("res://assets/art/player.png")
+	sprite.hframes = 2
+	sprite.vframes = 4
+	sprite.offset = Vector2(0, -6)
+	add_child(sprite)
+	z_index = 2
+
+
+func _physics_process(dt: float) -> void:
+	if locked:
+		if in_boat:
+			boat.coast(dt)
+			position = boat.position
+		return
+	match state:
+		State.WALK:
+			_walk(dt)
+			if Input.is_action_just_pressed("cast"):
+				_start_aim()
+			elif Input.is_action_just_pressed("interact"):
+				_interact()
+		State.BOAT:
+			boat.drive(dt, GameInput.move_vector())
+			position = boat.position
+			_face(Vector2.from_angle(boat.heading))
+			if Input.is_action_just_pressed("cast"):
+				_start_aim()
+			elif Input.is_action_just_pressed("interact"):
+				_leave_boat()
+		State.AIM:
+			if in_boat:
+				boat.coast(dt)
+				position = boat.position
+			_aim(dt)
+		State.FLIGHT:
+			if in_boat:
+				boat.coast(dt)
+			_flight(dt)
+	queue_redraw()
+
+
+func _walk(dt: float) -> void:
+	var v := GameInput.move_vector()
+	if v.length() > 0.1:
+		_face(v)
+		var step := v.limit_length(1.0) * WALK_SPEED * dt
+		if _feet_ok(position + Vector2(step.x, 0)):
+			position.x += step.x
+		if _feet_ok(position + Vector2(0, step.y)):
+			position.y += step.y
+		_anim_t += dt * 8.0
+	sprite.frame = _dir_row() * 2 + (int(_anim_t) % 2 if v.length() > 0.1 else 0)
+
+
+func _feet_ok(p: Vector2) -> bool:
+	for off in [Vector2(-4, 0), Vector2(4, 0), Vector2(-4, 4), Vector2(4, 4)]:
+		if not map.is_walkable(LakeMap.to_tile(p + off)):
+			return false
+	return true
+
+
+func _face(v: Vector2) -> void:
+	if v.length() > 0.1:
+		facing = v.normalized()
+
+
+func _dir_row() -> int:
+	if absf(facing.x) > absf(facing.y):
+		return 1 if facing.x < 0 else 2
+	return 3 if facing.y < 0 else 0
+
+
+func _start_aim() -> void:
+	if GameState.lure_count(GameState.equipped_lure) <= 0:
+		toast.emit("Your tackle box is empty for that. Open it to pick another lure.")
+		return
+	state = State.AIM
+	power = 0.0
+	_power_dir = 1.0
+	aim_dir = facing
+
+
+func _aim(dt: float) -> void:
+	var stick := GameInput.move_vector()
+	if GameInput.using_pad:
+		if stick.length() > 0.3:
+			aim_dir = stick.normalized()
+	else:
+		var m := get_global_mouse_position() - global_position
+		if m.length() > 4.0:
+			aim_dir = m.normalized()
+	_face(aim_dir)
+	sprite.frame = _dir_row() * 2
+	power += _power_dir * POWER_SPEED * dt
+	if power >= 1.0:
+		power = 1.0
+		_power_dir = -1.0
+	elif power <= 0.0:
+		power = 0.0
+		_power_dir = 1.0
+	if Input.is_action_just_released("cast"):
+		_release_cast()
+	elif Input.is_action_just_pressed("cancel"):
+		state = State.BOAT if in_boat else State.WALK
+
+
+func cast_distance(p: float) -> float:
+	var rod := GameState.rod()
+	var lure := GameState.lure()
+	return maxf(MIN_CAST, p * rod.cast_distance_px * rod.cast_factor(lure.weight_oz))
+
+
+func _release_cast() -> void:
+	_flight_from = position + Vector2(0, -8)
+	_flight_to = position + aim_dir * cast_distance(power)
+	_flight_t = 0.0
+	state = State.FLIGHT
+
+
+func _flight(dt: float) -> void:
+	_flight_t += dt
+	if _flight_t >= FLIGHT_TIME:
+		state = State.BOAT if in_boat else State.WALK
+		var tile := LakeMap.to_tile(_flight_to)
+		if map.is_water(tile):
+			cast_landed.emit(position, _flight_to, in_boat)
+		elif map.char_at(tile) == "T":
+			toast.emit("Snagged a tree branch... it popped free. Try again!")
+		elif map.char_at(tile) == "D":
+			toast.emit("Clunk. That landed on the dock.")
+		else:
+			toast.emit("That landed on dry land. Aim for the water.")
+
+
+func flight_point() -> Vector2:
+	var t := clampf(_flight_t / FLIGHT_TIME, 0.0, 1.0)
+	var p := _flight_from.lerp(_flight_to, t)
+	p.y -= sin(t * PI) * (12.0 + _flight_from.distance_to(_flight_to) * 0.18)
+	return p
+
+
+func _interact() -> void:
+	if near_boat():
+		in_boat = true
+		state = State.BOAT
+		position = boat.position
+		toast.emit("Aboard the %s. Steer with %s." % [boat.display_name, GameInput.name_of("move")])
+	elif near_shop():
+		shop_requested.emit()
+
+
+func _leave_boat() -> void:
+	var bt := LakeMap.to_tile(boat.position)
+	var best := Vector2.ZERO
+	var best_d := INF
+	for dy in range(-2, 3):
+		for dx in range(-2, 3):
+			var t := bt + Vector2i(dx, dy)
+			var c := LakeMap.tile_center(t) + Vector2(0, -2)
+			if map.is_walkable(t) and _feet_ok(c):
+				var d := c.distance_to(boat.position)
+				if d < best_d and d < 34.0:
+					best_d = d
+					best = c
+	if best_d == INF:
+		toast.emit("Get closer to shore or a dock to step off.")
+		return
+	boat.speed = 0.0
+	in_boat = false
+	state = State.WALK
+	position = best
+
+
+func near_boat() -> bool:
+	return not in_boat and position.distance_to(boat.position) < 26.0
+
+
+func near_shop() -> bool:
+	return not in_boat and position.distance_to(LakeMap.tile_center(map.shop_door) + Vector2(0, 12)) < 18.0
+
+
+func near_shore_from_boat() -> bool:
+	if not in_boat:
+		return false
+	var bt := LakeMap.to_tile(boat.position)
+	for dy in range(-2, 3):
+		for dx in range(-2, 3):
+			var t := bt + Vector2i(dx, dy)
+			if map.is_walkable(t) and LakeMap.tile_center(t).distance_to(boat.position) < 34.0:
+				return true
+	return false
+
+
+func _draw() -> void:
+	if state == State.AIM:
+		var dist := cast_distance(power)
+		var max_d := cast_distance(1.0)
+		var land := aim_dir * dist
+		# dotted aim line out to max range, solid marker at the landing point
+		var steps := int(max_d / 8.0)
+		for i in steps:
+			var p := aim_dir * (i * 8.0 + 4.0)
+			var col := Color(1, 1, 1, 0.8) if i * 8.0 < dist else Color(1, 1, 1, 0.25)
+			draw_rect(Rect2(p - Vector2(1, 1), Vector2(2, 2)), col)
+		var water := map.is_water(LakeMap.to_tile(position + land))
+		var mc := Color(0.6, 1.0, 0.7) if water else Color(1.0, 0.5, 0.4)
+		draw_arc(land, 4.0, 0, TAU, 12, mc, 1.0)
+		# power meter above the angler
+		var bar := Rect2(Vector2(-12, -26), Vector2(24, 4))
+		draw_rect(bar, Color(0, 0, 0, 0.7))
+		draw_rect(Rect2(bar.position + Vector2(1, 1), Vector2(22 * power, 2)), Color(1.0, 0.85, 0.3).lerp(Color(1, 0.4, 0.3), power))
+	elif state == State.FLIGHT:
+		var p := to_local(flight_point())
+		var tip := Vector2(0, -8)
+		draw_line(tip, p, Color(1, 1, 1, 0.5), 1.0)
+		draw_rect(Rect2(p - Vector2(1, 1), Vector2(3, 3)), GameState.lure().color_a)

@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="RodData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/rod_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"ultralight_spinning"
+display_name = "Ultralight Spinning Rod"
+description = "Whippy and sensitive. Tiny jigs fly a mile and you feel every crappie tap, but big fish push it around."
+rod_type = "spinning"
+price = 35
+power = 0.3
+cast_distance_px = 140.0
+lure_weight_min_oz = 0.03
+lure_weight_max_oz = 0.25
+reel_speed = 1.4
+sensitivity = 0.9

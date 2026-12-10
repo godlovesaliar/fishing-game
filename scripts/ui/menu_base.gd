@@ -1,0 +1,90 @@
+class_name MenuBase
+extends PanelContainer
+## A centered, gamepad-navigable panel. Subclasses fill `body` in build().
+
+signal closed
+
+var body: VBoxContainer
+var title_label: Label
+
+
+func _ready() -> void:
+	visible = false
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+
+func open() -> void:
+	for c in get_children():
+		remove_child(c)
+		c.queue_free()
+	var box := VBoxContainer.new()
+	add_child(box)
+	title_label = UiTheme.label(title(), UiTheme.ACCENT, 10)
+	box.add_child(title_label)
+	body = VBoxContainer.new()
+	box.add_child(body)
+	build()
+	var footer := UiTheme.label(GameInput.prompt([["cancel", "Close"]]), UiTheme.MUTED)
+	box.add_child(footer)
+	visible = true
+	await get_tree().process_frame
+	_layout()
+	focus_first()
+
+
+func _layout() -> void:
+	reset_size()
+	var sz := get_combined_minimum_size()
+	size = sz
+	position = (Vector2(480, 270) - sz) * 0.5
+
+
+func refresh() -> void:
+	var f := get_viewport().gui_get_focus_owner()
+	var idx := -1
+	var buttons := _buttons()
+	if f:
+		idx = buttons.find(f)
+	await open()
+	buttons = _buttons()
+	if idx >= 0 and idx < buttons.size():
+		buttons[idx].grab_focus()
+
+
+func close() -> void:
+	visible = false
+	closed.emit()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if visible and (event.is_action_pressed("cancel") or event.is_action_pressed("ui_cancel")):
+		get_viewport().set_input_as_handled()
+		close()
+
+
+func focus_first() -> void:
+	var b := _buttons()
+	if not b.is_empty():
+		b[0].grab_focus()
+
+
+func _buttons() -> Array:
+	return find_children("*", "Button", true, false).filter(func(b): return not b.disabled and b.visible and not b.is_queued_for_deletion())
+
+
+func add_button(text: String, cb: Callable, parent: Control = null, enabled := true) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.disabled = not enabled
+	b.pressed.connect(cb)
+	(parent if parent else body).add_child(b)
+	return b
+
+
+func title() -> String:
+	return ""
+
+
+func build() -> void:
+	pass

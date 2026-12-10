@@ -1,0 +1,209 @@
+extends SceneTree
+## Plays through the slice with scripted input: menus, walking to the dock,
+## casting, a bite, a full fight, keeping the fish, the shop and the boat.
+## Saves screenshots to tests/screenshots/ when run with a display:
+##   godot -s tests/smoke_test.gd            (screenshots)
+##   godot --headless -s tests/smoke_test.gd (logic only)
+
+var main
+var shots_dir := "res://tests/screenshots"
+var headless := false
+var errors: Array[String] = []
+
+
+func _initialize() -> void:
+	headless = DisplayServer.get_name() == "headless"
+	Engine.max_fps = 60   # keep physics and idle frames in step
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var save := ProjectSettings.globalize_path("user://save.json")
+	if FileAccess.file_exists("user://save.json"):
+		DirAccess.remove_absolute(save)
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(shots_dir))
+	main = load("res://scenes/main/main.tscn").instantiate()
+	root.add_child(main)
+	var clock = root.get_node("WorldClock")
+	var gs = root.get_node("GameState")
+	clock.minutes = 6.5 * 60.0
+	clock.set_weather(&"overcast")
+	await _frames(10)
+	_expect(main.help.visible, "help opens on a new game")
+	await _shot("01_help")
+	main.help.close()
+	await _frames(15)
+	await _shot("02_overworld_start")
+
+	var ow = main.overworld
+	var p = ow.player
+	var map = ow.map
+	# walk a few frames to prove movement works
+	var start: Vector2 = p.position
+	Input.action_press("move_left")
+	await _frames(20)
+	Input.action_release("move_left")
+	_expect(p.position.x < start.x, "player walks left")
+
+	# find the end of the dock
+	var dock_end := Vector2i.ZERO
+	for y in map.height:
+		var row: String = map.chars[y]
+		var i := row.find("DDD")
+		if i >= 0:
+			dock_end = Vector2i(i + 1, y)
+			break
+	p.position = LakeMap.tile_center(dock_end)
+	await _frames(20)
+	await _shot("03_dock")
+
+	var caught := false
+	for attempt in 8:
+		var dirs := [Vector2.UP, Vector2(-0.7, -0.7).normalized(), Vector2(0.7, -0.7).normalized(), Vector2.LEFT, Vector2.RIGHT]
+		p._start_aim()
+		p.aim_dir = dirs[attempt % dirs.size()]
+		p.power = 0.75
+		p._power_dir = 0.0
+		await _frames(3)
+		if attempt == 0:
+			await _shot("04_aim")
+		p.aim_dir = dirs[attempt % dirs.size()]
+		p.power = 0.75
+		p._release_cast()
+		await _frames(45)
+		var uw = main.underwater
+		if not uw.visible:
+			print("  cast %d did not reach water, retrying" % attempt)
+			continue
+		await _frames(30)
+		if attempt == 0:
+			await _shot("05_underwater_bobber")
+		if uw.fish.is_empty():
+			print("  cast %d: no fish here, reeling in" % attempt)
+			await _tap_action("cancel")
+			await _frames(10)
+			continue
+		var f = uw.fish[0]
+		print("  cast %d: %d fish (%s)" % [attempt, uw.fish.size(), ", ".join(uw.fish.map(func(x): return x.species.display_name))])
+		if uw.phase == uw.Phase.RETRIEVE:
+			uw.on_bite(f)
+		await _frames(5)
+		_expect(uw.phase == uw.Phase.BITE, "bite phase starts")
+		# circle hook: start reeling to set it
+		Input.action_press("reel", 0.6)
+		await _frames(3)
+		_expect(uw.phase == uw.Phase.FIGHT, "reeling sets a circle hook")
+		var shot_taken := false
+		var frames := 0
+		while uw.phase == uw.Phase.FIGHT and frames < 60 * 120:
+			var fl = uw.fight
+			var tf: float = fl.tension_frac()
+			var reel := 0.8 if tf < 0.5 else (0.3 if tf < 0.7 else 0.0)
+			Input.action_press("reel", reel) if reel > 0.0 else Input.action_release("reel")
+			if fl.is_jumping() and fl.jump_window > 0.0 and fl.jump_window < 0.45 and not fl.jump_saved:
+				Input.action_press("rod")
+				await _frames(1)
+				Input.action_release("rod")
+			await _frames(1)
+			frames += 1
+			if not shot_taken and frames > 90:
+				shot_taken = true
+				await _shot("06_fight")
+		Input.action_release("reel")
+		await _frames(5)
+		if main.catch_popup.visible:
+			caught = true
+			await _shot("07_catch")
+			main.catch_popup._keep()
+			await _frames(5)
+			break
+		else:
+			print("  fight ended without a catch, cash $%d" % gs.cash)
+	_expect(caught, "landed a fish")
+	_expect(gs.creel.size() == (1 if caught else 0), "kept fish is in the creel")
+
+	# lure retrieve with a crankbait from the dock
+	gs.add_tackle(&"squarebill_crank", 1)
+	gs.equip_lure(&"squarebill_crank")
+	p._start_aim()
+	p.aim_dir = Vector2.UP
+	p.power = 0.8
+	p._release_cast()
+	await _frames(45)
+	if main.underwater.visible:
+		Input.action_press("reel", 0.7)
+		await _frames(90)
+		await _shot("08_crankbait")
+		Input.action_release("reel")
+		await _tap_action("cancel")
+		await _frames(10)
+		_expect(not main.underwater.visible, "cancel reels in and returns to the overworld")
+
+	main._open_menu(main.shop)
+	await _frames(10)
+	await _shot("09_shop")
+	main.shop.close()
+	await _frames(5)
+	main._open_menu(main.tackle)
+	await _frames(10)
+	await _shot("10_tackle")
+	main.tackle.close()
+	await _frames(5)
+	main._open_menu(main.fish_log)
+	await _frames(10)
+	await _shot("11_fish_log")
+	main.fish_log.close()
+	await _frames(15)
+
+	# board the boat and drive
+	p.position = ow.boat.position + Vector2(0, 18)
+	if not map.is_walkable(LakeMap.to_tile(p.position)):
+		p.position = ow.boat.position + Vector2(18, 0)
+	p._interact()
+	_expect(p.in_boat, "boarded the boat")
+	Input.action_press("move_up")
+	await _frames(70)
+	Input.action_release("move_up")
+	Input.action_press("move_left")
+	await _frames(40)
+	Input.action_release("move_left")
+	await _frames(10)
+	await _shot("12_boat")
+	clock.minutes = 20.0 * 60.0
+	await _frames(5)
+	await _shot("13_dusk")
+
+	print("\nsmoke test: %s" % ("PASS" if errors.is_empty() else "FAIL: " + ", ".join(errors)))
+	quit(0 if errors.is_empty() else 1)
+
+
+func _tap_action(action: String) -> void:
+	var e := InputEventAction.new()
+	e.action = action
+	e.pressed = true
+	Input.parse_input_event(e)
+	await _frames(2)
+	var r := InputEventAction.new()
+	r.action = action
+	r.pressed = false
+	Input.parse_input_event(r)
+	await _frames(1)
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await process_frame
+
+
+func _shot(name: String) -> void:
+	if headless:
+		return
+	await RenderingServer.frame_post_draw
+	var img := root.get_texture().get_image()
+	img.save_png(ProjectSettings.globalize_path(shots_dir.path_join(name + ".png")))
+
+
+func _expect(ok: bool, what: String) -> void:
+	print("  %s %s" % ["ok  " if ok else "FAIL", what])
+	if not ok:
+		errors.append(what)

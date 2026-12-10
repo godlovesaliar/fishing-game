@@ -1,0 +1,124 @@
+extends Node
+## Time of day, season and weather. Fish read these to set their activity.
+
+signal hour_changed(hour: int)
+signal weather_changed(weather: StringName)
+signal day_changed(day: int)
+
+const MINUTES_PER_SECOND := 2.0   # one in-game day = 12 real minutes
+const SEASON_NAMES := ["Spring", "Summer", "Fall", "Winter"]
+const WEATHER_NAMES := {"sunny": "Sunny", "overcast": "Overcast", "rain": "Light rain", "cold_front": "Cold front"}
+
+var day: int = 1
+var minutes: float = 6.0 * 60.0
+var season: int = 1   # summer for the slice
+var weather: StringName = &"overcast"
+var paused: bool = false
+var weather_table: Dictionary = {"sunny": 3.0, "overcast": 2.0, "rain": 1.0, "cold_front": 0.7}
+var base_water_temp: PackedFloat32Array = PackedFloat32Array([58.0, 72.0, 60.0, 40.0])
+
+var _rng := RandomNumberGenerator.new()
+var _last_hour: int = 6
+var _midday_roll_done := false
+
+
+func _ready() -> void:
+	_rng.randomize()
+
+
+func _process(delta: float) -> void:
+	if paused:
+		return
+	minutes += delta * MINUTES_PER_SECOND
+	if minutes >= 24.0 * 60.0:
+		minutes -= 24.0 * 60.0
+		day += 1
+		_midday_roll_done = false
+		roll_weather()
+		day_changed.emit(day)
+	var h := int(minutes / 60.0)
+	if h != _last_hour:
+		_last_hour = h
+		hour_changed.emit(h)
+		if h == 13 and not _midday_roll_done:
+			_midday_roll_done = true
+			if _rng.randf() < 0.35:
+				roll_weather()
+
+
+func hour() -> float:
+	return minutes / 60.0
+
+
+func roll_weather() -> void:
+	var total := 0.0
+	for k in weather_table:
+		total += float(weather_table[k])
+	var r := _rng.randf() * total
+	for k in weather_table:
+		r -= float(weather_table[k])
+		if r <= 0.0:
+			set_weather(StringName(k))
+			return
+
+
+func set_weather(w: StringName) -> void:
+	if w == weather:
+		return
+	weather = w
+	weather_changed.emit(w)
+
+
+func water_temp_f() -> float:
+	var t := base_water_temp[season] if season < base_water_temp.size() else 65.0
+	# a little daily swing, warmest late afternoon
+	t += sin((hour() - 10.0) / 24.0 * TAU) * 2.0
+	if weather == &"cold_front":
+		t -= 5.0
+	elif weather == &"sunny":
+		t += 1.0
+	return t
+
+
+func time_text() -> String:
+	var h := int(minutes / 60.0)
+	var m := int(minutes) % 60
+	var ampm := "AM" if h < 12 else "PM"
+	var h12 := h % 12
+	if h12 == 0:
+		h12 = 12
+	return "%d:%02d %s" % [h12, m, ampm]
+
+
+func weather_text() -> String:
+	return WEATHER_NAMES.get(String(weather), String(weather))
+
+
+## 0 at night, 1 at midday. Used for tinting both views.
+func daylight() -> float:
+	var h := hour()
+	if h < 5.0 or h > 21.0:
+		return 0.0
+	if h < 7.0:
+		return (h - 5.0) / 2.0
+	if h > 19.0:
+		return (21.0 - h) / 2.0
+	return 1.0
+
+
+func tint() -> Color:
+	var d := daylight()
+	var night := Color(0.35, 0.4, 0.65)
+	var dawn := Color(1.0, 0.85, 0.75)
+	var day_c := Color(1, 1, 1)
+	var c: Color
+	if d < 1.0:
+		c = night.lerp(dawn, d)
+		var h := hour()
+		if (h > 6.5 and h < 7.0) or (h > 19.0 and h < 19.5):
+			c = c.lerp(day_c, 0.5)
+	else:
+		c = day_c
+	if weather == &"overcast" or weather == &"rain":
+		c = c * Color(0.82, 0.85, 0.9)
+	return c

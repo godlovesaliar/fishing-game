@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="MapData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/map_data.gd" id="1_s"]
+[ext_resource type="Resource" path="res://data/species/largemouth_bass.tres" id="2_e"]
+[ext_resource type="Resource" path="res://data/species/smallmouth_bass.tres" id="3_e"]
+[ext_resource type="Resource" path="res://data/species/black_crappie.tres" id="4_e"]
+[ext_resource type="Script" path="res://data/scripts/fish_species.gd" id="5_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"new_england_lake"
+display_name = "Loon Pond"
+layout_path = "res://data/maps/new_england_lake.txt"
+species = Array[ExtResource("5_s")]([ExtResource("2_e"), ExtResource("3_e"), ExtResource("4_e")])
+spawn_weights = PackedFloat32Array(1.0, 0.8, 1.0)
+weather_table = {"sunny": 3.0, "overcast": 2.0, "rain": 1.0, "cold_front": 0.7}
+clarity = 0.75
+base_water_temp_f = PackedFloat32Array(58.0, 72.0, 60.0, 40.0)

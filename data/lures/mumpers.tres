@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="LureData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/lure_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"mumpers"
+display_name = "Mumpers"
+description = "A dozen mummichogs, tough and lively. They swim under the bobber and panic when a predator comes close: watch for it."
+is_live_bait = true
+price = 6
+pack_count = 12
+size = "small"
+depth_zone = "mid"
+action = "swim"
+color_tag = "natural"
+prey = "baitfish"
+weedless = false
+hook = "circle"
+weight_oz = 0.2
+sink_rate = 0.3
+uses_bobber = true
+swims = true
+bait_stamina = 110.0
+default_bobber_depth_m = 1.5
+color_a = Color(0.55, 0.6, 0.45, 1)
+color_b = Color(0.85, 0.85, 0.7, 1)

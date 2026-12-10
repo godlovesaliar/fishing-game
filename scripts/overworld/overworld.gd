@@ -1,0 +1,98 @@
+class_name Overworld
+extends Node2D
+## Top-down map: tiles, angler, boat, camera, and ambient "read the water" cues.
+
+signal cast_landed(origin: Vector2, landing: Vector2, in_boat: bool)
+signal toast(text: String)
+signal shop_requested
+
+var map_data: MapData
+var map := LakeMap.new()
+var base_layer: TileMapLayer
+var cover_layer: TileMapLayer
+var player: Player
+var boat: Boat
+var camera: Camera2D
+var cues: Node2D
+var tint: CanvasModulate
+
+
+func setup(data: MapData) -> void:
+	map_data = data
+	map.load_from(data.layout_path)
+	var ts := LakeMap.make_tileset(load("res://assets/art/tiles.png"))
+	base_layer = TileMapLayer.new()
+	cover_layer = TileMapLayer.new()
+	add_child(base_layer)
+	add_child(cover_layer)
+	map.build_tilemaps(base_layer, cover_layer, ts)
+
+	cues = preload("res://scripts/overworld/water_cues.gd").new()
+	cues.map = map
+	cues.map_data = data
+	add_child(cues)
+
+	boat = Boat.new()
+	boat.map = map
+	boat.position = LakeMap.tile_center(map.boat_start)
+	add_child(boat)
+
+	player = Player.new()
+	player.map = map
+	player.boat = boat
+	player.position = LakeMap.tile_center(map.player_start)
+	add_child(player)
+	player.cast_landed.connect(func(o, l, b): cast_landed.emit(o, l, b))
+	player.toast.connect(func(t): toast.emit(t))
+	player.shop_requested.connect(func(): shop_requested.emit())
+
+	camera = Camera2D.new()
+	camera.limit_left = 0
+	camera.limit_top = 0
+	camera.limit_right = map.width * LakeMap.TILE
+	camera.limit_bottom = map.height * LakeMap.TILE
+	camera.position_smoothing_enabled = true
+	camera.position_smoothing_speed = 6.0
+	player.add_child(camera)
+
+	tint = CanvasModulate.new()
+	add_child(tint)
+
+
+func _process(_dt: float) -> void:
+	if visible:
+		tint.color = WorldClock.tint()
+
+
+func set_active(on: bool) -> void:
+	visible = on
+	tint.visible = on
+	camera.enabled = on
+	if on:
+		camera.make_current()
+	player.locked = not on
+
+
+## Context prompts for the HUD.
+func prompts() -> Array:
+	if player.locked:
+		return []
+	match player.state:
+		Player.State.AIM:
+			return [["aim", "Aim"], ["cast", "Release to cast"], ["cancel", "Cancel"]]
+		Player.State.FLIGHT:
+			return []
+		Player.State.BOAT:
+			var p := [["move", "Steer"], ["cast", "Cast"]]
+			if player.near_shore_from_boat():
+				p.append(["interact", "Step ashore"])
+			p.append(["tackle", "Tackle"])
+			return p
+	var p2 := [["move", "Walk"], ["cast", "Cast"]]
+	if player.near_boat():
+		p2.append(["interact", "Board boat"])
+	elif player.near_shop():
+		p2.append(["interact", "Bait shop"])
+	p2.append(["tackle", "Tackle"])
+	p2.append(["fish_log", "Log"])
+	return p2

@@ -1,1 +1,122 @@
-# fishing-game
+# Fishing Game
+
+A cozy pixel-art fishing game in Godot 4. Explore a lake from above, then drop
+into a side view under the water to watch fish react to your lure and fight
+them on a tension bar.
+
+This is the **vertical slice**: one New England lake ("Loon Pond") with
+largemouth bass, smallmouth bass and black crappie. The full plan is in the
+design doc.
+
+![Overworld](docs/screenshots/02_overworld_start.png)
+![Bobber with nightcrawlers off the dock](docs/screenshots/05_underwater_bobber.png)
+![Fight](docs/screenshots/06_fight.png)
+
+## Run it
+
+1. Install [Godot 4.7](https://godotengine.org/download) (standard build, no .NET needed).
+2. Open `project.godot` in Godot and press **F5**.
+
+The window opens at 1440x810 (3x the 480x270 base resolution) and scales in
+whole steps so the pixels stay crisp.
+
+## Controls
+
+Gamepad is primary; keyboard and mouse work fully. On-screen prompts switch to
+whichever device you used last.
+
+| Action | Gamepad | Keyboard + mouse |
+|---|---|---|
+| Walk / steer boat | Left stick | WASD |
+| Aim cast | Left stick | Mouse |
+| Cast (hold to charge, release) | A | Hold LMB or Space |
+| Reel | RT (analog) | LMB or Space |
+| Twitch, set the hook, lower rod on a jump | A or flick right stick | RMB or Shift |
+| Drag down / up | LB / RB | Q / E |
+| Board boat, bait shop, step ashore | X | F |
+| Tackle box | Y | Tab |
+| Fish log | View | L |
+| Back, reel in, cut a snagged line | B | Esc |
+| Controls help | Menu | F1 |
+
+## What's in the slice
+
+- **Top-down lake** built from an ASCII layout (`data/maps/new_england_lake.txt`):
+  shore, sand, a dock, a boat ramp, the bait shop, weed beds, lily pads, a rocky
+  point and fallen trees, with four depth bands. Ripples near cover hint at
+  where fish are active.
+- **Jon boat** you can board at the ramp, steer, and step off at any shore or
+  dock. A fast outboard spooks shallow fish near where it ran.
+- **Casting** with a power meter. Distance depends on the rod and the lure's
+  weight (a baitcaster throws heavy lures far and tiny jigs poorly).
+- **Side view** sampled from the map along the cast line: the bottom contour,
+  weeds, lily pads, rocks, wood and dock pilings all come from the spot you cast
+  to. A cast to the left lands on the left and reels back left to right.
+- **Fish AI**: each fish cruises, notices the lure, follows, then strikes, nips
+  or loses interest. The decision comes from a bait-fit score (prey type, size,
+  speed vs. the fish's mood, color vs. water clarity, depth gap, line
+  visibility) and an activity level from time of day, weather and water
+  temperature. Pausing a lure or twitching it can trigger strikes.
+- **Live bait** under a bobber: nightcrawlers, mumpers and golden shiners.
+  Baitfish swim on their leash, tug the bobber around, panic when a predator
+  closes in, and tire out. Circle hooks set themselves when you start reeling.
+- **Hookset window**: wider for treble hooks and sensitive rods. Pull too early
+  and you yank it away from the fish; too late and it spits the bait (or steals it).
+- **Snags**: open hooks catch in weeds, wood and rock. Pop it free (risky) or
+  cut the line and lose the lure.
+- **Fight**: tension bar against line strength, with drag that lets line slip.
+  Fish run, head-shake, dive and jump (lower the rod in time or the hook can be
+  thrown). Too much tension snaps the line and loses the lure; slack lets the
+  fish throw the hook; crappie have paper mouths that tear if you horse them.
+- **Economy**: keep fish in your creel (8 max) and sell them at the bait shop,
+  or release them for a small conservation credit. Buy lures, live bait, rods
+  and line. Lost tackle is the main cost.
+- **Fish log** with silhouettes for fish you've seen but not caught, personal
+  bests, best lure and bronze/silver/gold size badges.
+- **Clock and weather**: a day lasts 12 real minutes; dawn and dusk tint both
+  views; weather rolls each day.
+- **Saves** automatically to `user://save.json` after a catch, after shopping
+  and at the end of each day.
+
+Not in the slice yet (from the design doc): more species, other boats, depth
+finder, fish fighting into cover and fraying the line, townsfolk requests,
+legendary fish, seasons beyond summer, other maps, audio.
+
+## Project layout
+
+```
+autoload/          GameInput, DB, WorldClock, FishLog, GameState (singletons)
+data/scripts/      Resource classes: FishSpecies, LureData, RodData, LineData, MapData
+data/species/      one .tres per species
+data/lures/        one .tres per lure or live bait
+data/rods/, data/lines/, data/maps/
+scripts/core/      BaitFit and FightLogic: pure logic, unit tested
+scripts/overworld/ LakeMap (layout -> depth/cover), Player, Boat, water cues
+scripts/underwater/UnderwaterView (retrieve, bites, fight, drawing), FishActor (AI)
+scripts/ui/        HUD, shop, tackle box, fish log, catch popup, help
+tools/             placeholder art and lake layout generators (Python + Pillow)
+tests/             logic tests and a scripted playthrough
+```
+
+### Adding content
+
+- **A species**: duplicate a `.tres` in `data/species/`, change its numbers and
+  sprite, and add it to the map's `species` list and `spawn_weights` in
+  `data/maps/new_england_lake.tres`. No code changes.
+- **A lure or bait**: add a `.tres` to `data/lures/`. It appears in the shop
+  automatically. Its tags (size, depth zone, action, color, prey, hook) are what
+  fish score it on.
+- **Map edits**: change characters in `data/maps/new_england_lake.txt`
+  (legend at the top of the file).
+- **Art**: replace any PNG in `assets/art/` with one of the same size. The tile
+  order in `tiles.png` is listed in `tools/gen_placeholder_art.py`.
+
+## Tests
+
+```
+godot --headless -s tests/run_tests.gd      # bait fit, activity and fight balance checks
+godot --headless -s tests/smoke_test.gd     # scripted playthrough of the whole loop
+godot -s tests/smoke_test.gd                # same, and saves screenshots to tests/screenshots/
+```
+
+Both run on every push through GitHub Actions.
