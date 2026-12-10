@@ -46,7 +46,9 @@ var _rng := RandomNumberGenerator.new()
 var _cam_target := Vector3.ZERO
 var _t := 0.0
 
-const CAM_OFFSET := Vector3(10.0, 8.165, 10.0)   # yaw 45°, pitch 30° (2:1 dimetric)
+## yaw 45°, pitch 30° (2:1 dimetric). Far enough back that, zoomed all the way out, the
+## bottom edge of the orthographic view still starts above the ground and trees.
+const CAM_OFFSET := Vector3(20.0, 16.33, 20.0)
 
 
 func build(overworld: Overworld) -> void:
@@ -82,7 +84,7 @@ func build(overworld: Overworld) -> void:
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = zoom
 	camera.near = 0.1
-	camera.far = 80.0
+	camera.far = 160.0
 	add_child(camera)
 	_cam_target = to3(ow.player.position)
 	_place_camera(1.0)
@@ -221,7 +223,12 @@ func _build_env() -> void:
 	add_child(world_env)
 	sun = DirectionalLight3D.new()
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 30.0
+	# One stable shadow map over everything the camera can see; normal bias keeps the
+	# low-poly trees from shimmering in their own shadow as the camera moves.
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 80.0
+	sun.shadow_normal_bias = 2.0
+	sun.shadow_bias = 0.05
 	sun.shadow_blur = 1.5
 	add_child(sun)
 
@@ -262,7 +269,7 @@ func _update_lighting() -> void:
 	sun.light_energy = sun_e
 	env.ambient_light_color = amb
 	env.fog_light_color = fog
-	env.fog_density = dens * 0.4   # the Compatibility renderer's fog reads heavy
+	env.fog_density = dens * 0.2   # the Compatibility renderer's fog reads heavy (camera sits 33 units back)
 	env.background_color = fog
 	if water_mat:
 		water_mat.set_shader_parameter("sky", clampf(sun_e, 0.0, 1.0))
