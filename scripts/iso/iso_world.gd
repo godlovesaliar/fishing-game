@@ -360,20 +360,32 @@ func _mat(c: Color, rough := 1.0) -> StandardMaterial3D:
 
 # ------------------------------------------------------------ props
 
-func _multimesh(mesh: Mesh, xforms: Array, colors: Array) -> MultiMeshInstance3D:
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	mm.mesh = mesh
-	mm.instance_count = xforms.size()
+## Instanced props, split into 16 x 16 tile chunks so the camera only draws the
+## chunks it can see (the whole lake in one batch is millions of triangles).
+func _multimesh(mesh: Mesh, xforms: Array, colors: Array) -> void:
+	const CHUNK := 16.0
+	var groups := {}
 	for i in xforms.size():
-		mm.set_instance_transform(i, xforms[i])
-		mm.set_instance_color(i, colors[i])
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	mmi.material_override = _vc_material()
-	add_child(mmi)
-	return mmi
+		var o: Vector3 = (xforms[i] as Transform3D).origin
+		var key := Vector2i(floori(o.x / CHUNK), floori(o.z / CHUNK))
+		if not groups.has(key):
+			groups[key] = []
+		groups[key].append(i)
+	var mat := _vc_material()
+	for key in groups:
+		var idx: Array = groups[key]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = mesh
+		mm.instance_count = idx.size()
+		for j in idx.size():
+			mm.set_instance_transform(j, xforms[idx[j]])
+			mm.set_instance_color(j, colors[idx[j]])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.material_override = mat
+		add_child(mmi)
 
 
 func _build_trees() -> void:

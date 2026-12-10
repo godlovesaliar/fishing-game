@@ -24,7 +24,9 @@ const LAND_ATLAS := {
 	"=": Atlas.RAMP, "C": Atlas.TREE, "M": Atlas.FLOWERS, "Z": Atlas.RAMP, "K": Atlas.SAND,
 }
 const COVER_ATLAS := {"weeds": Atlas.WEEDS, "lily": Atlas.LILY, "rock": Atlas.ROCKS, "wood": Atlas.LOG}
-const BLOCKING := "THWCM"   # trees, the shop, cedar swamp, bog/marsh
+const BLOCKING := "HW"      # only the shop's walls stop you on foot
+## Walking speed through rough ground: woods, cedar swamp, bog.
+const WALK_MULT := {"T": 0.55, "C": 0.4, "M": 0.45}
 const WALK_OVER_WATER := "UF"  # culvert road and plank footbridge: walkable, and boats pass under
 
 var width := 0
@@ -90,6 +92,10 @@ func cover_at_tile(t: Vector2i) -> String:
 
 func is_water(t: Vector2i) -> bool:
 	return WATER_CHARS.has(char_at(t))
+
+
+func walk_mult(t: Vector2i) -> float:
+	return float(WALK_MULT.get(char_at(t), 1.0))
 
 
 func is_walkable(t: Vector2i) -> bool:

@@ -157,6 +157,7 @@ tests/             logic tests and a scripted playthrough
 ```
 godot --headless -s tests/run_tests.gd      # bait fit, activity and fight balance checks
 godot --headless -s tests/smoke_test.gd     # scripted playthrough of the whole loop
+godot --headless -s tests/boat_nav_test.gd  # drives the boat round the island and to every part of the pond
 godot -s tests/smoke_test.gd                # same, and saves screenshots to tests/screenshots/
 ```
 

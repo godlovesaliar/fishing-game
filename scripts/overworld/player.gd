@@ -79,7 +79,7 @@ func _walk(dt: float) -> void:
 	var v := GameInput.move_vector()
 	if v.length() > 0.1:
 		_face(v)
-		var step := v.limit_length(1.0) * WALK_SPEED * dt
+		var step := v.limit_length(1.0) * WALK_SPEED * map.walk_mult(LakeMap.to_tile(position)) * dt
 		if _feet_ok(position + Vector2(step.x, 0)):
 			position.x += step.x
 		if _feet_ok(position + Vector2(0, step.y)):

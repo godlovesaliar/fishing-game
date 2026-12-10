@@ -50,7 +50,7 @@ func _move(dt: float) -> void:
 	var next := position + dir * speed * dt
 	if _hull_ok(next):
 		position = next
-	else:
+	elif not _slide(dir, dt):
 		speed = 0.0
 	sprite.rotation = heading
 	if speed > loud_speed:
@@ -64,13 +64,32 @@ func _move(dt: float) -> void:
 	queue_redraw()
 
 
-func _hull_ok(p: Vector2) -> bool:
-	var dir := Vector2.from_angle(heading)
+func _hull_ok(p: Vector2, h: float = INF) -> bool:
+	var dir := Vector2.from_angle(heading if h == INF else h)
 	for off in [dir * 13.0, -dir * 13.0, Vector2.ZERO, dir.orthogonal() * 5.0, -dir.orthogonal() * 5.0]:
 		var t := LakeMap.to_tile(p + off)
 		if not map.is_water(t) or map.depth_at_tile(t) < draft_m:
 			return false
 	return true
+
+
+## Blocked head-on: glance off along the shore instead of stopping dead, and if the
+## hull is already wedged (bow over a bar after a turn), let it wriggle free.
+func _slide(dir: Vector2, dt: float) -> bool:
+	var step := maxf(speed, 8.0) * dt * 0.6
+	for a in [0.45, -0.45, 0.9, -0.9]:
+		# swing the bow off the snag and glance along it
+		var h: float = heading + a
+		var alt := position + Vector2.from_angle(h) * step
+		if _hull_ok(alt, h):
+			heading = rotate_toward(heading, h, 2.5 * dt)
+			position = alt
+			return true
+	var next := position + dir * speed * dt
+	if not _hull_ok(position) and map.is_water(LakeMap.to_tile(next)):
+		position = next
+		return true
+	return false
 
 
 func is_loud() -> bool:

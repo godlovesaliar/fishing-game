@@ -23,3 +23,5 @@ jobs:
         run: ./godot --headless -s tests/run_tests.gd
       - name: Scripted playthrough
         run: ./godot --headless -s tests/smoke_test.gd
+      - name: Boat navigation
+        run: ./godot --headless -s tests/boat_nav_test.gd
