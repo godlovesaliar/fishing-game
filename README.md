@@ -24,8 +24,12 @@ whole steps so the pixels stay crisp.
 
 This branch tries the new visual direction: the lake drawn as low-poly 3D
 from a fixed isometric camera, with soft light, dawn fog and day/night
-lighting, and a screen filter over it. The underwater view stays 2D. The
-same game runs underneath both views, so you can switch back and forth.
+lighting, and a painterly screen filter over it. When the lure lands, the
+camera drops to the waterline and shows the fishing view as a cross-section
+of the 3D lake: the real lakebed along your cast, with the same weeds, rocks,
+logs and dock, and 3D fish. It still plays as a 2D game (along the cast and
+down into the water). The same game runs underneath both views, so you can
+switch back to the 2D slice and compare.
 
 | Action | PlayStation controller | Keyboard |
 |---|---|---|

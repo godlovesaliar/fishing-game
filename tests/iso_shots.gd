@@ -31,6 +31,43 @@ func _run() -> void:
 			clock.minutes = h * 60.0
 			await _frames(6)
 			await _shot("iso_%s_%04.1f" % [main.LOOK_NAMES[look].to_lower().replace(" ", "_"), h])
+	# the fishing view as a slice of the 3D lake, cast from the end of the dock
+	main.set_look(1)
+	var ow = main.overworld
+	var map = ow.map
+	var dock_end := Vector2i.ZERO
+	for y in map.height:
+		var i: int = map.chars[y].find("DDD")
+		if i >= 0:
+			dock_end = Vector2i(i + 1, y)
+			break
+	ow.player.position = LakeMap.tile_center(dock_end)
+	clock.minutes = 6.5 * 60.0
+	await _frames(5)
+	main._on_cast_landed(ow.player.position, ow.player.position + Vector2(90, -110), false)
+	await _frames(20)
+	await _shot("iso_fishing_intro")
+	for i in 60:   # reel a little so the lure dives and fish notice it
+		Input.action_press("reel")
+		await process_frame
+	Input.action_release("reel")
+	for h in [6.5, 12.0, 19.5, 23.0]:
+		clock.minutes = h * 60.0
+		await _frames(40)
+		await _shot("iso_fishing_%04.1f" % h)
+	var uw = main.underwater
+	if not uw.fish.is_empty():
+		clock.minutes = 7.5 * 60.0
+		uw.biter = uw.fish[0]
+		uw._start_fight()
+		for i in 50:
+			Input.action_press("reel")
+			await process_frame
+		await _shot("iso_fishing_fight")
+		Input.action_release("reel")
+	if uw.visible:
+		uw._end({"result": "cancel"})
+	await _frames(5)
 	main.set_view_3d(false)
 	clock.minutes = 12.0 * 60.0
 	await _frames(6)

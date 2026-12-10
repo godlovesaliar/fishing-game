@@ -59,6 +59,9 @@ var _fight_y := 0.0
 var front: Node2D
 var overlay: Node2D
 var fish_layer: Node2D
+## True when IsoSlice draws the water, bed, angler, lure and fish in 3D;
+## this view then draws only the fishing line, splashes and the fight UI.
+var render_3d := false
 
 
 func _ready() -> void:
@@ -126,6 +129,9 @@ func start(lake: LakeMap, data: MapData, origin: Vector2, landing: Vector2, boat
 	_spawn_fish(landing, lake)
 	_splash_reaction()
 	phase = Phase.RETRIEVE
+	fish_layer.visible = not render_3d
+	if not render_3d:
+		modulate.a = 1.0
 	visible = true
 	set_process(true)
 
@@ -687,7 +693,7 @@ const C_LINE := Color(1, 1, 1, 0.55)
 
 
 func _draw() -> void:
-	if samples.is_empty():
+	if samples.is_empty() or render_3d:
 		return
 	# sky and far shore
 	for i in int(SURF_Y / 6.0) + 1:
@@ -814,13 +820,22 @@ func _draw_front() -> void:
 		var b := bobber_draw_pos()
 		front.draw_line(tip, b, C_LINE, 1.0)
 		front.draw_line(b, bait_pos, Color(1, 1, 1, 0.35), 1.0)
-		front.draw_rect(Rect2(b + Vector2(-2, -3), Vector2(5, 3)), Color("e04a3a") * tint)
-		front.draw_rect(Rect2(b + Vector2(-2, 0), Vector2(5, 2)), Color("f2f2f2") * tint)
-		_draw_bait(bait_pos, tint)
+		if not render_3d:
+			_draw_bobber_and_bait(b, tint)
 	else:
 		front.draw_line(tip, lure_pos, C_LINE, 1.0)
-		if not (fight and hooked):
+		if not (fight and hooked) and not render_3d:
 			_draw_lure(lure_pos, tint)
+	_draw_front_effects()
+
+
+func _draw_bobber_and_bait(b: Vector2, tint: Color) -> void:
+	front.draw_rect(Rect2(b + Vector2(-2, -3), Vector2(5, 3)), Color("e04a3a") * tint)
+	front.draw_rect(Rect2(b + Vector2(-2, 0), Vector2(5, 2)), Color("f2f2f2") * tint)
+	_draw_bait(bait_pos, tint)
+
+
+func _draw_front_effects() -> void:
 	for s in _splashes:
 		var k: float = s.age / 0.8
 		front.draw_arc(s.pos, 2.0 + k * 10.0, PI, TAU, 10, Color(1, 1, 1, 0.8 * (1.0 - k)), 1.0)

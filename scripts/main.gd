@@ -21,6 +21,7 @@ var _grace := 0.0
 const LOOK_NAMES := ["Plain 3D", "Painterly", "Soft pixel"]
 const LOOK_ORDER := [1, 0]   # Painterly is the chosen look; Plain 3D kept for comparison
 var iso: IsoWorld
+var slice: IsoSlice
 var post_layer: CanvasLayer
 var post: ColorRect
 var power_meter: Control
@@ -45,6 +46,9 @@ func _ready() -> void:
 	iso = IsoWorld.new()
 	add_child(iso)
 	iso.build(overworld)
+	slice = IsoSlice.new()
+	add_child(slice)
+	slice.build(iso)
 	post_layer = CanvasLayer.new()
 	post_layer.layer = 0
 	add_child(post_layer)
@@ -107,7 +111,7 @@ func _ready() -> void:
 func _process(dt: float) -> void:
 	_grace = maxf(0.0, _grace - dt)
 	if mode != Mode.MENU:
-		if Input.is_action_just_pressed("toggle_view"):
+		if Input.is_action_just_pressed("toggle_view") and mode == Mode.OVERWORLD:
 			set_view_3d(not view_3d)
 			hud.toast("3D isometric view" if view_3d else "2D top-down view (current slice)", 2.0)
 		elif Input.is_action_just_pressed("cycle_look"):
@@ -157,10 +161,15 @@ func _apply_views() -> void:
 	var lake_shown := not underwater.visible
 	overworld.visible = lake_shown and not view_3d
 	overworld.tint.visible = overworld.visible
-	var show_3d := lake_shown and view_3d
-	if iso.visible != show_3d:
-		iso.set_active(show_3d)
-	post_layer.visible = show_3d
+	# The 3D world stays up while fishing in 3D: its sun, sky and fog light the slice.
+	get_viewport().disable_3d = not view_3d
+	if iso.visible != view_3d:
+		iso.visible = view_3d
+	var iso_cam := view_3d and lake_shown
+	if iso.camera.current != iso_cam:
+		iso.camera.current = iso_cam
+	slice.set_active(view_3d and not lake_shown)
+	post_layer.visible = view_3d
 	view_label.text = "%s  [%s] %s  [%s] Look  [%s] +3 h" % [
 		("3D: " + LOOK_NAMES[look]) if view_3d else "2D slice",
 		GameInput.name_of("toggle_view"), "2D view" if view_3d else "3D view",
@@ -200,7 +209,11 @@ func _on_menu_closed(m: MenuBase) -> void:
 func _on_cast_landed(origin: Vector2, landing: Vector2, in_boat: bool) -> void:
 	mode = Mode.UNDERWATER
 	overworld.set_active(false)
+	underwater.render_3d = view_3d
 	underwater.start(overworld.map, map_data, origin, landing, in_boat)
+	if view_3d:
+		slice.begin(underwater)
+	_apply_views()
 
 
 func _on_underwater_finished(r: Dictionary) -> void:

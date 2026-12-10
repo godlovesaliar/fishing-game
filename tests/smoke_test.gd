@@ -211,6 +211,17 @@ func _iso_checks(clock) -> void:
 	await _hold("move_up", 20)
 	var moved: Vector2 = p.position - before
 	_expect(moved.length() > 4.0 and moved.normalized().dot(Vector2(-1, -1).normalized()) > 0.7, "stick up walks up the screen in 3D (%s)" % moved)
+	# cast in 3D: the fishing view becomes a slice of the 3D lake
+	main._on_cast_landed(p.position, p.position + Vector2(0, -120), p.in_boat)
+	await _frames(30)
+	var uw = main.underwater
+	if uw.visible:
+		_expect(main.slice.active and not main.iso.camera.current and uw.render_3d, "3D cast opens the lake slice")
+		_expect(main.slice.fish_models.size() == uw.fish.size(), "every fish has a 3D model (%d)" % uw.fish.size())
+		await _shot("iso_fishing")
+		await _tap_action("cancel")
+		await _frames(10)
+		_expect(not uw.visible and main.iso.camera.current and not main.slice.active, "reeling in returns to the 3D lake")
 	for look in [1, 0]:
 		main.set_look(look)
 		for h in [6.0, 12.0, 19.5, 23.0]:
