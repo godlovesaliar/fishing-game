@@ -270,6 +270,9 @@ func near_angler(x: float, within: float) -> bool:
 
 
 func rod_tip() -> Vector2:
+	if render_3d:   # the 3D angler is drawn at true size next to the fish, so the rod is longer
+		var h3 := 44.0 if in_boat else 52.0
+		return Vector2(angler_x + dir * 34.0, SURF_Y - h3)
 	var h := 20.0 if in_boat else 30.0
 	return Vector2(angler_x + dir * 14.0, SURF_Y - h)
 

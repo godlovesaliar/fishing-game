@@ -18,6 +18,9 @@ const Z_FRONT := 0.7        # the cut face, toward the camera
 const PITCH := deg_to_rad(6.0)
 const INTRO_TIME := 0.7
 const STEP := 4.0           # px between bed profile samples
+## The angler and boat at life size next to the fish: about 1.8 m tall at the
+## view's 21 px per meter, so roughly four bass lengths.
+const PEOPLE_SCALE := 1.1
 
 const FISH_COLORS := {
 	"largemouth": [Color(0.36, 0.43, 0.25), Color(0.80, 0.80, 0.66), Color(0.17, 0.2, 0.13)],
@@ -61,15 +64,15 @@ func build(world: IsoWorld) -> void:
 	angler = iso._make_angler()
 	iso.rod_mesh.visible = false
 	iso.rod_mesh = keep
-	angler.scale = Vector3.ONE * 0.55
+	angler.scale = Vector3.ONE * PEOPLE_SCALE
 	props.add_child(angler)
 	boat = iso._make_boat()
-	boat.scale = Vector3.ONE * 0.55
+	boat.scale = Vector3.ONE * PEOPLE_SCALE
 	props.add_child(boat)
 	rod = MeshInstance3D.new()
 	var rm := CylinderMesh.new()
-	rm.top_radius = 0.004
-	rm.bottom_radius = 0.009
+	rm.top_radius = 0.01
+	rm.bottom_radius = 0.02
 	rm.height = 1.0
 	rm.radial_segments = 4
 	rm.rings = 1
@@ -331,9 +334,9 @@ func _place_angler() -> void:
 	var base := Vector2(uw.angler_x, UnderwaterView.SURF_Y)
 	boat.visible = uw.in_boat
 	if uw.in_boat:
-		boat.position = px(base) + Vector3(0, 0.02, 0)
+		boat.position = px(base) + Vector3(0, -0.07, 0)
 		boat.rotation.y = 0.0 if uw.dir > 0.0 else PI
-		base.y -= 4.0
+		base.y -= 8.0
 	elif uw.on_dock:
 		_box(scene, Vector3(60.0 * S, 0.06, 1.0), px(Vector2(base.x, UnderwaterView.SURF_Y - 4.0), -0.25), IsoWorld.C_PLANK)
 		for dx in [-24.0, 20.0]:
@@ -455,8 +458,8 @@ func _update(dt: float) -> void:
 		lure_model.position = px(uw.lure_pos, 0.0)
 		lure_model.rotation.y = face
 	# rod from the angler's hands to the tip the 2D line starts from
-	var base2 := Vector2(uw.angler_x, UnderwaterView.SURF_Y - (4.0 if uw.in_boat else (6.0 if uw.on_dock else 8.0)))
-	var hand := px(base2 + Vector2(uw.dir * 2.0, -8.0), 0.15)
+	var base2 := Vector2(uw.angler_x, UnderwaterView.SURF_Y - (8.0 if uw.in_boat else (6.0 if uw.on_dock else 8.0)))
+	var hand := px(base2 + Vector2(uw.dir * 8.0, -22.0), 0.15)
 	var tip2 := uw.rod_tip()
 	if uw.fight:
 		var bend := uw.fight.tension_frac() * 10.0

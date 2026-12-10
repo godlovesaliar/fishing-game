@@ -68,6 +68,15 @@ func _run() -> void:
 	if uw.visible:
 		uw._end({"result": "cancel"})
 	await _frames(5)
+	# and once from the boat, out on the lake
+	clock.minutes = 12.0 * 60.0
+	var out: Vector2 = ow.player.position + Vector2(40, -200)
+	main._on_cast_landed(out, out + Vector2(-120, -60), true)
+	await _frames(60)
+	await _shot("iso_fishing_boat")
+	if main.underwater.visible:
+		main.underwater._end({"result": "cancel"})
+	await _frames(5)
 	main.set_view_3d(false)
 	clock.minutes = 12.0 * 60.0
 	await _frames(6)
