@@ -38,6 +38,9 @@ const ACTIONS := {
 ## Render layer the angler lives on: the world cameras skip it and a second,
 ## unfiltered pass draws it over the painterly world (main.gd), so it stays crisp.
 const LAYER := 1 << 9
+## Depth-only stand-ins for trees and buildings, drawn in the angler's pass in a key
+## colour that the overlay cuts out, so the crisp angler hides behind them.
+const OCCLUDER := 1 << 10
 const HEIGHT := 0.78           # world units tall (a tile is about 2.5 game meters)
 const RIG_HEIGHT := 1.8
 const WALK_SPEED := 1.45       # rig units per second the walk cycle covers

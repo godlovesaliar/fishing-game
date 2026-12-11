@@ -38,6 +38,8 @@ var _last_state := -1
 var boat_model: Node3D
 var rod_mesh: MeshInstance3D
 var lines: ImmediateMesh
+var ripples: ImmediateMesh
+var _occ_mat: ShaderMaterial
 var night_lights: Array[Light3D] = []
 var night_glows: Array[StandardMaterial3D] = []
 var water_mat: ShaderMaterial
@@ -64,12 +66,18 @@ func build(overworld: Overworld) -> void:
 	_compute_corners()
 	_build_terrain()
 	_build_water()
+	var n0 := get_child_count()
 	_build_trees()
+	_occlude_children(n0)
 	_build_cover()
 	_build_dock()
+	n0 = get_child_count()
 	_build_shop()
+	_occlude_children(n0)
 	_build_roadside()
+	n0 = get_child_count()
 	_build_props()
+	_occlude_children(n0)
 	_build_lines()
 	boat_model = _make_boat()
 	add_child(boat_model)
@@ -86,10 +94,22 @@ func build(overworld: Overworld) -> void:
 	lm.material_override = lmat
 	lm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(lm)
+	# fish rings sit on the water and respect depth, so roads and banks cover them
+	var rm := MeshInstance3D.new()
+	ripples = ImmediateMesh.new()
+	rm.mesh = ripples
+	var rmat := StandardMaterial3D.new()
+	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rmat.vertex_color_use_as_albedo = true
+	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rmat.render_priority = 10   # after the (transparent) water surface
+	rm.material_override = rmat
+	rm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(rm)
 	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = zoom
-	camera.cull_mask = 0xFFFFF & ~Angler.LAYER   # the angler is drawn by the unfiltered pass
+	camera.cull_mask = 0xFFFFF & ~(Angler.LAYER | Angler.OCCLUDER)   # the angler is drawn by the unfiltered pass
 	camera.near = 0.1
 	camera.far = 160.0
 	add_child(camera)
@@ -942,22 +962,23 @@ func _place_camera(_dt: float) -> void:
 
 func _draw_lines() -> void:
 	lines.clear_surfaces()
+	ripples.clear_surfaces()
 	var p := ow.player
 	var have := false
 	# ripples from the shared "read the water" cues
 	var cues = ow.cues
-	for r in cues._rings:
-		var k: float = r.age / r.life
-		var c := to3(r.pos, 0.03)
-		var rad := (0.05 + k * 0.45) if r.kind == "swirl" else (0.1 + k * 0.5)
-		if not have:
-			lines.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-			have = true
-		var col := Color(1, 1, 1, 0.55 * (1.0 - k))
-		for i in 12:
-			var a0 := TAU * i / 12.0
-			var a1 := TAU * (i + 1) / 12.0
-			_seg(c + Vector3(cos(a0), 0, sin(a0)) * rad, c + Vector3(cos(a1), 0, sin(a1)) * rad, col)
+	if not cues._rings.is_empty():
+		ripples.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+		for r in cues._rings:
+			var k: float = r.age / r.life
+			var c := to3(r.pos, 0.03)
+			var rad := (0.05 + k * 0.45) if r.kind == "swirl" else (0.1 + k * 0.5)
+			var col := Color(1, 1, 1, 0.55 * (1.0 - k))
+			for i in 12:
+				var a0 := TAU * i / 12.0
+				var a1 := TAU * (i + 1) / 12.0
+				_seg(c + Vector3(cos(a0), 0, sin(a0)) * rad, c + Vector3(cos(a1), 0, sin(a1)) * rad, col, 0.06, ripples)
+		ripples.surface_end()
 	if p.state == Player.State.AIM:
 		if not have:
 			lines.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -995,11 +1016,42 @@ func _draw_lines() -> void:
 
 
 ## A line segment as a thin camera-facing quad, so it survives the look filters.
-func _seg(a: Vector3, b: Vector3, col: Color, w: float = 0.06) -> void:
+func _seg(a: Vector3, b: Vector3, col: Color, w: float = 0.06, into: ImmediateMesh = null) -> void:
+	var m := into if into else lines
 	var side := (b - a).cross(camera.global_transform.basis.z).normalized() * w
 	for v in [a - side, b - side, b + side, a - side, b + side, a + side]:
-		lines.surface_set_color(col)
-		lines.surface_add_vertex(v)
+		m.surface_set_color(col)
+		m.surface_add_vertex(v)
+
+
+## Gives every mesh added since child `from` a key-coloured twin on the occluder layer.
+func _occlude_children(from: int) -> void:
+	for i in range(from, get_child_count()):
+		_occlude(get_child(i))
+
+
+func _occlude(n: Node) -> void:
+	for c in n.get_children():
+		_occlude(c)
+	if not (n is MeshInstance3D or n is MultiMeshInstance3D):
+		return
+	if (n as VisualInstance3D).layers & Angler.OCCLUDER:
+		return
+	if _occ_mat == null:
+		_occ_mat = ShaderMaterial.new()
+		_occ_mat.shader = Shader.new()
+		_occ_mat.shader.code = "shader_type spatial;\nrender_mode unshaded, cull_disabled;\nvoid fragment() { ALBEDO = vec3(1.0, 0.0, 1.0); }\n"
+	var twin: GeometryInstance3D
+	if n is MultiMeshInstance3D:
+		twin = MultiMeshInstance3D.new()
+		(twin as MultiMeshInstance3D).multimesh = (n as MultiMeshInstance3D).multimesh
+	else:
+		twin = MeshInstance3D.new()
+		(twin as MeshInstance3D).mesh = (n as MeshInstance3D).mesh
+	twin.material_override = _occ_mat
+	twin.layers = Angler.OCCLUDER
+	twin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.add_child(twin)
 
 
 ## Screen position (canvas coords) above the angler, for the power meter.
@@ -1082,6 +1134,7 @@ func _build_camp(at: Vector3, parent: Node3D, tent_and_fire: bool) -> void:
 	tent.rotation.y = 0.4
 	if tent_and_fire:
 		parent.add_child(tent)
+		_occlude(tent)
 	for i in 8:
 		var a := TAU * i / 8.0
 		var st := MeshInstance3D.new()

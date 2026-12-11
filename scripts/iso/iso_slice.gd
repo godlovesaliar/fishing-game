@@ -58,7 +58,7 @@ func build(world: IsoWorld) -> void:
 	position = HOME
 	visible = false
 	camera = Camera3D.new()
-	camera.cull_mask = 0xFFFFF & ~Angler.LAYER
+	camera.cull_mask = 0xFFFFF & ~(Angler.LAYER | Angler.OCCLUDER)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.near = 0.05
 	camera.far = 40.0

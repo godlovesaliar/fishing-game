@@ -81,7 +81,7 @@ func _ready() -> void:
 	actor_vp.world_3d = get_viewport().find_world_3d()
 	actor_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	actor_cam = Camera3D.new()
-	actor_cam.cull_mask = Angler.LAYER
+	actor_cam.cull_mask = Angler.LAYER | Angler.OCCLUDER
 	# no fog on the angler: up close the haze only washes him out
 	actor_cam.environment = Environment.new()
 	actor_cam.environment.background_mode = Environment.BG_CLEAR_COLOR
@@ -95,6 +95,13 @@ func _ready() -> void:
 	actor_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	actor_rect.stretch_mode = TextureRect.STRETCH_SCALE
 	actor_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	actor_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	# trees and buildings come through in pure magenta: cut them out, leaving only the
+	# parts of the angler that nothing stands in front of
+	var key := ShaderMaterial.new()
+	key.shader = Shader.new()
+	key.shader.code = "shader_type canvas_item;\nvoid fragment() {\n\tvec4 c = texture(TEXTURE, UV);\n\tif (c.g < 0.03 && c.r > 0.25 && c.b > 0.25) { c.a = 0.0; }\n\tCOLOR = c;\n}\n"
+	actor_rect.material = key
 	post_layer.add_child(actor_rect)
 
 	var uw_layer := CanvasLayer.new()
