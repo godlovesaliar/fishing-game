@@ -17,6 +17,7 @@ var _rumble_weak := 0.0
 var _rumble_strong := 0.0
 var _rumble_t := 0.0
 var _fight := false
+var _boat_on := false
 
 
 func _ready() -> void:
@@ -83,6 +84,34 @@ func bite_feedback(on: bool) -> void:
 		ds.set_trigger_off(true)
 		ds.set_lightbar(C_LAKE)
 	_dirty = true
+
+
+## Driving the boat: a low motor rumble that builds with speed (any pad); on a
+## DualSense, R2 pushes back like a throttle and buzzes with the outboard, L2 is
+## light for reverse. Call with on = false once you're out of the boat.
+func boat_feedback(throttle: float, speed_frac: float, on := true) -> void:
+	if not on:
+		if _boat_on:
+			_boat_on = false
+			if has_dualsense() and not _fight:
+				ds.set_trigger_off(true)
+				ds.set_trigger_off(false)
+				_dirty = true
+		return
+	_boat_on = true
+	if not GameInput.using_pad:
+		return
+	var s := clampf(speed_frac, 0.0, 1.0)
+	rumble(0.04 + 0.12 * s, 0.03 + 0.1 * s * s, 0.12)
+	if has_dualsense():
+		var t := clampf(throttle, 0.0, 1.0)
+		if t > 0.15:
+			# the outboard through the throttle: frequency climbs with the revs
+			ds.set_trigger_vibration(true, 1, 1 + int(round(2.0 * t)), 25 + int(35.0 * s))
+		else:
+			ds.set_trigger_feedback(true, 1, 2)   # resting resistance, like a twist grip
+		ds.set_trigger_feedback(false, 1, 1)
+		_dirty = true
 
 
 func end_fight() -> void:

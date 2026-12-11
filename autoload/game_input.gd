@@ -29,6 +29,8 @@ const BINDINGS := {
 	"toggle_view": [[KEY_V], [], [JOY_BUTTON_LEFT_STICK], []],
 	"cycle_look": [[KEY_C], [], [JOY_BUTTON_RIGHT_STICK], []],
 	"time_skip": [[KEY_T], [], [], []],
+	# Boat reverse on L2 (R2 is the throttle, shared with reeling).
+	"reverse": [[], [], [], [JOY_AXIS_TRIGGER_LEFT, 1.0]],
 	# Camp and bait: make camp, sleep, cook, dig, seine and trap.
 	"camp": [[KEY_K], [], [JOY_BUTTON_TOUCHPAD], []],
 }
@@ -39,13 +41,13 @@ const PAD_NAMES := {
 	"cast": "Cross", "reel": "R2", "rod": "R-Stick", "drag_down": "L1", "drag_up": "R1",
 	"interact": "Square", "tackle": "Triangle", "fish_log": "Create", "cancel": "Circle", "help": "Options",
 	"move": "L-Stick", "aim": "L-Stick", "hookset": "Cross / R-Stick", "accept": "Cross",
-	"toggle_view": "L3", "cycle_look": "R3", "time_skip": "T", "camp": "Touchpad",
+	"toggle_view": "L3", "cycle_look": "R3", "time_skip": "T", "camp": "Touchpad", "throttle": "R2", "reverse": "L2", "steer": "L-Stick",
 }
 const KBM_NAMES := {
 	"cast": "Hold LMB", "reel": "LMB", "rod": "RMB", "drag_down": "Q", "drag_up": "E",
 	"interact": "F", "tackle": "Tab", "fish_log": "L", "cancel": "Esc", "help": "F1",
 	"move": "WASD", "aim": "Mouse", "hookset": "RMB", "accept": "Enter",
-	"toggle_view": "V", "cycle_look": "C", "time_skip": "T", "camp": "K",
+	"toggle_view": "V", "cycle_look": "C", "time_skip": "T", "camp": "K", "throttle": "W / S", "reverse": "S", "steer": "A / D",
 }
 
 
@@ -116,6 +118,15 @@ var move_rotation := 0.0
 ## Stick / WASD as pressed, ignoring the camera (the boat's tank controls use this).
 func raw_move_vector() -> Vector2:
 	return Input.get_vector("move_left", "move_right", "move_up", "move_down")
+
+
+## Boat controls as (turn, throttle), each -1..1. On a gamepad: left stick turns,
+## R2 throttles (analog), L2 reverses. On keyboard: A / D turn, W / S throttle.
+func boat_input() -> Vector2:
+	var raw := raw_move_vector()
+	if using_pad:
+		return Vector2(raw.x, Input.get_action_strength("reel") - Input.get_action_strength("reverse"))
+	return Vector2(raw.x, -raw.y)
 
 
 func move_vector() -> Vector2:

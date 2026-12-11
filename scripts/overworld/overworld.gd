@@ -87,7 +87,7 @@ func prompts() -> Array:
 		Player.State.FLIGHT:
 			return []
 		Player.State.BOAT:
-			var p := [["move", "Steer"], ["cast", "Cast"]]
+			var p := [["steer", "Steer"], ["throttle", "Throttle"], ["cast", "Cast"]]
 			if player.near_shore_from_boat():
 				p.append(["interact", "Step ashore"])
 			p.append(["tackle", "Tackle"])

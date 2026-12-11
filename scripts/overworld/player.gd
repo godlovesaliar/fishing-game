@@ -48,6 +48,8 @@ func _physics_process(dt: float) -> void:
 			boat.coast(dt)
 			position = boat.position
 		return
+	if state != State.BOAT:
+		PadFX.boat_feedback(0.0, 0.0, false)
 	match state:
 		State.WALK:
 			_walk(dt)
@@ -56,8 +58,10 @@ func _physics_process(dt: float) -> void:
 			elif Input.is_action_just_pressed("interact"):
 				_interact()
 		State.BOAT:
-			boat.drive_tank(dt, GameInput.raw_move_vector())
-			if GameInput.raw_move_vector().length() > 0.2:
+			var bi := GameInput.boat_input()
+			boat.drive_tank(dt, Vector2(bi.x, -bi.y))
+			PadFX.boat_feedback(bi.y, absf(boat.speed) / boat.max_speed)
+			if bi.length() > 0.2:
 				Camp.drain(Camp.DRAIN_BOAT * dt)
 			position = boat.position
 			_face(Vector2.from_angle(boat.heading))
