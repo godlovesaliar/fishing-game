@@ -89,7 +89,7 @@ func _run() -> void:
 	for i in main.shop.TABS.size():
 		main.shop.tab = i
 		await main.shop.open()
-		_expect(main.shop._buttons().size() > 0, "store tab '%s' lists items" % main.shop.TABS[i])
+		_expect(main.shop.find_children("*", "Button", true, false).size() > main.shop.TABS.size(), "store tab '%s' lists items" % main.shop.TABS[i])
 	main.shop.close()
 
 	print("\nstore test: %s" % ("PASS" if errors.is_empty() else "FAIL: " + ", ".join(errors)))

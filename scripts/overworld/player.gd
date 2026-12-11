@@ -8,7 +8,7 @@ signal shop_requested
 
 enum State { WALK, BOAT, AIM, FLIGHT }
 
-const WALK_SPEED := 62.0
+const WALK_SPEED := 30.0   # px/s: an unhurried stroll (was 62, which read as a jog)
 const POWER_SPEED := 1.1
 const MIN_CAST := 28.0
 

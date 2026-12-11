@@ -69,7 +69,7 @@ func focus_first() -> void:
 
 
 func _buttons() -> Array:
-	return find_children("*", "Button", true, false).filter(func(b): return not b.disabled and b.visible and not b.is_queued_for_deletion())
+	return find_children("*", "Button", true, false).filter(func(b): return not b.disabled and b.visible and b.focus_mode != Control.FOCUS_NONE and not b.is_queued_for_deletion())
 
 
 func add_button(text: String, cb: Callable, parent: Control = null, enabled := true) -> Button:

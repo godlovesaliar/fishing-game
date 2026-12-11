@@ -253,7 +253,7 @@ func locomote(pace: float, holding_rod: bool) -> void:
 	if _action_t > 0.0:
 		return
 	if pace > 0.05:
-		play("walk", 0.2, clampf(pace / (WALK_SPEED * HEIGHT / RIG_HEIGHT), 0.6, 1.8))
+		play("walk", 0.2, clampf(pace / (WALK_SPEED * HEIGHT / RIG_HEIGHT), 0.6, 1.25))
 	else:
 		play("hold" if holding_rod else "idle", 0.35)
 
