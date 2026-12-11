@@ -10,7 +10,7 @@ game can swing it to steer or tilt it up) and its child Prop (spins around X).
 Useful numbers for the game, in boat metres (Godot axes):
     floor            y  0.11   (above the waterline and its ripples, so the lake never shows inside)
     bench tops       y  0.33   at x -1.15 (stern), 0.30, 1.10 (bow)
-    tiller grip      (-1.38, 0.715, 0)
+    tiller grip      (-1.60, 0.665, 0)   (short tiller: the grip sits where the seated hand closes)
 """
 import bpy, math, os
 import numpy as np
@@ -162,8 +162,8 @@ def build_outboard():
     p.loft([R((-0.02, 0, -0.67), 0.02), R((-0.08, 0, -0.67), 0.048), R((-0.24, 0, -0.67), 0.048), R((-0.31, 0, -0.67), 0.03)],
            n=8, axis=(-1, 0, 0), ref=(0, 1, 0), strip=grey)                           # gearcase
     p.box((-0.17, 0, -0.77), (0.13, 0.012, 0.13), {}, uv=grey.uv(0.5, 0.5))           # skeg
-    tiller = p.loft([R((-0.02, 0, 0.20), 0.020), R((0.36, 0, 0.255), 0.016), R((0.36, 0, 0.255), 0.024),
-                     R((0.50, 0, 0.275), 0.024), R((0.505, 0, 0.276), 0.014)],
+    tiller = p.loft([R((-0.02, 0, 0.20), 0.020), R((0.15, 0, 0.21), 0.016), R((0.15, 0, 0.21), 0.024),
+                     R((0.29, 0, 0.22), 0.024), R((0.295, 0, 0.22), 0.014)],
                     n=8, ref=(0, 1, 0), strip=t.strip(96, 48, 32, 64))
     p.box((-0.30, 0, 0.30), (0.03, 0.05, 0.03), {}, uv=black.uv(0.5, 0.5))            # pull-start handle
     # --- paint: around the cowl a 0 = front, 0.25 = port, 0.5 = back, 0.75 = starboard
@@ -179,7 +179,7 @@ def build_outboard():
     black.fill((0.08, 0.08, 0.09))
     steel.fill((0.66, 0.66, 0.64))
     tiller.fill((0.30, 0.31, 0.33))
-    tiller.fill((0.08, 0.08, 0.09), 0, 1, 0.37, None)
+    tiller.fill((0.08, 0.08, 0.09), 0, 1, 0.172, None)
     t.noise(0.06, 6)
     p.mats = [material("boat_outboard", image=t.image(), rough=0.5)]
 

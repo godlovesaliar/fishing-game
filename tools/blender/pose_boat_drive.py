@@ -2,6 +2,11 @@
 outboard's tiller, and saves the pose for the game as
 assets/animations/poses/boat_drive.json.
 
+The pose in the game is Booker's hand-adjusted one, saved in boat_drive_pose.blend
+(2026-12-10). To export that file's pose, run this script there with RUN unset and
+call save(); pose() below only rebuilds the scripted starting point and would
+replace his work, so it no longer saves by default.
+
 Run inside Blender after build_angler.py and build_boat.py. The pose is stored as
 each bone's rotation away from its rest pose (x, y, z, w), which is the same in
 Blender and in Godot for this rig, plus the height of the hips above the floor.
@@ -173,7 +178,7 @@ def rest():
 
 if __name__ == "__main__" or globals().get("RUN", False):
     pose()
-    if globals().get("SAVE", True):
+    if globals().get("SAVE", False):
         save()
     if not globals().get("STAY", False):
         rest()
