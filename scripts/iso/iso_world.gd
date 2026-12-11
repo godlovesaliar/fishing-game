@@ -927,6 +927,11 @@ func _process(dt: float) -> void:
 
 
 func _place_camera(_dt: float) -> void:
+	# Right stick up / down zooms (it's only used for the rod while fishing).
+	if camera.current:
+		var ry := GameInput.right_stick().y
+		if absf(ry) > 0.25:
+			zoom = clampf(zoom + ry * _dt * 14.0, 7.0, 22.0)
 	camera.size = lerpf(camera.size, zoom, 0.15)
 	camera.global_transform = Transform3D(Basis.IDENTITY, _cam_target + CAM_OFFSET)
 	camera.look_at(_cam_target, Vector3.UP)

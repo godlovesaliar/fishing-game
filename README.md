@@ -37,7 +37,7 @@ switch back to the 2D slice and compare.
 | Switch look: Painterly (chosen) or Plain 3D | R3 (press right stick) | C |
 | Camp and bait menu (make camp, sleep, cook, dig, seine, trap) | Touchpad | K |
 | Skip ahead 3 hours (testing) | | T |
-| Zoom (3D) | | Mouse wheel |
+| Zoom (3D) | Right stick up / down | Mouse wheel |
 
 In 3D the stick moves relative to the screen. `godot -s tests/iso_shots.gd`
 saves comparison screenshots of each look at dawn, noon, dusk and night to
