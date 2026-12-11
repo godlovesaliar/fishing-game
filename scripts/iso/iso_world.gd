@@ -849,8 +849,8 @@ func _box(parent: Node3D, size: Vector3, pos: Vector3, col: Color) -> MeshInstan
 ## bow down +X, waterline at y 0. Spots aboard are in those boat metres.
 const BOAT_MODEL := "res://assets/models/boat/boat.glb"
 const BOAT_SCALE := Angler.HEIGHT / Angler.RIG_HEIGHT
-const BOAT_STAND := Vector3(-0.45, -0.072, 0.0)   # standing to cast, between the benches
-const BOAT_SEAT := Vector3(-1.05, -0.072, 0.3)    # on the stern bench, left hand on the tiller
+const BOAT_STAND := Vector3(-0.45, 0.05, 0.0)   # standing to cast, between the benches
+const BOAT_SEAT := Vector3(-0.93, 0.05, 0.3)    # on the stern bench, left hand on the tiller
 var _boat_spot := BOAT_SEAT
 var _boat_prop: Node3D
 
@@ -929,7 +929,8 @@ func _process(dt: float) -> void:
 	var b := ow.boat
 	# boat
 	var bpos := to3(b.position)
-	bpos.y = sin(_t * 1.7) * 0.02 - 0.02
+	# the built boat rides so its deck (0.05 m up) always clears the water plane
+	bpos.y = sin(_t * 1.7) * 0.02 + (0.01 if _boat_prop else -0.02)
 	boat_model.position = bpos
 	boat_model.rotation = Vector3(sin(_t * 1.3) * 0.02, -b.heading, sin(_t * 1.1) * 0.025)
 	# angler

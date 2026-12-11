@@ -30,7 +30,7 @@ func _run() -> void:
 	world.add_child(boat)
 	var angler := Angler.new()
 	world.add_child(angler)
-	angler.position = Vector3(-1.05, -0.072, 0.3) * s   # IsoWorld.BOAT_SEAT
+	angler.position = Vector3(-0.93, 0.05, 0.3) * s   # IsoWorld.BOAT_SEAT
 	angler.rotation.y = PI / 2.0      # Mixamo rigs face +Z; the bow is +X
 	var cam := Camera3D.new()
 	cam.cull_mask = 0xFFFFF
@@ -39,7 +39,7 @@ func _run() -> void:
 	for i in 3:
 		await process_frame
 	angler.play("drive", 0.0)
-	var views := {"iso": Vector3(1.6, 1.5, 1.6), "stern": Vector3(-1.5, 0.9, -0.9), "side": Vector3(-0.3, 0.5, 1.8)}
+	var views := {"iso": Vector3(1.6, 1.5, 1.6), "stern": Vector3(-1.5, 0.9, -0.9), "back": Vector3(-1.9, 0.7, 0.15), "side": Vector3(-0.3, 0.5, 1.8)}
 	for v in views:
 		cam.look_at_from_position(views[v] + Vector3(-0.3, 0, 0), Vector3(-0.3, 0.15, 0))
 		for i in 6:

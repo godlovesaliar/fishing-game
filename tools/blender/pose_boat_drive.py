@@ -12,9 +12,9 @@ from mathutils import Vector, Matrix, Quaternion
 ROOT = globals().get("ROOT", r"C:\Users\Booker\Desktop\fishing-game")
 OUT = os.path.join(ROOT, "assets", "animations", "poses", "boat_drive.json")
 P = "mixamorig:"
-SEAT = Vector((-1.05, -0.30, -0.072))     # where the angler's feet-level origin goes, boat metres (Blender axes)
-HIPS_UP = 0.40                             # hips above the floor when seated on the bench
-GRIP = Vector((-1.40, 0.0, 0.63))          # the tiller's rubber grip
+SEAT = Vector((-0.93, -0.30, 0.05))     # where the angler's feet-level origin goes, boat metres (Blender axes)
+HIPS_UP = 0.33                             # hips above the floor when seated on the bench
+GRIP = Vector((-1.40, 0.0, 0.67))          # the tiller's rubber grip
 
 arm = next(o for o in bpy.data.objects if o.type == "ARMATURE" and o.get("angler_rig"))
 vl = bpy.context.view_layer
@@ -95,8 +95,9 @@ def roll_palm(side, want):
 
 
 def curl(side, fingers, angle):
-    n = palm(side)
+    n0 = palm(side)
     for f in fingers:
+        n = n0.copy()
         for i in (1, 2, 3):
             name = "%sHand%s%d" % (side, f, i)
             vl.update()
@@ -133,9 +134,9 @@ def pose():
         ankle = Vector((hip.x + 0.50, hip.y + s * 0.07, SEAT.z + 0.105))
         ik(side + "UpLeg", side + "Leg", ankle, fwd * 0.4 + up + left * s * 0.25)
         aim(side + "Foot", fwd * 0.89 - up * 0.46 + left * s * 0.12)
-    # left hand back on the tiller, elbow out behind
-    ik("LeftArm", "LeftForeArm", GRIP + up * 0.04 + left * 0.07, left * 0.8 - fwd * 0.6 + up * 0.1)
-    aim("LeftHand", -left * 0.95 - up * 0.2 + fwd * 0.1)
+    # left arm reaches straight back to the tiller, elbow low, hand laid along the grip
+    ik("LeftArm", "LeftForeArm", GRIP + up * 0.045 + fwd * 0.07, -up + left * 0.25)
+    aim("LeftHand", -fwd * 0.95 - up * 0.2 - left * 0.1)
     roll_palm("Left", -up)
     curl("Left", ("Index", "Middle", "Ring", "Pinky"), 50)
     # right forearm resting on the right thigh
