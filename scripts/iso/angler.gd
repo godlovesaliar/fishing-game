@@ -237,15 +237,6 @@ func _set_layer(n: Node) -> void:
 		# on the world's layer too, so the angler still casts its shadow there; the crisp
 		# copy from the unfiltered pass covers the filtered one
 		(n as VisualInstance3D).layers = (LAYER | 1) if CRISP else 1
-	if n is MeshInstance3D:
-		# no fog on the angler: the haze swallows a figure this small, so he stays readable
-		var mi := n as MeshInstance3D
-		for i in (mi.mesh.get_surface_count() if mi.mesh else 0):
-			var m := mi.get_active_material(i)
-			if m is BaseMaterial3D and not (m as BaseMaterial3D).disable_fog:
-				var md := m.duplicate() as BaseMaterial3D
-				md.disable_fog = true
-				mi.set_surface_override_material(i, md)
 	for c in n.get_children():
 		_set_layer(c)
 
