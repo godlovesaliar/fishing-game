@@ -11,7 +11,7 @@ const RIG := BASE + "_Basic Locomotion Pack/Y Bot.fbx"
 const ANIMS := {
 	"idle": ["_Basic Locomotion Pack/idle.fbx", true],
 	"walk": ["_Basic Locomotion Pack/walking.fbx", true],
-	"jog": ["Jogging.fbx", true],   # optional: without it the walk cycle plays faster
+	"jog": ["Jog Forward.fbx", true],
 	"cast": ["Fishing Cast.fbx", false],
 	"hold": ["Fishing Idle.fbx", true],
 	"dig": ["Dig And Plant Seeds.fbx", false],
@@ -39,6 +39,9 @@ const ACTIONS := {
 ## Render layer the angler lives on: the world cameras skip it and a second,
 ## unfiltered pass draws it over the painterly world (main.gd), so it stays crisp.
 const LAYER := 1 << 9
+## Draw the angler a second time, unfiltered, over the painterly world? Off: the built
+## model reads well enough painted, and the crisp copy stood out in fog and at night.
+const CRISP := false
 ## Depth-only stand-ins for trees and buildings, drawn in the angler's pass in a key
 ## colour that the overlay cuts out, so the crisp angler hides behind them.
 const OCCLUDER := 1 << 10
@@ -196,7 +199,7 @@ func _set_layer(n: Node) -> void:
 	if n is VisualInstance3D:
 		# on the world's layer too, so the angler still casts its shadow there; the crisp
 		# copy from the unfiltered pass covers the filtered one
-		(n as VisualInstance3D).layers = LAYER | 1
+		(n as VisualInstance3D).layers = (LAYER | 1) if CRISP else 1
 	for c in n.get_children():
 		_set_layer(c)
 

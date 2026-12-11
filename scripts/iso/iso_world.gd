@@ -1026,6 +1026,8 @@ func _seg(a: Vector3, b: Vector3, col: Color, w: float = 0.06, into: ImmediateMe
 
 ## Gives every mesh added since child `from` a key-coloured twin on the occluder layer.
 func _occlude_children(from: int) -> void:
+	if not Angler.CRISP:
+		return
 	for i in range(from, get_child_count()):
 		_occlude(get_child(i))
 
@@ -1134,7 +1136,8 @@ func _build_camp(at: Vector3, parent: Node3D, tent_and_fire: bool) -> void:
 	tent.rotation.y = 0.4
 	if tent_and_fire:
 		parent.add_child(tent)
-		_occlude(tent)
+		if Angler.CRISP:
+			_occlude(tent)
 	for i in 8:
 		var a := TAU * i / 8.0
 		var st := MeshInstance3D.new()
