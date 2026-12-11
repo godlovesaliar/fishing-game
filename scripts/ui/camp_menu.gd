@@ -13,62 +13,106 @@ var tile := Vector2i.ZERO
 var in_boat := false
 
 
+var _acts: Array = []    # [text, callable, enabled]
+var _notes: Array = []   # [text, heading?]
+
+
 func title() -> String:
 	return "Camp and bait"
 
 
+func page_size() -> Vector2:
+	return Vector2(452, 240)
+
+
+## The camp journal: how you're doing and what's around on the left page, the things
+## you can do here on the right, one per line.
 func build() -> void:
-	body.add_child(UiTheme.label(_status(), UiTheme.MUTED))
+	_acts.clear()
+	_notes.clear()
+	_gather()
+	var pages := Paper.journal(canvas)
+	var left: Rect2 = pages[0]
+	var right: Rect2 = pages[1]
+	Paper.text(canvas, left.position + Vector2(26, 4), "Camp journal", 14, Paper.INK, true)
+	var y := left.position.y + 30.0
+	Paper.text(canvas, Vector2(left.position.x + 26, y), "Day %d,  %s" % [WorldClock.day, WorldClock.time_text()], 9, Paper.INK)
+	y += 16.0
+	for line in _status().split("   "):
+		Paper.text(canvas, Vector2(left.position.x + 26, y), line, 9, Paper.GREEN if line == "Well fed" else (Paper.RED if line.begins_with("Tired") else Paper.INK))
+		y += 16.0
+	if Camp.enabled:
+		Paper.text(canvas, Vector2(left.position.x + 26, y), "Pack: %d of %d meals" % [Camp.food_count(), Camp.food_capacity()], 9, Paper.INK)
+		y += 16.0
+	y += 6.0
+	for n in _notes:
+		var l := Paper.text(canvas, Vector2(left.position.x + 26, y), n[0], 10 if n[1] else 8, Paper.INK if n[1] else Paper.INK_SOFT, n[1], 180)
+		y += 16.0 if n[1] else 12.0 * maxf(1.0, ceilf(String(n[0]).length() / 34.0))
+	Paper.text(canvas, right.position + Vector2(26, 4), "Things to do", 14, Paper.INK, true)
+	var ay := right.position.y + 30.0
+	for a in _acts:
+		var b := Paper.line_button(canvas, Rect2(right.position.x + 22, ay, 188, 15), a[0], a[2])
+		b.add_theme_font_size_override("font_size", 8)
+		b.pressed.connect(a[1])
+		ay += 16.0
+	Paper.text(canvas, right.position + Vector2(26, 210), "%s do   ·   %s close" % [GameInput.name_of("accept"), GameInput.name_of("cancel")], 7, Paper.INK_SOFT)
+
+
+func _act(text: String, cb: Callable, enabled := true) -> void:
+	_acts.append([text, cb, enabled])
+
+
+func _note(text: String, heading := false) -> void:
+	_notes.append([text, heading])
+
+
+func _gather() -> void:
 	if in_boat:
-		body.add_child(UiTheme.label("Step ashore to make camp or gather bait.", UiTheme.MUTED))
+		_note("Step ashore to make camp or gather bait.")
 		_food_buttons()
 		_toggle_button()
 		return
 	if Camp.near_camp(tile):
-		body.add_child(UiTheme.label("At your camp", UiTheme.ACCENT))
-		var row := HBoxContainer.new()
-		body.add_child(row)
-		row.add_child(UiTheme.label("Sleep until", UiTheme.TEXT))
+		_note("At your camp", true)
 		for k in ["dawn", "noon", "dusk", "night"]:
-			add_button(k.capitalize(), func(): _sleep(k), row)
+			_act("Sleep until %s" % k, func(): _sleep(k))
 		var kit := GameState.has_gear(&"cook_kit")
 		for i in GameState.creel.size():
 			var c: Dictionary = GameState.creel[i]
 			var sp: FishSpecies = DB.species.get(StringName(c.species))
-			add_button("Cook the %.1f lb %s over the fire" % [float(c.weight), sp.display_name if sp else c.species], func(): _say(Camp.cook(i)), null, kit)
+			_act("Cook the %.1f lb %s" % [float(c.weight), sp.display_name if sp else c.species], func(): _say(Camp.cook(i)), kit)
 		if not kit and not GameState.creel.is_empty():
-			body.add_child(UiTheme.label("You need a cook kit to cook fish (bait shack).", UiTheme.MUTED))
+			_note("You need a cook kit to cook fish (bait shack).")
 		_food_buttons()
-		add_button("Pack up camp", func(): Camp.pack_up(); _say("Camp packed up."))
+		_act("Pack up camp", func(): Camp.pack_up(); _say("Camp packed up."))
 	elif not GameState.has_gear(&"tent"):
-		body.add_child(UiTheme.label("You need a tent to make camp (bait shack).", UiTheme.MUTED))
+		_note("You need a tent to make camp (bait shack).")
 		_food_buttons()
 	elif Camp.can_camp_on(map, tile):
 		var verb := "Move camp here" if Camp.has_camp() else "Make camp here"
-		add_button(verb + " (tent and campfire)", func(): Camp.pitch(tile); _say("Tent up and a fire going. Sleep here to pass the time, or cook a fish you kept."))
+		_act(verb, func(): Camp.pitch(tile); _say("Tent up and a fire going. Sleep here to pass the time, or cook a fish you kept."))
 		_food_buttons()
 	else:
-		body.add_child(UiTheme.label("Find flat, dry, open ground to make camp.", UiTheme.MUTED))
+		_note("Find flat, dry, open ground to make camp.")
 		_food_buttons()
 
-	body.add_child(UiTheme.label("Bait", UiTheme.ACCENT))
 	var any := false
 	if map.char_at(tile) in [".", ",", "@"]:
-		add_button("Dig for nightcrawlers (about an hour)", func(): _say(Camp.dig_worms()))
+		_act("Dig for nightcrawlers (1 h)", func(): _say(Camp.dig_worms()))
 		any = true
 	if _by_shallows():
 		var bait: LureData = DB.lure(map_data.seine_bait)
-		add_button("Seine the shallows for %s (half an hour)" % (bait.display_name.to_lower() if bait else "baitfish"),
+		_act("Seine for %s (30 min)" % (bait.display_name.to_lower() if bait else "baitfish"),
 			func(): _say(Camp.seine(map, tile, map_data.seine_bait)))
 		any = true
 	var ti := Camp.trap_near(tile)
 	if ti >= 0:
-		add_button("Check the minnow trap", func(): _say(Camp.check_trap(ti, map_data.trap_bait)))
+		_act("Check the minnow trap", func(): _say(Camp.check_trap(ti, map_data.trap_bait)))
 		any = true
 	elif _by_shallows():
-		add_button("Set a minnow trap here (%d of %d out)" % [Camp.traps.size(), Camp.MAX_TRAPS], func(): _say(Camp.set_trap(tile)))
+		_act("Set a minnow trap (%d of %d out)" % [Camp.traps.size(), Camp.MAX_TRAPS], func(): _say(Camp.set_trap(tile)))
 	if not any:
-		body.add_child(UiTheme.label("Dig on grass; seine and trap at the water's edge.", UiTheme.MUTED))
+		_note("Dig on grass; seine and trap at the water's edge.")
 	_toggle_button()
 
 
@@ -89,11 +133,11 @@ func _food_buttons() -> void:
 	for id in Camp.food:
 		var f: FoodData = DB.food.get(id)
 		if f and int(Camp.food[id]) > 0:
-			add_button("Eat %s (%d in pack)" % [f.display_name.to_lower(), int(Camp.food[id])], func(): _say(Camp.eat(id)))
+			_act("Eat %s (%d in pack)" % [f.display_name.to_lower(), int(Camp.food[id])], func(): _say(Camp.eat(id)))
 
 
 func _toggle_button() -> void:
-	add_button("Energy and hunger: %s" % ("On" if Camp.enabled else "Off"), func(): Camp.set_enabled(not Camp.enabled); refresh())
+	_act("Energy and hunger: %s" % ("On" if Camp.enabled else "Off"), func(): Camp.set_enabled(not Camp.enabled); refresh())
 
 
 ## Standing at the water's edge by shallow water.

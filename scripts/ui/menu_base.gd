@@ -5,6 +5,7 @@ extends PanelContainer
 signal closed
 
 var body: VBoxContainer
+var canvas: Control   # for drawn-page menus (page_size() not zero)
 var title_label: Label
 
 
@@ -17,6 +18,19 @@ func open() -> void:
 	for c in get_children():
 		remove_child(c)
 		c.queue_free()
+	var page := page_size()
+	if page != Vector2.ZERO:
+		# a drawn page (catalog, journal, tackle box): build() lays out `canvas` itself
+		add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		canvas = Control.new()
+		canvas.custom_minimum_size = page
+		add_child(canvas)
+		build()
+		visible = true
+		await get_tree().process_frame
+		_layout()
+		focus_first()
+		return
 	var box := VBoxContainer.new()
 	add_child(box)
 	title_label = UiTheme.label(title(), UiTheme.ACCENT, UiTheme.TITLE_SIZE)
@@ -84,6 +98,11 @@ func add_button(text: String, cb: Callable, parent: Control = null, enabled := t
 
 func title() -> String:
 	return ""
+
+
+## Non-zero for a menu drawn as a full page (in 480 x 270 canvas units).
+func page_size() -> Vector2:
+	return Vector2.ZERO
 
 
 func build() -> void:

@@ -233,7 +233,7 @@ func _apply_views() -> void:
 		("3D: " + LOOK_NAMES[look]) if view_3d else "2D slice",
 		GameInput.name_of("toggle_view"), "2D view" if view_3d else "3D view",
 		GameInput.name_of("cycle_look"), GameInput.name_of("time_skip")]
-	view_label.visible = lake_shown
+	view_label.visible = lake_shown and mode != Mode.MENU
 	power_meter.queue_redraw()
 
 
@@ -309,6 +309,7 @@ func _open_menu(m: MenuBase) -> void:
 		return
 	_menu_return = mode
 	mode = Mode.MENU
+	hud.visible = false   # the menus are full pages; the HUD would peek over them
 	overworld.player.locked = true
 	WorldClock.paused = true
 	m.open()
@@ -316,6 +317,7 @@ func _open_menu(m: MenuBase) -> void:
 
 func _on_menu_closed(m: MenuBase) -> void:
 	mode = _menu_return
+	hud.visible = true
 	WorldClock.paused = false
 	_grace = 0.2   # don't let the button that closed the menu also cast
 	if m == shop or m == catch_popup:
