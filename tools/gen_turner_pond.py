@@ -73,6 +73,26 @@ DAM = (410, 1570)
 LEGEND = (575, 1290)        # the deep end of the Swimming Hole
 
 
+def _seg_dist(px, py, a, b):
+    ax, ay = a
+    bx, by = b
+    dx, dy = bx - ax, by - ay
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / max(1e-6, dx * dx + dy * dy)))
+    return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+
+
+def road_dist(px, py):
+    """Sketch-pixel distance to New Plainville or Old Plainville Rd."""
+    best = 1e9
+    for line in (NEW_PLAINVILLE, OLD_PLAINVILLE):
+        for a, b in zip(line, line[1:]):
+            best = min(best, _seg_dist(px, py, a, b))
+    return best
+
+
+PROPS = []                  # (kind, x, y, angle) in tiles, for buildings drawn in 3D
+
+
 def classify():
     im = Image.open(SKETCH).convert("RGB")
     region = [[None] * W for _ in range(H)]   # "A", "B", "C" or None for land
@@ -324,7 +344,7 @@ def main():
             grid[y][x] = ch
 
     for (x, y) in chan:
-        grid[y][x] = "F"      # a plank footbridge over it, the one Booker and cousins talked about building
+        grid[y][x] = "1"      # open water (Booker: no footbridge)
         for dx, dy in ((0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1), (-2, 0), (2, 0)):
             nx, ny = x + dx, y + dy
             if 0 <= nx < W and 0 <= ny < H and region[ny][nx] and (nx, ny) not in chan:
@@ -342,11 +362,19 @@ def main():
             swamp = xs > 820 and ys < 960 and not (xs > 1250 and ys > 900)
             # the big sand pit around the Swimming Hole's southeast side, sparse cedar clumps
             # an irregular blob east and southeast of the pit, edges broken up with noise
-            ex, ey = (xs - 715) / 125.0, (ys - 1365) / 95.0
+            # it runs south toward New Plainville Rd, then the ground climbs a big hill up
+            # to road level (the pond and pit sit below the road)
+            ex, ey = (xs - 710) / 140.0, (ys - 1405) / 130.0
             wobble = 0.18 * math.sin(xs * 0.05) + 0.15 * math.cos(ys * 0.07) + rng.uniform(-0.08, 0.08)
             sand_pit = ex * ex + ey * ey < 1.0 + wobble and xs > 600
+            hill_d = road_dist(xs, ys)
+            hill = 560 <= xs <= 940 and ys > 1330 and hill_d < 52 and not shore
             bog_shore = xs > 780 and ys < 720 and xs < 1300
-            if sand_pit:
+            if hill and hill_d < 20:
+                grid[y][x] = "u"          # hilltop at road level
+            elif hill:
+                grid[y][x] = "T" if rng.random() < 0.12 else "^"   # grassy slope, a few trees
+            elif sand_pit:
                 grid[y][x] = "C" if rng.random() < 0.07 else "s"
             elif shore and bog_shore:
                 grid[y][x] = "M" if rng.random() < 0.7 else "."
@@ -473,6 +501,28 @@ def main():
         if found:
             break
 
+    # the hilltop: a small white church and a few houses along New Plainville Rd
+    def place(kind, w, h, near):
+        nx, ny = tile_of(*near)
+        for r in range(0, 14):
+            for dy in range(-r, r + 1):
+                for dx in range(-r, r + 1):
+                    x0, y0 = nx + dx, ny + dy
+                    if not (1 <= x0 < W - w - 1 and 1 <= y0 < H - h - 1):
+                        continue
+                    if all(grid[yy][xx] in "u^" for yy in range(y0, y0 + h) for xx in range(x0, x0 + w)):
+                        for yy in range(y0, y0 + h):
+                            for xx in range(x0, x0 + w):
+                                grid[yy][xx] = "X"
+                        # face the road (New Plainville runs SW to NE here)
+                        PROPS.append((kind, x0 + w / 2.0, y0 + h / 2.0, -0.6))
+                        return True
+        return False
+    place("church", 3, 4, (770, 1430))
+    place("house", 2, 2, (850, 1375))
+    place("house", 2, 2, (690, 1475))
+    place("house", 2, 2, (905, 1335))
+
     # map border: cedar and pine all the way round (keep roads and streams)
     for y in range(H):
         for x in range(W):
@@ -502,7 +552,8 @@ def main():
 # Water:  1 shallow 1 m   h flats 1.8 m   2 old channel 2.8 m   3 deep 5 m
 # Cover:  v weeds (1)   g weeds (h)   l lily pads (1)   q blowdown (1)   o sunken log (2)   x stumps (h)
 #         r rocks (2)   k riprap (3)   U Shawmut Ave culvert (road over water, boats pass)   B boat start
-#         F plank footbridge over the Swimming Hole channel (boats pass)   K campsite (sand pit)
+#         ^ hillside   u hilltop (road level)   X building (church, houses; drawn from "# prop" lines)
+#         K campsite (sand pit)
 # Legendary fish home (Swimming Hole deep end): tile {legend_t[0]},{legend_t[1]}
 """
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
@@ -514,6 +565,8 @@ def main():
                                  ("road", 2.2, OLD_PLAINVILLE), ("dirt", 1.3, FIRE_LANE)):
             f.write(f"# line {kind} {width} {tiles_line(pts)}\n")
         f.write("# line trail 0.9 " + " ".join(f"{x:.2f},{y:.2f}" for x, y in WALKDOWN) + "\n")
+        for kind, px, py, ang in PROPS:
+            f.write(f"# prop {kind} {px:.2f},{py:.2f} {ang:.2f}\n")
         if SHACK_PATH:
             f.write("# line trail 0.9 " + " ".join(f"{x:.2f},{y:.2f}" for x, y in SHACK_PATH) + "\n")
         for row in grid:

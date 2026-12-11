@@ -31,7 +31,7 @@ void fragment() {
 	c = mix(c, sky_tint, 0.22);   // a little of the sky on the surface, so dark water still reads as water
 	c = mix(c, foam_color, foam * 0.55);
 	ALBEDO = c;
-	ALPHA = mix(clear_alpha, 0.94, smoothstep(0.0, 0.6, v_depth)) * (1.0 - foam * 0.2);
+	ALPHA = mix(clear_alpha, max(clear_alpha, 0.94), smoothstep(0.0, 0.6, v_depth)) * (1.0 - foam * 0.2);
 	EMISSION = c * 0.22 * sky;   // the lake holds a little sky light
 	ROUGHNESS = 0.25;
 	SPECULAR = 0.35;

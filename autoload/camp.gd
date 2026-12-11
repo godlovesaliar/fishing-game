@@ -102,7 +102,7 @@ static func can_camp_on(map: LakeMap, t: Vector2i) -> bool:
 				return false
 			if c in ["H", "W", "O", "=", "U", "Z"]:
 				return false
-	return map.char_at(t) in [".", ",", "s", "K", "@", "p"]
+	return map.char_at(t) in [".", ",", "s", "K", "@", "p", "u"]
 
 
 func pitch(t: Vector2i) -> void:

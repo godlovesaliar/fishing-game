@@ -22,6 +22,7 @@ base_water_temp_f = PackedFloat32Array(56.0, 74.0, 60.0, 38.0)
 trap_bait = &"shiners"
 seine_bait = &"shiners"
 water_shallow = Color(0.44, 0.39, 0.27, 1)
+surface_opacity = 0.97
 water_deep = Color(0.16, 0.12, 0.08, 1)
 legend_species = ExtResource("2_lm")
 legend_name = "Bampy"

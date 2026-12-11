@@ -22,9 +22,10 @@ const LAND_ATLAS := {
 	".": Atlas.GRASS, ",": Atlas.FLOWERS, "T": Atlas.TREE, "s": Atlas.SAND, "p": Atlas.PATH,
 	"R": Atlas.RAMP, "H": Atlas.ROOF, "W": Atlas.WALL, "O": Atlas.DOOR, "D": Atlas.DOCK, "@": Atlas.SAND,
 	"=": Atlas.RAMP, "C": Atlas.TREE, "M": Atlas.FLOWERS, "Z": Atlas.RAMP, "K": Atlas.SAND,
+	"^": Atlas.GRASS, "u": Atlas.GRASS, "X": Atlas.WALL,
 }
 const COVER_ATLAS := {"weeds": Atlas.WEEDS, "lily": Atlas.LILY, "rock": Atlas.ROCKS, "wood": Atlas.LOG}
-const BLOCKING := "HW"      # only the shop's walls stop you on foot
+const BLOCKING := "HWX"     # only buildings stop you on foot
 ## Walking speed through rough ground: woods, cedar swamp, bog.
 const WALK_MULT := {"T": 0.55, "C": 0.4, "M": 0.45}
 const WALK_OVER_WATER := "UF"  # culvert road and plank footbridge: walkable, and boats pass under
@@ -40,6 +41,8 @@ var shop_door := Vector2i.ZERO
 ## Road and path center lines from the layout ("# line <kind> <width> x,y x,y ..."), in tiles.
 ## The tiles say where you can walk; these say how the roads look.
 var lines: Array[Dictionary] = []
+## Buildings drawn in 3D ("# prop <kind> x,y angle"), standing on "X" tiles.
+var props: Array[Dictionary] = []
 
 
 func load_from(path: String) -> void:
@@ -48,6 +51,12 @@ func load_from(path: String) -> void:
 		var row := raw.strip_edges(false, true)
 		if row.begins_with("# line "):
 			_parse_line(row)
+			continue
+		if row.begins_with("# prop "):
+			var parts := row.substr(7).split(" ", false)
+			if parts.size() >= 3:
+				var xy := parts[1].split(",")
+				props.append({"kind": parts[0], "pos": Vector2(float(xy[0]), float(xy[1])), "angle": float(parts[2])})
 			continue
 		if row.begins_with("#") or row.is_empty():
 			continue

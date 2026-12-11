@@ -26,6 +26,9 @@ extends Resource
 ## Water color in the shallows and the deeps (3D lake, side view). Swamp ponds run tea-red.
 @export var water_shallow: Color = Color(0.42, 0.54, 0.48)
 @export var water_deep: Color = Color(0.2, 0.31, 0.33)
+## How much of the bottom the surface hides even in the shallows (0 = from clarity).
+## Tea-stained swamp water is nearly opaque from above.
+@export var surface_opacity: float = 0.0
 
 @export_group("Legendary fish")
 ## One special fish that always lives in the same spot (none if species is empty).

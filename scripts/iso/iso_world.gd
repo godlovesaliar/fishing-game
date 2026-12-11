@@ -13,6 +13,8 @@ const BED_SCALE := 0.2
 const DOCK_H := 0.36
 const BRIDGE_H := 0.2        # plank footbridge, low over the water
 const ROAD_MIN_H := 0.22      # roads stay this high where they cross water (culvert, dam)
+const H_HILL := 0.65          # hillside below the road
+const H_UP := 1.05            # hilltop, the road's level where the pond sits below it
 const MARGIN := 10   # tiles of woods drawn past the map edge so the camera never sees the void
 
 const C_GRASS := Color(0.36, 0.42, 0.27)
@@ -64,6 +66,7 @@ func build(overworld: Overworld) -> void:
 	_build_dock()
 	_build_shop()
 	_build_roadside()
+	_build_props()
 	_build_lines()
 	boat_model = _make_boat()
 	add_child(boat_model)
@@ -133,7 +136,22 @@ func _land_h(c: String) -> float:
 			return H_PATH
 		"M":
 			return H_SAND
+		"^":
+			return H_HILL
+		"u", "X":
+			return H_UP
 	return H_GRASS
+
+
+## Land height of a tile; a road running past the hilltop sits up at hilltop level.
+func _tile_land_h(t: Vector2i) -> float:
+	var c := map.char_at(t)
+	if c == "=":
+		for dy in range(-2, 3):
+			for dx in range(-2, 3):
+				if map.char_at(t + Vector2i(dx, dy)) in ["u", "X"]:
+					return H_UP
+	return _land_h(c)
 
 
 func _compute_corners() -> void:
@@ -151,7 +169,7 @@ func _compute_corners() -> void:
 					wet += 1
 					depth_sum += map.depth_at_tile(t)
 				else:
-					land_sum += _land_h(map.char_at(t))
+					land_sum += _tile_land_h(t)
 					land_n += 1
 			var h := 0.0
 			if wet == 4:
@@ -373,6 +391,10 @@ func _tile_color(t: Vector2i) -> Color:
 				col = Color(0.42, 0.42, 0.27)   # bog and shrub fen
 			"C":
 				col = Color(0.27, 0.33, 0.22)   # dark cedar-swamp moss
+			"^":
+				col = C_GRASS2.lerp(C_SAND, 0.25)   # dry hillside grass
+			"u", "X":
+				col = C_GRASS.lightened(0.05)       # mown lawns up top
 			_:
 				col = C_GRASS if _rng.randf() < 0.7 else C_GRASS2
 	return Color(col.r + n, col.g + n, col.b + n)
@@ -407,7 +429,7 @@ func _build_water() -> void:
 	if ow.map_data:
 		water_mat.set_shader_parameter("shallow_color", ow.map_data.water_shallow)
 		water_mat.set_shader_parameter("deep_color", ow.map_data.water_deep)
-		water_mat.set_shader_parameter("clear_alpha", lerpf(0.92, 0.6, ow.map_data.clarity))
+		water_mat.set_shader_parameter("clear_alpha", ow.map_data.surface_opacity if ow.map_data.surface_opacity > 0.0 else lerpf(0.92, 0.6, ow.map_data.clarity))
 	mi.material_override = water_mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
@@ -575,13 +597,24 @@ func _build_cover() -> void:
 					for i in 2:
 						var s := _rng.randf_range(0.35, 0.75)
 						var p := c + Vector3(_rng.randf_range(-0.3, 0.3), 0, _rng.randf_range(-0.3, 0.3))
-						p.y = maxf(ground_h(p.x, p.z), -0.35) + 0.05
+						var gh := ground_h(p.x, p.z)
+						p.y = gh + 0.05
+						if not _shoreline(t):
+							# out in the pond a rock sits on the bottom, under the surface
+							s = minf(s, maxf(0.12, (-gh - 0.06) / 0.35))
 						xr.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * 0.8, s * 0.9)), p))
 						cr.append(Color(0.45, 0.45, 0.43).lightened(_rng.randf_range(0.0, 0.15)))
 				"weeds":
+					var emergent := _shoreline(t)   # grass along the edge stands out of the water
 					for i in 7:
 						var p := c + Vector3(_rng.randf_range(-0.45, 0.45), 0.02, _rng.randf_range(-0.45, 0.45))
 						var b := Basis(Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)).normalized(), _rng.randf_range(0.0, 0.35))
+						if not emergent:
+							# submerged weed bed: rooted on the bottom, tops below the surface
+							var gh2 := ground_h(p.x, p.z)
+							var hgt := maxf(0.05, -gh2 - 0.06)
+							b = b.scaled(Vector3(1, hgt / 0.55, 1))
+							p.y = gh2 + hgt * 0.5
 						xw.append(Transform3D(b, p))
 						cw.append(Color(0.3, 0.45, 0.26).lightened(_rng.randf_range(0.0, 0.15)))
 				"lily":
@@ -593,8 +626,14 @@ func _build_cover() -> void:
 				"wood":
 					if _rng.randf() < 0.6:
 						var ang := _rng.randf() * TAU
-						var b := Basis(Vector3.UP, ang) * Basis(Vector3.FORWARD, PI / 2 - 0.12)
-						xl.append(Transform3D(b, c + Vector3(0, -0.02, 0)))
+						if _shoreline(t):
+							# a blowdown from the bank, its end poking out of the water
+							var b := Basis(Vector3.UP, ang) * Basis(Vector3.FORWARD, PI / 2 - 0.12)
+							xl.append(Transform3D(b, c + Vector3(0, -0.02, 0)))
+						else:
+							# a sunken log or stump field: lying on the bottom, out of sight from above
+							var b2 := Basis(Vector3.UP, ang) * Basis(Vector3.FORWARD, PI / 2)
+							xl.append(Transform3D(b2, c + Vector3(0, ground_h(c.x, c.z) + 0.1, 0)))
 						cl.append(Color(0.36, 0.28, 0.2))
 	# shore boulders on the rocky point
 	for y in map.height:
@@ -611,6 +650,14 @@ func _build_cover() -> void:
 	_multimesh(pad, xp, cp)
 	if not xl.is_empty():
 		_multimesh(log_mesh, xl, cl)
+
+
+## A water tile right at the bank (touching land).
+func _shoreline(t: Vector2i) -> bool:
+	for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		if not _wet(t + d):
+			return true
+	return false
 
 
 func _near_cover(t: Vector2i, kind: String) -> bool:
@@ -1252,3 +1299,54 @@ func refresh_traps() -> void:
 		stake.material_override = _mat(C_POST)
 		stake.position = Vector3(t.x + 0.5, ground_h(t.x + 0.5, t.y + 0.5) + 0.2, t.y + 0.5)
 		_trap_node.add_child(stake)
+
+
+
+# ------------------------------------------------------------ buildings on the hill
+
+## The little white church and the houses on the hilltop, facing the road.
+func _build_props() -> void:
+	for pr in map.props:
+		var pos: Vector2 = pr.pos
+		var root := Node3D.new()
+		root.position = Vector3(pos.x, ground_h(pos.x, pos.y), pos.y)
+		root.rotation.y = float(pr.angle)
+		add_child(root)
+		if pr.kind == "church":
+			_building(root, Vector3(2.0, 1.3, 3.0), Color(0.93, 0.92, 0.88), Color(0.3, 0.3, 0.32), 1.1)
+			# steeple over the front door: a square tower and a spire
+			_box(root, Vector3(0.7, 1.2, 0.7), Vector3(0, 1.9, 1.2), Color(0.93, 0.92, 0.88))
+			var spire := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.0
+			cm.bottom_radius = 0.5
+			cm.height = 1.3
+			cm.radial_segments = 4
+			cm.rings = 1
+			spire.mesh = cm
+			spire.material_override = _mat(Color(0.3, 0.3, 0.32))
+			spire.position = Vector3(0, 3.15, 1.2)
+			spire.rotation.y = PI / 4
+			root.add_child(spire)
+			_box(root, Vector3(0.5, 0.8, 0.05), Vector3(0, 0.4, 1.52), Color(0.35, 0.25, 0.18))   # door
+			for z in [-0.8, 0.0, 0.8]:
+				for side in [-1.0, 1.0]:
+					_box(root, Vector3(0.05, 0.6, 0.35), Vector3(1.01 * side, 0.75, z), Color(0.25, 0.3, 0.38))   # tall windows
+		else:
+			var hues := [Color(0.85, 0.8, 0.62), Color(0.62, 0.7, 0.78), Color(0.8, 0.8, 0.76)]
+			_building(root, Vector3(1.6, 1.0, 1.4), hues[absi(hash(pos)) % hues.size()], Color(0.36, 0.3, 0.28), 0.7)
+			_box(root, Vector3(0.4, 0.7, 0.05), Vector3(0, 0.35, 0.72), Color(0.4, 0.3, 0.22))
+			_box(root, Vector3(0.45, 0.35, 0.05), Vector3(-0.5, 0.6, 0.72), Color(0.25, 0.3, 0.38))
+			_box(root, Vector3(0.45, 0.35, 0.05), Vector3(0.5, 0.6, 0.72), Color(0.25, 0.3, 0.38))
+
+
+## Walls and a gable roof.
+func _building(root: Node3D, size: Vector3, wall: Color, roof_c: Color, roof_h: float) -> void:
+	_box(root, size, Vector3(0, size.y * 0.5, 0), wall)
+	var roof := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(size.x + 0.2, roof_h, size.z + 0.2)
+	roof.mesh = pm
+	roof.material_override = _mat(roof_c)
+	roof.position = Vector3(0, size.y + roof_h * 0.5, 0)
+	root.add_child(roof)
