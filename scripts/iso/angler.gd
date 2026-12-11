@@ -63,6 +63,7 @@ var rig: Node3D
 var skeleton: Skeleton3D
 var anim: AnimationPlayer
 var rod: MeshInstance3D
+var model: AnglerModel   # body and clothes; model.wear(slot, variant) swaps an outfit piece
 var rod_tip: Marker3D
 var state := ""
 var _action_t := 0.0
@@ -121,6 +122,33 @@ func _pin_hips(a: Animation, drop := 0.0) -> void:
 ## Colors the one-piece Y Bot by which bone moves each vertex: flannel shirt, waders,
 ## boots, skin. Then a cap on the head and a rod in the right hand.
 func _dress() -> void:
+	if AnglerModel.available():
+		# the built angler (assets/models/angler) replaces the Y Bot mannequin
+		for mi in skeleton.find_children("*", "MeshInstance3D", false, false):
+			(mi as MeshInstance3D).visible = false
+		model = AnglerModel.new(skeleton)
+	else:
+		_dress_mannequin()
+	var hand := BoneAttachment3D.new()
+	hand.bone_name = "mixamorig_RightHand"
+	skeleton.add_child(hand)
+	grip = Node3D.new()
+	grip.position = Vector3(0, 0.08, 0.03)
+	grip.rotation = Vector3(deg_to_rad(80), 0, 0)   # out past the knuckles, along the cast
+	hand.add_child(grip)
+	var built_rod := AnglerModel.make_rod()
+	if built_rod:
+		grip.add_child(built_rod)
+	else:
+		_plain_rod()
+	rod_tip = Marker3D.new()
+	rod_tip.position = Vector3(0, 2.0, 0)
+	grip.add_child(rod_tip)
+
+
+## The stand-in look, used only if the built model is missing: the Y Bot painted by
+## bone, with a cylinder for a cap.
+func _dress_mannequin() -> void:
 	for mi in skeleton.find_children("*", "MeshInstance3D", false, false):
 		var m := mi as MeshInstance3D
 		var mat := StandardMaterial3D.new()
@@ -141,13 +169,9 @@ func _dress() -> void:
 	(cap.mesh as CylinderMesh).height = 0.09
 	var brim := _part(head, BoxMesh.new(), Vector3(0, 0.11, 0.12), C_CAP.darkened(0.1))
 	(brim.mesh as BoxMesh).size = Vector3(0.17, 0.015, 0.13)
-	var hand := BoneAttachment3D.new()
-	hand.bone_name = "mixamorig_RightHand"
-	skeleton.add_child(hand)
-	grip = Node3D.new()
-	grip.position = Vector3(0, 0.08, 0.03)
-	grip.rotation = Vector3(deg_to_rad(80), 0, 0)   # out past the knuckles, along the cast
-	hand.add_child(grip)
+
+
+func _plain_rod() -> void:
 	rod = MeshInstance3D.new()
 	var cm := CylinderMesh.new()
 	cm.top_radius = 0.006
@@ -166,9 +190,6 @@ func _dress() -> void:
 	(reel.mesh as CylinderMesh).bottom_radius = 0.035
 	(reel.mesh as CylinderMesh).height = 0.04
 	reel.rotation.z = PI / 2
-	rod_tip = Marker3D.new()
-	rod_tip.position = Vector3(0, 2.0, 0)
-	grip.add_child(rod_tip)
 
 
 func _set_layer(n: Node) -> void:
