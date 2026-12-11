@@ -1064,7 +1064,7 @@ func _draw_bait(p: Vector2, tint: Color) -> void:
 
 
 func _draw_overlay() -> void:
-	var font := ThemeDB.fallback_font
+	var font := UiTheme.body_font()
 	for tp in _taps:
 		var k: float = tp.age / 0.9
 		var pos: Vector2 = tp.pos + Vector2(-20 - cam_x, -10 - k * 10)
@@ -1101,7 +1101,7 @@ func _draw_overlay() -> void:
 
 
 func _draw_bar(r: Rect2, frac: float, mark: float, red_from: float, label: String) -> void:
-	var font := ThemeDB.fallback_font
+	var font := UiTheme.body_font()
 	overlay.draw_rect(r.grow(1), Color(0, 0, 0, 0.75))
 	overlay.draw_rect(Rect2(r.position + Vector2(r.size.x * red_from, 0), Vector2(r.size.x * (1.0 - red_from), r.size.y)), Color(0.5, 0.12, 0.1))
 	overlay.draw_rect(Rect2(r.position + Vector2(r.size.x * 0.25, 0), Vector2(r.size.x * (red_from - 0.25), r.size.y)), Color(0.12, 0.3, 0.16))

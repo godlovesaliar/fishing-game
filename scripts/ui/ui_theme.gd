@@ -11,10 +11,35 @@ const ACCENT := Color("e9c46a")
 const GOOD := Color("8fd18f")
 const BAD := Color("e57a6a")
 
+## Booker's own handwriting: Regular for text, Black for titles. Glyphs the fonts lack
+## (the ellipsis, anything unusual) come from Godot's built-in font.
+const FONT_BODY := "res://assets/fonts/BookerHand-Regular.otf"
+const FONT_TITLE := "res://assets/fonts/BookerHand-Black.otf"
+static var _fonts := {}
+
+
+static func body_font() -> Font:
+	return _font(FONT_BODY)
+
+
+static func title_font() -> Font:
+	return _font(FONT_TITLE)
+
+
+static func _font(path: String) -> Font:
+	if not _fonts.has(path):
+		var f: Font = ThemeDB.fallback_font
+		if ResourceLoader.exists(path):
+			var ff := (load(path) as FontFile).duplicate() as FontFile
+			ff.fallbacks = [ThemeDB.fallback_font]
+			f = ff
+		_fonts[path] = f
+	return _fonts[path]
+
 
 static func make() -> Theme:
 	var t := Theme.new()
-	t.default_font = ThemeDB.fallback_font
+	t.default_font = body_font()
 	t.default_font_size = 8
 	var panel := StyleBoxFlat.new()
 	panel.bg_color = Color(PANEL, 0.96)
@@ -51,6 +76,7 @@ static func make() -> Theme:
 	t.set_color("font_hover_color", "Button", ACCENT)
 	t.set_color("font_disabled_color", "Button", Color(MUTED, 0.6))
 	t.set_color("font_color", "Label", TEXT)
+	t.set_constant("line_spacing", "Label", -2)   # the handwriting has tall line gaps
 	t.set_constant("separation", "VBoxContainer", 2)
 	t.set_constant("separation", "HBoxContainer", 4)
 	return t
@@ -61,6 +87,8 @@ static func label(text: String, color: Color = TEXT, size: int = 8) -> Label:
 	l.text = text
 	l.add_theme_color_override("font_color", color)
 	l.add_theme_font_size_override("font_size", size)
+	if size >= 10:
+		l.add_theme_font_override("font", title_font())
 	return l
 
 
