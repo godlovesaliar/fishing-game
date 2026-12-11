@@ -33,6 +33,8 @@ const BINDINGS := {
 	"reverse": [[], [], [], [JOY_AXIS_TRIGGER_LEFT, 1.0]],
 	# Camp and bait: make camp, sleep, cook, dig, seine and trap.
 	"camp": [[KEY_K], [], [JOY_BUTTON_TOUCHPAD], []],
+	# Jog on foot: R2, the same trigger that drives the boat (and later vehicles).
+	"jog": [[KEY_SHIFT], [], [], [JOY_AXIS_TRIGGER_RIGHT, 1.0]],
 }
 
 # PlayStation names. Godot reads buttons by position, so Cross is JOY_BUTTON_A,
@@ -41,13 +43,13 @@ const PAD_NAMES := {
 	"cast": "Cross", "reel": "R2", "rod": "R-Stick", "drag_down": "L1", "drag_up": "R1",
 	"interact": "Square", "tackle": "Triangle", "fish_log": "Create", "cancel": "Circle", "help": "Options",
 	"move": "L-Stick", "aim": "L-Stick", "hookset": "Cross / R-Stick", "accept": "Cross",
-	"toggle_view": "L3", "cycle_look": "R3", "time_skip": "T", "camp": "Touchpad", "throttle": "R2", "reverse": "L2", "steer": "L-Stick",
+	"toggle_view": "L3", "cycle_look": "R3", "time_skip": "T", "camp": "Touchpad", "throttle": "R2", "reverse": "L2", "steer": "L-Stick", "jog": "R2",
 }
 const KBM_NAMES := {
 	"cast": "Hold LMB", "reel": "LMB", "rod": "RMB", "drag_down": "Q", "drag_up": "E",
 	"interact": "F", "tackle": "Tab", "fish_log": "L", "cancel": "Esc", "help": "F1",
 	"move": "WASD", "aim": "Mouse", "hookset": "RMB", "accept": "Enter",
-	"toggle_view": "V", "cycle_look": "C", "time_skip": "T", "camp": "K", "throttle": "W / S", "reverse": "S", "steer": "A / D",
+	"toggle_view": "V", "cycle_look": "C", "time_skip": "T", "camp": "K", "throttle": "W / S", "reverse": "S", "steer": "A / D", "jog": "Shift",
 }
 
 

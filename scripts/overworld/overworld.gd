@@ -92,7 +92,7 @@ func prompts() -> Array:
 				p.append(["interact", "Step ashore"])
 			p.append(["tackle", "Tackle"])
 			return p
-	var p2 := [["move", "Walk"], ["cast", "Cast"]]
+	var p2 := [["move", "Walk"], ["jog", "Jog"], ["cast", "Cast"]]
 	if player.near_boat():
 		p2.append(["interact", "Board boat"])
 	elif player.near_shop():

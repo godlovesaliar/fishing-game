@@ -941,7 +941,7 @@ func _process(dt: float) -> void:
 			if player_model.state == "cast" and player_model._hold_top:
 				player_model.play("idle", 0.3)   # aim cancelled: lower the rod
 			if player_model.state != "cast":
-				player_model.locomote(0.0 if p.in_boat else pace, p.in_boat)
+				player_model.locomote(0.0 if p.in_boat else pace, p.in_boat, p.jogging)
 	_last_state = p.state
 	# camera
 	_cam_target = _cam_target.lerp(ppos, clampf(dt * 4.0, 0.0, 1.0))

@@ -8,6 +8,9 @@ signal shop_requested
 
 enum State { WALK, BOAT, AIM, FLIGHT }
 
+const JOG_MULT := 1.8           # jogging speed over walking
+const JOG_DRAIN := 3.0          # and how many times the energy it burns
+const JOG_MIN_ENERGY := 5.0     # too worn out to jog below this
 const WALK_SPEED := 30.0   # px/s: an unhurried stroll (was 62, which read as a jog)
 const POWER_SPEED := 1.1
 const MIN_CAST := 28.0
@@ -29,6 +32,7 @@ var sprite: Sprite2D
 ## Optional: returns the mouse aim point in map pixels (the 3D view sets this).
 var aim_target: Callable
 var busy_t := 0.0
+var jogging := false
 var _cast_armed := false
 
 const FLIGHT_TIME := 0.55
@@ -95,8 +99,9 @@ func _walk(dt: float) -> void:
 	if v.length() > 0.1:
 		_face(v)
 		var wm := map.walk_mult(LakeMap.to_tile(position))
-		var step := v.limit_length(1.0) * WALK_SPEED * wm * dt
-		Camp.drain(Camp.DRAIN_WALK * dt / wm)   # rough ground is harder going
+		jogging = Input.is_action_pressed("jog") and (Camp.energy > JOG_MIN_ENERGY or not Camp.enabled)
+		var step := v.limit_length(1.0) * WALK_SPEED * wm * dt * (JOG_MULT if jogging else 1.0)
+		Camp.drain(Camp.DRAIN_WALK * dt / wm * (JOG_DRAIN if jogging else 1.0))   # rough ground is harder going
 		if _feet_ok(position + Vector2(step.x, 0)):
 			position.x += step.x
 		if _feet_ok(position + Vector2(0, step.y)):

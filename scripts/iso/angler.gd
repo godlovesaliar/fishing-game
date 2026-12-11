@@ -11,6 +11,7 @@ const RIG := BASE + "_Basic Locomotion Pack/Y Bot.fbx"
 const ANIMS := {
 	"idle": ["_Basic Locomotion Pack/idle.fbx", true],
 	"walk": ["_Basic Locomotion Pack/walking.fbx", true],
+	"jog": ["Jogging.fbx", true],   # optional: without it the walk cycle plays faster
 	"cast": ["Fishing Cast.fbx", false],
 	"hold": ["Fishing Idle.fbx", true],
 	"dig": ["Dig And Plant Seeds.fbx", false],
@@ -44,6 +45,7 @@ const OCCLUDER := 1 << 10
 const HEIGHT := 0.78           # world units tall (a tile is about 2.5 game meters)
 const RIG_HEIGHT := 1.8
 const WALK_SPEED := 1.45       # rig units per second the walk cycle covers
+const JOG_SPEED := 3.2         # and the jog cycle
 # Fishing Cast timing (seconds): back cast reaches the top, the forward swing, the
 # follow-through, then the animation reels in until the end.
 const CAST_TOP := 1.45
@@ -249,11 +251,13 @@ func play(name: String, blend := 0.25, speed := 1.0) -> void:
 
 
 ## Walking at `pace` world units per second (0 = standing).
-func locomote(pace: float, holding_rod: bool) -> void:
+func locomote(pace: float, holding_rod: bool, jogging := false) -> void:
 	if _action_t > 0.0:
 		return
-	if pace > 0.05:
-		play("walk", 0.2, clampf(pace / (WALK_SPEED * HEIGHT / RIG_HEIGHT), 0.6, 1.25))
+	if pace > 0.05 and jogging and anim.has_animation("a/jog"):
+		play("jog", 0.2, clampf(pace / (JOG_SPEED * HEIGHT / RIG_HEIGHT), 0.6, 1.4))
+	elif pace > 0.05:
+		play("walk", 0.2, clampf(pace / (WALK_SPEED * HEIGHT / RIG_HEIGHT), 0.6, 2.0 if jogging else 1.25))
 	else:
 		play("hold" if holding_rod else "idle", 0.35)
 
@@ -316,7 +320,7 @@ func _process(dt: float) -> void:
 				var nxt: Array = _queue.pop_front()
 				play(nxt[0], 0.3, nxt[1])
 				_action_t = anim.get_animation("a/" + nxt[0]).length / float(nxt[1])
-	var carry := state in ["idle", "walk"]
+	var carry := state in ["idle", "walk", "jog"]
 	var target := Quaternion.from_euler((GRIP_CARRY if carry else GRIP_FISH) * (PI / 180.0))
 	grip.quaternion = grip.quaternion.slerp(target, clampf(dt * 10.0, 0.0, 1.0))
 	grip.visible = show_rod and not (state in ["dig", "pull", "pick", "land", "plant", "cabinet", "sleep_a", "wake_a", "sleep_b", "wake_b"])   # rod set down for chores
