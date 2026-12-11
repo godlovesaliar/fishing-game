@@ -40,5 +40,6 @@ window/stretch/scale_mode="integer"
 textures/canvas_textures/default_texture_filter=0
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+limits/opengl/max_lights_per_object=32
 environment/defaults/default_clear_color=Color(0.1, 0.13, 0.16, 1)
 2d/snap/snap_2d_transforms_to_pixel=true

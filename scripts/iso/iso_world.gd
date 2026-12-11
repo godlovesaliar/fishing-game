@@ -365,11 +365,20 @@ func _build_terrain() -> void:
 				for dx in [-1, 0]:
 					c += tile_c[clampi(cy + dy, 0, th - 1) * tw + clampi(cx + dx, 0, tw - 1)]
 			corner_c[cy * (tw + 1) + cx] = c / 4.0
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(0xFFFFFFFF)   # faceted low poly, but no longer square
+	# built in 16 x 16 tile chunks: the camera skips chunks it can't see, and the
+	# Compatibility renderer only lights a mesh with spot and omni lights (the headlamp,
+	# lanterns) when the mesh is small, not one sheet across the whole map
+	const CHUNK := 16
+	var tools := {}
 	for y in th:
 		for x in tw:
+			var key := Vector2i(x / CHUNK, y / CHUNK)
+			var st: SurfaceTool = tools.get(key)
+			if st == null:
+				st = SurfaceTool.new()
+				st.begin(Mesh.PRIMITIVE_TRIANGLES)
+				st.set_smooth_group(0xFFFFFFFF)   # faceted low poly, but no longer square
+				tools[key] = st
 			var gx := x + x0
 			var gy := y + y0
 			var a := corner_pos(gx, gy)
@@ -386,11 +395,14 @@ func _build_terrain() -> void:
 			for v in tris:
 				st.set_color(v[1])
 				st.add_vertex(v[0])
-	st.generate_normals()
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	mi.material_override = _vc_material()
-	add_child(mi)
+	var mat := _vc_material()
+	for key in tools:
+		var st: SurfaceTool = tools[key]
+		st.generate_normals()
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = mat
+		add_child(mi)
 
 
 func _tile_color(t: Vector2i) -> Color:
@@ -998,6 +1010,8 @@ func _place_camera(_dt: float) -> void:
 	camera.size = lerpf(camera.size, zoom, 0.15)
 	# zoomed out, the angler grows a little so he still reads as a person
 	player_model.scale = Vector3.ONE * clampf(1.0 + (camera.size - 6.0) / 16.0 * 0.6, 1.0, 1.6)
+	# the headlamp comes on after dark, if you own one and haven't switched it off
+	player_model.headlamp.visible = GameState.has_gear(&"headlamp") and GameState.headlamp_on and WorldClock.daylight() < 0.35
 	camera.global_transform = Transform3D(Basis.IDENTITY, _cam_target + CAM_OFFSET)
 	camera.look_at(_cam_target, Vector3.UP)
 

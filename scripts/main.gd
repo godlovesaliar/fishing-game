@@ -156,6 +156,7 @@ func _process(dt: float) -> void:
 		elif Input.is_action_just_pressed("time_skip"):
 			WorldClock.minutes += 180.0
 			hud.toast("Skipped ahead to " + WorldClock.time_text(), 2.0)
+	WorldClock.fishing = mode == Mode.UNDERWATER
 	_apply_views()
 	if view_3d and actor_vp:
 		_sync_actor_camera()

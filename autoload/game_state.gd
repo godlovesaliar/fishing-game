@@ -26,6 +26,7 @@ var map_id: StringName = &"turner_pond"
 var owned_reels: Array[StringName] = [&"basic_spinning"]
 var rod_reels: Dictionary = {&"medium_spinning": &"basic_spinning"}   # rod id -> reel id
 var gear: Dictionary = {&"tent": 1}   # gear id -> count (1 for owned items, packs for leaders)
+var headlamp_on := true    # the headlamp lights up at night when you own one
 var use_leader := false               # tie on a wire leader (uses one when the lure is lost)
 const STALE_AFTER_MIN := 1440.0       # a day without a cooler and kept fish lose value
 const STALE_MULT := 0.6
@@ -262,6 +263,7 @@ func save_game() -> void:
 		"rod_reels": _keys_to_str(rod_reels),
 		"gear": _keys_to_str(gear),
 		"use_leader": use_leader,
+		"headlamp_on": headlamp_on,
 		"camp": Camp.to_dict(),
 	}
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
@@ -301,6 +303,7 @@ func load_game() -> bool:
 	for k in gear:
 		gear[k] = int(gear[k])
 	use_leader = bool(data.get("use_leader", false))
+	headlamp_on = bool(data.get("headlamp_on", true))
 	Camp.from_dict(data.get("camp", {}))
 	cash_changed.emit(cash)
 	tackle_changed.emit()

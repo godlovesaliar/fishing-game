@@ -158,6 +158,8 @@ func _food_buttons() -> void:
 
 
 func _toggle_button() -> void:
+	if GameState.has_gear(&"headlamp"):
+		_act("Headlamp: %s" % ("on at night" if GameState.headlamp_on else "off"), func(): GameState.headlamp_on = not GameState.headlamp_on; refresh())
 	_act("Energy and hunger: %s" % ("On" if Camp.enabled else "Off"), func(): Camp.set_enabled(not Camp.enabled); refresh())
 
 

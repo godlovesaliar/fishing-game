@@ -75,6 +75,7 @@ var state := ""
 var _action_t := 0.0
 var grip: Node3D
 var show_rod := true
+var headlamp: SpotLight3D
 var _queue: Array = []   # [clip, speed] to play when the current action ends
 ## Rod angle in the hand while fishing: pointing out along the cast.
 const GRIP_FISH := Vector3(80, 0, 0)
@@ -93,6 +94,18 @@ func _ready() -> void:
 	_load_animations()
 	_dress()
 	_set_layer(self)
+	# the headlamp: a cone of light from the forehead onto the ground ahead
+	headlamp = SpotLight3D.new()
+	headlamp.light_color = Color(1.0, 0.94, 0.8)
+	headlamp.light_energy = 6.0
+	headlamp.spot_range = 3.0
+	headlamp.spot_angle = 30.0
+	headlamp.spot_attenuation = 0.8
+	headlamp.shadow_enabled = false   # (the head itself would shadow it)
+	headlamp.position = Vector3(0, HEIGHT * 0.93, HEIGHT * 0.15)
+	add_child(headlamp)
+	headlamp.basis = Basis.looking_at(Vector3(0, -HEIGHT * 0.93, HEIGHT * 0.75), Vector3.UP)   # a pool of light a step or two ahead
+	headlamp.visible = false
 	play("idle")
 
 

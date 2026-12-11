@@ -5,10 +5,14 @@ signal hour_changed(hour: int)
 signal weather_changed(weather: StringName)
 signal day_changed(day: int)
 
-const MINUTES_PER_SECOND := 2.0   # one in-game day = 12 real minutes
+const MINUTES_PER_SECOND := 0.5   # walking about: one in-game day = 48 real minutes
+## While fishing (cast, retrieve, fight) the clock slows further, so a slow twitching
+## retrieve of half a minute costs about four game minutes, not an hour.
+const FISHING_MINUTES_PER_SECOND := 0.15
 const SEASON_NAMES := ["Spring", "Summer", "Fall", "Winter"]
 const WEATHER_NAMES := {"sunny": "Sunny", "overcast": "Overcast", "rain": "Light rain", "cold_front": "Cold front"}
 
+var fishing := false   # set by main while the fishing view is up
 var day: int = 1
 var minutes: float = 6.0 * 60.0
 var season: int = 1   # summer for the slice
@@ -29,7 +33,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if paused:
 		return
-	minutes += delta * MINUTES_PER_SECOND
+	minutes += delta * (FISHING_MINUTES_PER_SECOND if fishing else MINUTES_PER_SECOND)
 	if minutes >= 24.0 * 60.0:
 		minutes -= 24.0 * 60.0
 		day += 1
