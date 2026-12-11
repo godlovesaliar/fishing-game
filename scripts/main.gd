@@ -272,6 +272,8 @@ func _on_slept(hours: float) -> void:
 	tw.tween_interval(0.4)
 	tw.tween_property(fade, "color:a", 0.0, 1.2)
 	hud.toast("You sleep %.0f hours. It's %s, day %d." % [hours, WorldClock.time_text(), WorldClock.day], 5.0)
+	if view_3d:
+		overworld.player.busy_t = minf(iso.player_model.act("wake"), 4.0)   # getting up from the tent
 	GameState.save_game()
 
 

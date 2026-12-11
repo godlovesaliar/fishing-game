@@ -241,7 +241,7 @@ func set_trap(t: Vector2i) -> String:
 	if traps.size() >= MAX_TRAPS:
 		return "Both traps are out already. Check one to bring it back."
 	traps.append({"tile": t, "set_at": now_abs()})
-	acted.emit("pick")
+	acted.emit("pickup")
 	traps_changed.emit()
 	return "Trap set, baited with bread. Come back in a few hours."
 

@@ -16,6 +16,9 @@ const ANIMS := {
 	"dig": ["Dig And Plant Seeds.fbx", false],
 	"pull": ["Pull Plant.fbx", false],
 	"pick": ["Pick Fruit.fbx", false],
+	"pickup": ["Picking Up Object.fbx", false],
+	"wake": ["Standing Up.fbx", false],
+	"sleep": ["Sleeping Idle.fbx", true],
 }
 const HEIGHT := 0.78           # world units tall (a tile is about 2.5 game meters)
 const RIG_HEIGHT := 1.8
@@ -260,7 +263,7 @@ func _process(dt: float) -> void:
 	var carry := state in ["idle", "walk"]
 	var target := Quaternion.from_euler((GRIP_CARRY if carry else GRIP_FISH) * (PI / 180.0))
 	grip.quaternion = grip.quaternion.slerp(target, clampf(dt * 10.0, 0.0, 1.0))
-	grip.visible = show_rod and not (state in ["dig", "pull", "pick"])   # rod set down for chores
+	grip.visible = show_rod and not (state in ["dig", "pull", "pick", "pickup", "wake", "sleep"])   # rod set down for chores
 	if state == "cast":
 		var t := anim.current_animation_position
 		if _hold_top and t >= CAST_TOP:
