@@ -29,6 +29,7 @@ var sprite: Sprite2D
 ## Optional: returns the mouse aim point in map pixels (the 3D view sets this).
 var aim_target: Callable
 var busy_t := 0.0
+var _cast_armed := false
 
 const FLIGHT_TIME := 0.55
 
@@ -44,6 +45,10 @@ func _ready() -> void:
 
 
 func _physics_process(dt: float) -> void:
+	if locked or busy_t > 0.0:
+		_cast_armed = false
+	elif not Input.is_action_pressed("cast"):
+		_cast_armed = true   # a cast needs a fresh press after any menu or chore
 	if locked:
 		if in_boat:
 			boat.coast(dt)
@@ -57,7 +62,7 @@ func _physics_process(dt: float) -> void:
 	match state:
 		State.WALK:
 			_walk(dt)
-			if Input.is_action_just_pressed("cast"):
+			if Input.is_action_just_pressed("cast") and _cast_armed:
 				_start_aim()
 			elif Input.is_action_just_pressed("interact"):
 				_interact()
@@ -69,7 +74,7 @@ func _physics_process(dt: float) -> void:
 				Camp.drain(Camp.DRAIN_BOAT * dt)
 			position = boat.position
 			_face(Vector2.from_angle(boat.heading))
-			if Input.is_action_just_pressed("cast"):
+			if Input.is_action_just_pressed("cast") and _cast_armed:
 				_start_aim()
 			elif Input.is_action_just_pressed("interact"):
 				_leave_boat()

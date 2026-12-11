@@ -269,8 +269,8 @@ func _motor_sound(dt: float) -> void:
 func _on_slept(hours: float) -> void:
 	fade.color.a = 1.0
 	var tw := create_tween()
-	tw.tween_interval(0.4)
-	tw.tween_property(fade, "color:a", 0.0, 1.2)
+	tw.tween_interval(0.2)
+	tw.tween_property(fade, "color:a", 0.0, 0.6)   # quick, so you see yourself still lying there
 	hud.toast("You sleep %.0f hours. It's %s, day %d." % [hours, WorldClock.time_text(), WorldClock.day], 5.0)
 	if view_3d:
 		# wake by the tent: a moment lying there, then getting up

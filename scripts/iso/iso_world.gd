@@ -244,8 +244,10 @@ func _build_env() -> void:
 	sun.shadow_enabled = true
 	# One stable shadow map over everything the camera can see; normal bias keeps the
 	# low-poly trees from shimmering in their own shadow as the camera moves.
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 80.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS   # Godot keeps split shadows texel-stable as the camera moves
+	sun.directional_shadow_split_1 = 0.45
+	sun.directional_shadow_blend_splits = true
+	sun.directional_shadow_max_distance = 70.0
 	sun.shadow_normal_bias = 2.0
 	sun.shadow_bias = 0.05
 	sun.shadow_blur = 1.5
@@ -294,7 +296,10 @@ func _update_lighting() -> void:
 		water_mat.set_shader_parameter("sky", clampf(sun_e, 0.0, 1.0))
 		water_mat.set_shader_parameter("sky_tint", fog)
 	# sun path: rises east (+x), sets west; the moon stands in at night
-	var day := clampf((h - 5.0) / 16.0, 0.0, 1.0)
+	# The sun steps every 6 game minutes (3 real seconds) instead of creeping every
+	# frame: a shadow map re-aimed each frame makes every shadow edge shimmer.
+	var hs := floorf(h * 10.0) / 10.0
+	var day := clampf((hs - 5.0) / 16.0, 0.0, 1.0)
 	var ang := day * PI
 	var dir := Vector3(cos(ang), maxf(0.25, sin(ang)), 0.55).normalized()
 	if h < 5.0 or h > 21.0:
@@ -910,6 +915,8 @@ func _process(dt: float) -> void:
 			if _last_state == Player.State.AIM:
 				player_model.release()
 		_:
+			if player_model.state == "cast" and player_model._hold_top:
+				player_model.play("idle", 0.3)   # aim cancelled: lower the rod
 			if player_model.state != "cast":
 				player_model.locomote(0.0 if p.in_boat else pace, p.in_boat)
 	_last_state = p.state
@@ -1062,7 +1069,7 @@ func _build_camp(at: Vector3, parent: Node3D, tent_and_fire: bool) -> void:
 	var pm := PrismMesh.new()
 	pm.size = Vector3(0.9, 0.6, 1.1)
 	tent.mesh = pm
-	tent.material_override = _mat(Color(0.55, 0.5, 0.36))
+	tent.material_override = _mat(Color(0.24, 0.4, 0.28))   # forest-green canvas, stands out on sand
 	tent.position = at + Vector3(-0.35, 0.3, -0.3)
 	tent.rotation.y = 0.4
 	if tent_and_fire:

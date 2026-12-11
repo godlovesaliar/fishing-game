@@ -282,8 +282,8 @@ func wake_up() -> float:
 	play("sleep_" + v, 0.0)
 	var stand := anim.get_animation("a/wake_" + v).length / 1.6 if anim.has_animation("a/wake_" + v) else 0.0
 	_queue = [["wake_" + v, 1.6]]
-	_action_t = 1.4
-	return 1.4 + stand
+	_action_t = 2.2
+	return 2.2 + stand
 
 
 func busy() -> bool:
