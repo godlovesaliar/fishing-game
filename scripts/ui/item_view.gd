@@ -53,6 +53,8 @@ func _build(res: Resource) -> void:
 	var box := _bounds(model)
 	model.position = -box.get_center()
 	_pivot.rotation.y = -0.35
+	if res is LineData:
+		_pivot.rotation = Vector3(0.0, -1.0, 0.0)   # spools: show the side, not the end
 	_cam = Camera3D.new()
 	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	var longest := maxf(box.size.x, maxf(box.size.y, box.size.z))
