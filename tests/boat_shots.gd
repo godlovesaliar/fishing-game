@@ -30,7 +30,7 @@ func _run() -> void:
 	world.add_child(boat)
 	var angler := Angler.new()
 	world.add_child(angler)
-	angler.position = Vector3(-0.93, 0.05, 0.3) * s   # IsoWorld.BOAT_SEAT
+	angler.position = Vector3(-0.93, 0.11, 0.3) * s   # IsoWorld.BOAT_SEAT
 	angler.rotation.y = PI / 2.0      # Mixamo rigs face +Z; the bow is +X
 	var cam := Camera3D.new()
 	cam.cull_mask = 0xFFFFF
@@ -46,4 +46,26 @@ func _run() -> void:
 			await process_frame
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png("%s/boat_%s.png" % [shots_dir, v])
+	# under way: slide the boat along +X at full speed with its wake, over a flat stand-in lake
+	var lake := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(40, 40)
+	lake.mesh = pm
+	var lm := StandardMaterial3D.new()
+	lm.albedo_color = Color(0.22, 0.36, 0.42)
+	lake.material_override = lm
+	world.add_child(lake)
+	var wake := BoatWake.new()
+	world.add_child(wake)
+	var x := 0.0
+	for i in 150:
+		x += 1.2 / 60.0
+		boat.position = Vector3(x, 0.02, 0)
+		angler.position = boat.position + Vector3(-0.93, 0.11, 0.3) * s
+		wake.position = Vector3(x, 0.04, 0)
+		wake.drive(1.0, 1.0 / 60.0)
+		cam.look_at_from_position(Vector3(x + 0.6, 2.6, 2.6), Vector3(x - 0.6, 0.0, 0))
+		await process_frame
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png("%s/boat_wake.png" % shots_dir)
 	quit()

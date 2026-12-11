@@ -8,9 +8,9 @@ Nodes: Boat_Hull (hull and benches), Outboard (pivot on top of the transom, so t
 game can swing it to steer or tilt it up) and its child Prop (spins around X).
 
 Useful numbers for the game, in boat metres (Godot axes):
-    floor            y  0.05   (above the waterline, so the lake never shows inside)
-    bench tops       y  0.27   at x -1.15 (stern), 0.30, 1.10 (bow)
-    tiller grip      (-1.38, 0.665, 0)
+    floor            y  0.11   (above the waterline and its ripples, so the lake never shows inside)
+    bench tops       y  0.33   at x -1.15 (stern), 0.30, 1.10 (bow)
+    tiller grip      (-1.38, 0.715, 0)
 """
 import bpy, math, os
 import numpy as np
@@ -29,14 +29,14 @@ WOOD = (0.62, 0.47, 0.30)
 COWL = (0.15, 0.16, 0.18)
 CREAM = (0.92, 0.89, 0.80)
 
-FLOOR = 0.05                     # the deck sits above the waterline so the lake never shows inside the hull
+FLOOR = 0.11                     # the deck sits above the waterline so the lake never shows inside the hull
 BENCHES = (-1.15, 0.30, 1.10)
 WALL = 0.028
 LIP = 0.05
 # x, half beam at the gunwale, half beam at the chine, gunwale height, bottom height
-STATIONS = [(-1.80, 0.68, 0.55, 0.40, -0.10), (-1.00, 0.70, 0.56, 0.40, -0.10), (0.00, 0.70, 0.56, 0.40, -0.10),
-            (0.90, 0.68, 0.54, 0.41, -0.10), (1.30, 0.63, 0.49, 0.42, -0.02), (1.60, 0.58, 0.44, 0.43, 0.15),
-            (1.80, 0.54, 0.40, 0.44, 0.30)]
+STATIONS = [(-1.80, 0.68, 0.55, 0.45, -0.16), (-1.00, 0.70, 0.56, 0.45, -0.16), (0.00, 0.70, 0.56, 0.45, -0.16),
+            (0.90, 0.68, 0.54, 0.46, -0.16), (1.30, 0.63, 0.49, 0.47, -0.06), (1.60, 0.58, 0.44, 0.48, 0.14),
+            (1.80, 0.54, 0.40, 0.49, 0.33)]
 
 
 def station(x):
@@ -47,11 +47,14 @@ def station(x):
     return STATIONS[-1]
 
 
-def ring(st):
+def ring(st, xin=None):
+    """Outer skin then inner skin of one section. `xin` pulls the inner skin in at
+    the two ends, which gives the transom and the bow plate their thickness."""
     x, ht, hb, g, b = st
+    xi = x if xin is None else xin
     zi = min(max(b + WALL, FLOOR), g - 0.02)
     return [(x, ht, g), (x, hb, b), (x, -hb, b), (x, -ht, g),
-            (x, -(ht - LIP), g), (x, -(hb - WALL), zi), (x, hb - WALL, zi), (x, ht - LIP, g)]
+            (xi, -(ht - LIP), g), (xi, -(hb - WALL), zi), (xi, hb - WALL, zi), (xi, ht - LIP, g)]
 
 
 def build_hull():
@@ -71,8 +74,9 @@ def build_hull():
         return ((strip.x0 + 0.25 + A[k] * (strip.w - 0.5)) / N, (strip.y0 + 0.5 + (x - x0) / (x1 - x0) * (strip.h - 1)) / N)
 
     rows = []
-    for st in STATIONS:
-        rows.append([p._add(q, {}) for q in ring(st)])
+    for i, st in enumerate(STATIONS):
+        xin = st[0] + WALL if i == 0 else (st[0] - WALL if i == len(STATIONS) - 1 else None)
+        rows.append([p._add(q, {}) for q in ring(st, xin)])
     for j in range(len(STATIONS) - 1):
         xa, xb = STATIONS[j][0], STATIONS[j + 1][0]
         for k in range(8):
@@ -85,17 +89,20 @@ def build_hull():
     p._face((s[4], s[5], s[6], s[7]), 0, [in_sw.uv(0.5, 0.5)] * 4)
     p._face((b[3], b[2], b[1], b[0]), 0, [out_sw.uv(0.5, 0.5)] * 4)       # bow plate
     p._face((b[7], b[6], b[5], b[4]), 0, [in_sw.uv(0.5, 0.5)] * 4)
+    rim = [uv(3, x0)] * 4                                                 # top edges of the transom and bow plate
+    p._face((s[3], s[4], s[7], s[0]), 0, rim)
+    p._face((b[0], b[7], b[4], b[3]), 0, rim)
 
     # benches: planks across the beam, on a riser
     wood = t.strip(0, 216, 128, 24)
     riser = t.strip(16, 240, 8, 8)
     for bx in BENCHES:
         _, ht, hb, g, bz = station(bx)
-        half = hb + (ht - hb) * ((0.27 - bz) / (g - bz)) - WALL - 0.005
+        half = hb + (ht - hb) * ((0.33 - bz) / (g - bz)) - WALL - 0.005
         d = math.sqrt(2)
-        p.loft([R((bx, -half, 0.25), 0.14 * d, 0.02 * d), R((bx, half, 0.25), 0.14 * d, 0.02 * d)],
+        p.loft([R((bx, -half, 0.31), 0.14 * d, 0.02 * d), R((bx, half, 0.31), 0.14 * d, 0.02 * d)],
                n=4, axis=(0, 1, 0), ref=(1, 0, 0), phase=math.pi / 4, strip=wood)
-        p.box((bx, 0, (0.23 + FLOOR) / 2), (0.20, 0.5, 0.23 - FLOOR), {}, uv=riser.uv(0.5, 0.5))
+        p.box((bx, 0, (0.285 + FLOOR - 0.03) / 2), (0.20, 0.5, 0.285 - FLOOR + 0.03), {}, uv=riser.uv(0.5, 0.5))
 
     # --- paint: a 0..A[3] is the outside (port side, bottom, starboard side)
     strip.fill(mul(HULL, 0.72), A[1], A[2])                               # bottom
@@ -144,16 +151,17 @@ def build_outboard():
     cowl = p.loft([R((cx, 0, 0.10), 0.13, 0.09), R((cx, 0, 0.15), 0.18, 0.115), R((cx, 0, 0.38), 0.18, 0.115),
                    R((cx - 0.01, 0, 0.45), 0.15, 0.095), R((cx - 0.02, 0, 0.475), 0.08, 0.05)],
                   n=10, axis=Zax, e=0.6, strip=t.strip(0, 0, 128, 48))
-    leg = p.loft([R((-0.16, 0, -0.58), 0.055, 0.030), R((-0.15, 0, -0.10), 0.060, 0.038), R((-0.15, 0, 0.11), 0.075, 0.05)],
+    leg = p.loft([R((-0.16, 0, -0.64), 0.055, 0.030), R((-0.15, 0, -0.10), 0.060, 0.038), R((-0.15, 0, 0.11), 0.075, 0.05)],
                  n=8, axis=Zax, e=0.8, strip=t.strip(0, 48, 64, 32))
     grey, black, steel = (t.strip(64 + i * 8, 48, 8, 8) for i in range(3))
-    p.box((-0.04, 0, -0.06), (0.09, 0.20, 0.26), {}, uv=grey.uv(0.5, 0.5))            # clamp bracket
-    p.box((0.035, 0.06, -0.10), (0.03, 0.03, 0.20), {}, uv=steel.uv(0.5, 0.5))        # clamp screws
-    p.box((0.035, -0.06, -0.10), (0.03, 0.03, 0.20), {}, uv=steel.uv(0.5, 0.5))
-    p.box((-0.22, 0, -0.52), (0.30, 0.14, 0.014), {}, uv=grey.uv(0.5, 0.5))           # cavitation plate
-    p.loft([R((-0.02, 0, -0.61), 0.02), R((-0.08, 0, -0.61), 0.048), R((-0.24, 0, -0.61), 0.048), R((-0.31, 0, -0.61), 0.03)],
+    p.box((-0.045, 0, -0.07), (0.07, 0.20, 0.24), {}, uv=grey.uv(0.5, 0.5))
+    p.box((0.03, 0, 0.012), (0.12, 0.20, 0.03), {}, uv=grey.uv(0.5, 0.5))                # hooked over the transom            # clamp bracket
+    p.box((0.072, 0.06, -0.08), (0.03, 0.03, 0.16), {}, uv=steel.uv(0.5, 0.5))        # clamp screws
+    p.box((0.072, -0.06, -0.08), (0.03, 0.03, 0.16), {}, uv=steel.uv(0.5, 0.5))
+    p.box((-0.22, 0, -0.58), (0.30, 0.14, 0.014), {}, uv=grey.uv(0.5, 0.5))           # cavitation plate
+    p.loft([R((-0.02, 0, -0.67), 0.02), R((-0.08, 0, -0.67), 0.048), R((-0.24, 0, -0.67), 0.048), R((-0.31, 0, -0.67), 0.03)],
            n=8, axis=(-1, 0, 0), ref=(0, 1, 0), strip=grey)                           # gearcase
-    p.box((-0.17, 0, -0.71), (0.13, 0.012, 0.13), {}, uv=grey.uv(0.5, 0.5))           # skeg
+    p.box((-0.17, 0, -0.77), (0.13, 0.012, 0.13), {}, uv=grey.uv(0.5, 0.5))           # skeg
     tiller = p.loft([R((-0.02, 0, 0.20), 0.020), R((0.36, 0, 0.255), 0.016), R((0.36, 0, 0.255), 0.024),
                      R((0.50, 0, 0.275), 0.024), R((0.505, 0, 0.276), 0.014)],
                     n=8, ref=(0, 1, 0), strip=t.strip(96, 48, 32, 64))
@@ -195,7 +203,7 @@ def main(do_export=True):
     prop = prop_part.build(None, coll)
     outboard.location = (STATIONS[0][0] - 0.02, 0, STATIONS[0][3])
     prop.parent = outboard
-    prop.location = (-0.33, 0, -0.61)
+    prop.location = (-0.33, 0, -0.67)
     if do_export:
         os.makedirs(OUT, exist_ok=True)
         export([hull, outboard, prop], os.path.join(OUT, "boat.glb"))

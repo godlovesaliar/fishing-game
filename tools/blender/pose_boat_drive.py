@@ -12,9 +12,9 @@ from mathutils import Vector, Matrix, Quaternion
 ROOT = globals().get("ROOT", r"C:\Users\Booker\Desktop\fishing-game")
 OUT = os.path.join(ROOT, "assets", "animations", "poses", "boat_drive.json")
 P = "mixamorig:"
-SEAT = Vector((-0.93, -0.30, 0.05))     # where the angler's feet-level origin goes, boat metres (Blender axes)
+SEAT = Vector((-0.93, -0.30, 0.11))     # where the angler's feet-level origin goes, boat metres (Blender axes)
 HIPS_UP = 0.33                             # hips above the floor when seated on the bench
-GRIP = Vector((-1.40, 0.0, 0.67))          # the tiller's rubber grip
+GRIP = Vector((-1.40, 0.0, 0.72))          # the tiller's rubber grip
 
 arm = next(o for o in bpy.data.objects if o.type == "ARMATURE" and o.get("angler_rig"))
 vl = bpy.context.view_layer
@@ -149,7 +149,10 @@ def pose():
 
 
 def save():
-    out = {"hips_height": HIPS_UP, "seat": [SEAT.x, SEAT.z, -SEAT.y], "bones": {}}
+    vl.update()
+    # read the hips' height off the rig as it stands, so a pose adjusted by hand saves too
+    hips_up = (arm.matrix_world @ pb("Hips").head).z - arm.matrix_world.translation.z
+    out = {"hips_height": round(hips_up, 4), "seat": [SEAT.x, SEAT.z, -SEAT.y], "bones": {}}
     for b in arm.pose.bones:
         q = b.matrix_basis.to_quaternion()
         if abs(q.w) < 0.99999:

@@ -849,10 +849,11 @@ func _box(parent: Node3D, size: Vector3, pos: Vector3, col: Color) -> MeshInstan
 ## bow down +X, waterline at y 0. Spots aboard are in those boat metres.
 const BOAT_MODEL := "res://assets/models/boat/boat.glb"
 const BOAT_SCALE := Angler.HEIGHT / Angler.RIG_HEIGHT
-const BOAT_STAND := Vector3(-0.45, 0.05, 0.0)   # standing to cast, between the benches
-const BOAT_SEAT := Vector3(-0.93, 0.05, 0.3)    # on the stern bench, left hand on the tiller
+const BOAT_STAND := Vector3(-0.45, 0.11, 0.0)   # standing to cast, between the benches
+const BOAT_SEAT := Vector3(-0.93, 0.11, 0.3)    # on the stern bench, left hand on the tiller
 var _boat_spot := BOAT_SEAT
 var _boat_prop: Node3D
+var _wake: BoatWake            # prop wash, wake and bow spray
 
 
 func _make_boat() -> Node3D:
@@ -929,10 +930,22 @@ func _process(dt: float) -> void:
 	var b := ow.boat
 	# boat
 	var bpos := to3(b.position)
-	# the built boat rides so its deck (0.05 m up) always clears the water plane
-	bpos.y = sin(_t * 1.7) * 0.02 + (0.01 if _boat_prop else -0.02)
-	boat_model.position = bpos
-	boat_model.rotation = Vector3(sin(_t * 1.3) * 0.02, -b.heading, sin(_t * 1.1) * 0.025)
+	if _boat_prop:
+		# The built boat rocks gently and rides a touch high: its deck (0.11 m up) has to
+		# clear the water's ripples (0.03 either way) at the low end of every bob and pitch.
+		bpos.y = sin(_t * 1.7) * 0.012 + 0.02
+		boat_model.position = bpos
+		boat_model.rotation = Vector3(sin(_t * 1.3) * 0.012, -b.heading, sin(_t * 1.1) * 0.015)
+		if _wake == null:
+			_wake = BoatWake.new()
+			add_child(_wake)
+		_wake.position = Vector3(bpos.x, 0.04, bpos.z)
+		_wake.rotation.y = -b.heading
+		_wake.drive(absf(b.speed) / maxf(b.max_speed, 1.0), dt)
+	else:
+		bpos.y = sin(_t * 1.7) * 0.02 - 0.02
+		boat_model.position = bpos
+		boat_model.rotation = Vector3(sin(_t * 1.3) * 0.02, -b.heading, sin(_t * 1.1) * 0.025)
 	# angler
 	var ppos := to3(p.position)
 	var driving: bool = p.in_boat and p.state == Player.State.BOAT
