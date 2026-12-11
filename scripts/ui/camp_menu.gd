@@ -34,28 +34,49 @@ func build() -> void:
 	var pages := Paper.journal(canvas)
 	var left: Rect2 = pages[0]
 	var right: Rect2 = pages[1]
-	Paper.text(canvas, left.position + Vector2(26, 4), "Camp journal", 14, Paper.INK, true)
-	var y := left.position.y + 30.0
-	Paper.text(canvas, Vector2(left.position.x + 26, y), "Day %d,  %s" % [WorldClock.day, WorldClock.time_text()], 9, Paper.INK)
-	y += 16.0
-	for line in _status().split("   "):
-		Paper.text(canvas, Vector2(left.position.x + 26, y), line, 9, Paper.GREEN if line == "Well fed" else (Paper.RED if line.begins_with("Tired") else Paper.INK))
-		y += 16.0
+	Paper.page_title(canvas, left, "Camp journal")
+	var i := 0
+	Paper.on_line(canvas, left, i, 26, "Day %d,  %s" % [WorldClock.day, WorldClock.time_text()], 9, Paper.INK)
+	i += 1
 	if Camp.enabled:
-		Paper.text(canvas, Vector2(left.position.x + 26, y), "Pack: %d of %d meals" % [Camp.food_count(), Camp.food_capacity()], 9, Paper.INK)
-		y += 16.0
-	y += 6.0
+		_meter_line(left, i, "Energy", Camp.energy / 100.0, Paper.RED if Camp.energy < Camp.ENERGY_LOW else Paper.GREEN)
+		i += 1
+		_meter_line(left, i, "Fed", Camp.fullness / 100.0, Color("5f8fb0") if Camp.is_well_fed() else Color("b07a3a"))
+		i += 1
+		if Camp.is_well_fed():
+			Paper.on_line(canvas, left, i, 26, "Well fed: longer casts", 8, Paper.GREEN)
+			i += 1
+		elif Camp.energy < Camp.ENERGY_LOW:
+			Paper.on_line(canvas, left, i, 26, "Tired: shorter casts, weaker reeling", 8, Paper.RED)
+			i += 1
+		Paper.on_line(canvas, left, i, 26, "Pack: %d of %d meals" % [Camp.food_count(), Camp.food_capacity()], 9, Paper.INK)
+		i += 1
+	else:
+		Paper.on_line(canvas, left, i, 26, "Energy and hunger are off.", 9, Paper.INK_SOFT)
+		i += 1
+	i += 1
 	for n in _notes:
-		var l := Paper.text(canvas, Vector2(left.position.x + 26, y), n[0], 10 if n[1] else 8, Paper.INK if n[1] else Paper.INK_SOFT, n[1], 180)
-		y += 16.0 if n[1] else 12.0 * maxf(1.0, ceilf(String(n[0]).length() / 34.0))
-	Paper.text(canvas, right.position + Vector2(26, 4), "Things to do", 14, Paper.INK, true)
-	var ay := right.position.y + 30.0
-	for a in _acts:
-		var b := Paper.line_button(canvas, Rect2(right.position.x + 22, ay, 188, 15), a[0], a[2])
-		b.add_theme_font_size_override("font_size", 8)
+		if i > 11:
+			break
+		var l := Paper.on_line(canvas, left, i, 26, n[0], 10 if n[1] else 8, Paper.INK if n[1] else Paper.INK_SOFT, n[1], 184)
+		i += 1 if n[1] else ceili(UiTheme.body_font().get_string_size(n[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x / 180.0)
+	Paper.page_title(canvas, right, "Things to do")
+	for k in mini(_acts.size(), 11):
+		var a: Array = _acts[k]
+		var b := Paper.journal_button(canvas, right, k, 22, 188, a[0], a[2], 8)
 		b.pressed.connect(a[1])
-		ay += 16.0
-	Paper.text(canvas, right.position + Vector2(26, 210), "%s do   ·   %s close" % [GameInput.name_of("accept"), GameInput.name_of("cancel")], 7, Paper.INK_SOFT)
+	Paper.on_line(canvas, right, 11, 26, "%s do   ·   %s close" % [GameInput.name_of("accept"), GameInput.name_of("cancel")], 7, Paper.INK_SOFT)
+
+
+func _meter_line(page: Rect2, i: int, name: String, v: float, col: Color) -> void:
+	Paper.on_line(canvas, page, i, 26, name, 9, Paper.INK)
+	var m := Hud.Meter.new()
+	m.value = v
+	m.color = col
+	m.position = Vector2(page.position.x + 80, Paper.rule_y(page, i) - 9)
+	m.size = Vector2(110, 7)
+	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	canvas.add_child(m)
 
 
 func _act(text: String, cb: Callable, enabled := true) -> void:

@@ -1,49 +1,64 @@
 class_name HelpMenu
 extends MenuBase
-## Controls reference for both devices, plus a few fishing tips.
+## The pause menu, written in the journal: on the left what you can do (resume, the
+## fish log, energy and hunger, the view and the look, save and quit) and a few
+## fishing tips; on the right the controls for whichever device you're using.
+
+signal request(what: String)   # "fish_log", "view", "look", "quit"
+
+var view_text := ""   # e.g. "3D, painterly": set by main before opening
 
 
 func title() -> String:
-	return "How to fish"
+	return "Paused"
+
+
+func page_size() -> Vector2:
+	return Vector2(452, 240)
 
 
 func build() -> void:
-	var row := HBoxContainer.new()
-	body.add_child(row)
-	var rows := [
-		["Walk / steer boat", "move"],
-		["Aim cast", "aim"],
-		["Cast (hold, release)", "cast"],
-		["Reel", "reel"],
-		["Twitch / set hook / lower rod", "hookset"],
-		["Drag - / +", "drag_down", "drag_up"],
-		["Board boat, shop, step ashore", "interact"],
-		["Tackle box", "tackle"],
-		["Fish log", "fish_log"],
-		["Camp, sleep, cook, gather bait", "camp"],
-		["Back, reel in, cut line", "cancel"],
-		["Menu confirm", "accept"],
+	var pages := Paper.journal(canvas)
+	var left: Rect2 = pages[0]
+	var right: Rect2 = pages[1]
+	Paper.page_title(canvas, left, "Paused")
+	var opts := [
+		["Back to fishing", func(): close()],
+		["Fish log", func(): request.emit("fish_log")],
+		["Energy and hunger:  %s" % ("on" if Camp.enabled else "off"), func(): Camp.set_enabled(not Camp.enabled); refresh()],
+		["View:  %s" % view_text, func(): request.emit("view")],
+		["Change the look", func(): request.emit("look")],
+		["Save and quit", func(): request.emit("quit")],
 	]
-	var grid := GridContainer.new()
-	grid.columns = 3
-	row.add_child(grid)
-	for h in ["", "PlayStation controller", "Keyboard + mouse"]:
-		grid.add_child(UiTheme.label(h, UiTheme.ACCENT))
-	for r in rows:
-		grid.add_child(UiTheme.label(r[0], UiTheme.TEXT))
-		var pad: PackedStringArray = []
-		var kbm: PackedStringArray = []
-		for a in r.slice(1):
-			pad.append(GameInput.PAD_NAMES[a])
-			kbm.append(GameInput.KBM_NAMES[a])
-		grid.add_child(UiTheme.label(" / ".join(pad), UiTheme.MUTED))
-		grid.add_child(UiTheme.label(" / ".join(kbm), UiTheme.MUTED))
-	var tips := UiTheme.label(
-		"Tips: bass hang in weeds, lily pads and fallen trees; smallmouth on the rocky point; crappie school around wood and the dock. " +
-		"Dawn and dusk are best. Slow down when fish are sluggish. Keep the tension bar out of the red, and use drag so big fish take line instead of snapping it.",
-		UiTheme.MUTED)
-	tips.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	tips.custom_minimum_size = Vector2(400, 0)
-	body.add_child(tips)
-	var b := add_button("Got it", close)
-	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	for i in opts.size():
+		var b := Paper.journal_button(canvas, left, i, 22, 188, opts[i][0])
+		b.pressed.connect(opts[i][1])
+	Paper.on_line(canvas, left, 7, 26, "Tips", 9, Paper.INK, true)
+	Paper.on_line(canvas, left, 8, 26,
+		"Bass hang in weeds, pads and fallen trees; crappie school around wood. Dawn and dusk are best. Keep the tension out of the red and let the drag work.",
+		8, Paper.INK_SOFT, false, 184)
+
+	Paper.page_title(canvas, right, "Controls")
+	var pad := GameInput.using_pad
+	var rows := [
+		["Walk / steer boat", ["move"]],
+		["Jog", ["jog"]],
+		["Cast (hold, let go)", ["cast"]],
+		["Reel", ["reel"]],
+		["Twitch, set the hook", ["hookset"]],
+		["Drag  - / +", ["drag_down", "drag_up"]],
+		["Boat, shop, ashore", ["interact"]],
+		["Tackle box", ["tackle"]],
+		["Fish log", ["fish_log"]],
+		["Camp and bait", ["camp"]],
+		["Back, cut line", ["cancel"]],
+		["Pause", ["help"]],
+	]
+	for i in rows.size():
+		var r: Array = rows[i]
+		Paper.on_line(canvas, right, i, 26, r[0], 8, Paper.INK)
+		var names: PackedStringArray = []
+		for a in r[1]:
+			names.append((GameInput.PAD_NAMES if pad else GameInput.KBM_NAMES).get(a, a))
+		Paper.on_line(canvas, right, i, 122, " / ".join(names), 8, Paper.INK, true)
+

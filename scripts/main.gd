@@ -118,6 +118,7 @@ func _ready() -> void:
 	fish_log.map_data = map_data
 	catch_popup = CatchPopup.new()
 	help = HelpMenu.new()
+	help.request.connect(_on_pause_request)
 	camp_menu = CampMenu.new()
 	camp_menu.map = overworld.map
 	camp_menu.map_data = map_data
@@ -307,6 +308,8 @@ func _on_slept(hours: float) -> void:
 func _open_menu(m: MenuBase) -> void:
 	if mode == Mode.MENU:
 		return
+	if m == help:
+		help.view_text = ("3D, " + LOOK_NAMES[look].to_lower()) if view_3d else "2D"
 	_menu_return = mode
 	mode = Mode.MENU
 	hud.visible = false   # the menus are full pages; the HUD would peek over them
@@ -390,3 +393,24 @@ func _build_actor_pass() -> void:
 	key.shader.code = "shader_type canvas_item;\nvoid fragment() {\n\tvec4 c = texture(TEXTURE, UV);\n\tif (c.g < 0.03 && c.r > 0.25 && c.b > 0.25) { c.a = 0.0; }\n\tCOLOR = c;\n}\n"
 	actor_rect.material = key
 	post_layer.add_child(actor_rect)
+
+
+## The pause menu's choices.
+func _on_pause_request(what: String) -> void:
+	match what:
+		"fish_log":
+			help.close()
+			await get_tree().process_frame
+			_open_menu(fish_log)
+		"view":
+			if _menu_return == Mode.OVERWORLD:
+				set_view_3d(not view_3d)
+			help.view_text = ("3D, " + LOOK_NAMES[look].to_lower()) if view_3d else "2D"
+			help.refresh()
+		"look":
+			set_look(LOOK_ORDER[(LOOK_ORDER.find(look) + 1) % LOOK_ORDER.size()])
+			help.view_text = ("3D, " + LOOK_NAMES[look].to_lower()) if view_3d else "2D"
+			help.refresh()
+		"quit":
+			GameState.save_game()
+			get_tree().quit()

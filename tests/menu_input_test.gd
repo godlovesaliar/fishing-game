@@ -39,7 +39,7 @@ func _run() -> void:
 		_expect(p.locked, "player is locked while the camp menu is open")
 		var eat = null
 		for b in main.camp_menu._buttons():
-			if b.text.begins_with("Eat"):
+			if String(b.get_meta("label", b.text)).begins_with("Eat"):
 				eat = b
 		_expect(eat != null, "camp menu offers food")
 		if eat:

@@ -16,6 +16,10 @@ const GOLD := Color("e0a93a")
 const RULE := Color(0.45, 0.6, 0.75, 0.35)
 const PLASTIC := Color("5d7f8c")      # tackle box
 const PLASTIC_DARK := Color("3e5a66")
+## Journal rules: the first ruled line sits LINE0 below the top of a page, then one
+## every STEP. Text on a journal page is placed so its baseline rests on a rule.
+const LINE0 := 30.0
+const STEP := 16.0
 
 
 static func box(bg: Color, border: Color, w := 1, radius := 2, shadow := false) -> StyleBoxFlat:
@@ -65,7 +69,7 @@ static func text(parent: Control, pos: Vector2, s: String, size := 9, color := I
 
 
 ## Ruled lines (and an optional red margin) across a page.
-static func ruled(parent: Control, rect: Rect2, first_y := 30.0, step := 11.0, margin := true) -> void:
+static func ruled(parent: Control, rect: Rect2, first_y := LINE0, step := STEP, margin := true) -> void:
 	var y := first_y
 	while y < rect.size.y - 4:
 		var ln := ColorRect.new()
@@ -123,11 +127,45 @@ static func line_button(parent: Control, rect: Rect2, label: String, enabled := 
 	return b
 
 
+## Where the `i`th line of writing on a journal page rests (canvas y). The page's
+## title sits on the first rule; writing starts on the next.
+static func rule_y(page: Rect2, i: int) -> float:
+	return page.position.y + LINE0 + (i + 1) * STEP
+
+
+## Text written on rule `i` of a page: its baseline rests on the line, and wrapped
+## lines fall on the following rules.
+static func on_line(parent: Control, page: Rect2, i: int, x: float, s: String, size := 9, color := INK, bold := false, width := 0.0) -> Label:
+	var l := text(parent, Vector2(page.position.x + x, 0), s, size, color, bold, width)
+	_seat(l, rule_y(page, i), size, bold)
+	return l
+
+
+static func _seat(l: Label, baseline: float, size: int, bold: bool) -> void:
+	var f: Font = UiTheme.title_font() if bold else UiTheme.body_font()
+	l.position.y = baseline - f.get_ascent(size) - 1.0
+	l.add_theme_constant_override("line_spacing", int(STEP - f.get_height(size)))
+
+
+## A whole journal line you can pick: the highlight fills the space above rule `i`,
+## and the words sit on the rule like the rest of the writing.
+static func journal_button(parent: Control, page: Rect2, i: int, x: float, w: float, label: String, enabled := true, size := 9, color := INK) -> Button:
+	var y := rule_y(page, i)
+	var b := line_button(parent, Rect2(page.position.x + x, y - STEP + 2, w, STEP), "", enabled)
+	b.set_meta("label", label)
+	var l := text(b, Vector2(4, 0), label, size, color if enabled else INK_SOFT)
+	_seat(l, STEP - 2, size, false)
+	l.clip_text = true
+	l.size.x = w - 6
+	return b
+
+
 ## Leather journal open to two ruled pages; returns [left, right] page rects.
 static func journal(parent: Control) -> Array:
 	panel(parent, Rect2(0, 0, 452, 240), box(LEATHER, Color("2c1c14"), 2, 6, true))
 	var left := Rect2(8, 6, 216, 228)
 	var right := Rect2(228, 6, 216, 228)
+	# (titles sit above the first rule; LINE0 leaves room for them)
 	for pg in [left, right]:
 		panel(parent, pg, box(PAPER, Color("c8b893"), 1, 2))
 		ruled(parent, pg)
@@ -157,3 +195,10 @@ static func taped_photo(parent: Control, rect: Rect2, res: Resource) -> void:
 		tape.size = Vector2(22, 9)
 		tape.rotation = 0.35 if tp.x < 0 else -0.35
 		parent.add_child(tape)
+
+
+## A page's heading, written above its first rule.
+static func page_title(parent: Control, page: Rect2, s: String) -> Label:
+	var l := text(parent, Vector2(page.position.x + 26, 0), s, 14, INK, true)
+	l.position.y = page.position.y + LINE0 - 1.0 - UiTheme.title_font().get_ascent(14)
+	return l

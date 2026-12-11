@@ -21,25 +21,25 @@ func build() -> void:
 	var pages := Paper.journal(canvas)
 	_left = pages[0]
 	var right: Rect2 = pages[1]
-	Paper.text(canvas, right.position + Vector2(26, 4), map_data.display_name, 14, Paper.INK, true)
-	var y := right.position.y + 30.0
+	Paper.page_title(canvas, right, map_data.display_name)
+	var i := 0
 	for sp in map_data.species:
 		var caught := FishLog.caught_count(sp.id)
 		var seen := FishLog.is_seen(sp.id)
-		var box := Paper.panel(canvas, Rect2(right.position.x + 8, y + 4, 9, 9), Paper.outline(Paper.INK, 1, 1))
+		var y := Paper.rule_y(right, i)
+		Paper.panel(canvas, Rect2(right.position.x + 8, y - 10, 9, 9), Paper.outline(Paper.INK, 1, 1))
 		if caught > 0:
-			Paper.text(canvas, box.position + Vector2(0, -6), "x", 11, Paper.RED, true)
+			Paper.on_line(canvas, right, i, 8, "x", 11, Paper.RED, true)
 		var name: String = sp.display_name if (caught > 0 or seen) else "???"
-		var b := Paper.line_button(canvas, Rect2(right.position.x + 22, y, 188, 18), name)
-		b.add_theme_color_override("font_color", Paper.INK if caught > 0 else Paper.INK_SOFT)
-		b.add_theme_color_override("font_focus_color", Paper.INK)
+		var b := Paper.journal_button(canvas, right, i, 22, 188, name, true, 9, Paper.INK if caught > 0 else Paper.INK_SOFT)
 		if caught > 0:
 			var e: Dictionary = FishLog.entries[sp.id]
-			Paper.text(b, Vector2(120, 3), _lb_oz(float(e.best_weight)), 8, Paper.INK_SOFT)
+			var w := Paper.text(b, Vector2(120, 0), _lb_oz(float(e.best_weight)), 8, Paper.INK_SOFT)
+			Paper._seat(w, Paper.STEP - 2, 8, false)
 		b.focus_entered.connect(func(): _show(sp))
-		y += 22.0
-	Paper.text(canvas, right.position + Vector2(26, 190), "%d%% of the pond logged." % int(round(FishLog.completion(map_data) * 100)), 8, Paper.RED)
-	Paper.text(canvas, right.position + Vector2(26, 206), "%s pick   ·   %s close" % [GameInput.name_of("move"), GameInput.name_of("cancel")], 7, Paper.INK_SOFT)
+		i += 1
+	Paper.on_line(canvas, right, 10, 26, "%d%% of the pond logged." % int(round(FishLog.completion(map_data) * 100)), 8, Paper.RED)
+	Paper.on_line(canvas, right, 11, 26, "%s pick   ·   %s close" % [GameInput.name_of("move"), GameInput.name_of("cancel")], 7, Paper.INK_SOFT)
 
 
 func _show(sp: FishSpecies) -> void:
@@ -50,9 +50,9 @@ func _show(sp: FishSpecies) -> void:
 	canvas.add_child(_detail)
 	var caught := FishLog.caught_count(sp.id)
 	var seen := FishLog.is_seen(sp.id)
-	var at := _left.position
-	Paper.text(_detail, at + Vector2(26, 4), sp.display_name if (caught > 0 or seen) else "???", 14, Paper.INK, true)
-	var photo := Rect2(at + Vector2(30, 30), Vector2(150, 76))
+	Paper.page_title(_detail, _left, sp.display_name if (caught > 0 or seen) else "???")
+	var top := Paper.rule_y(_left, -1) + 4.0
+	var photo := Rect2(_left.position.x + 30, top, 150, Paper.rule_y(_left, 5) - 4.0 - top)
 	if caught > 0 or seen:
 		Paper.taped_photo(_detail, photo, sp)
 		if caught == 0:   # seen underwater but not caught: just a dark shape
@@ -61,7 +61,7 @@ func _show(sp: FishSpecies) -> void:
 				(pic[0] as CanvasItem).modulate = Color(0, 0, 0, 0.85)
 	else:
 		Paper.panel(_detail, photo, Paper.outline(Paper.INK_SOFT, 1, 1))
-		Paper.text(_detail, photo.position + Vector2(66, 24), "?", 20, Paper.INK_SOFT, true)
+		Paper.text(_detail, photo.position + Vector2(68, 20), "?", 20, Paper.INK_SOFT, true)
 	var lines: Array = []
 	if caught > 0:
 		var e: Dictionary = FishLog.entries[sp.id]
@@ -72,14 +72,14 @@ func _show(sp: FishSpecies) -> void:
 			"Bit on:  %s" % e.best_lure,
 			"First caught on day %d" % int(e.first_day),
 		]
-		var notes := Paper.text(_detail, at + Vector2(26, 116 + lines.size() * 16), sp.log_notes, 8, Paper.INK_SOFT, false, 180)
-		notes.max_lines_visible = 3
+		var notes := Paper.on_line(_detail, _left, 6 + lines.size(), 26, sp.log_notes, 8, Paper.INK_SOFT, false, 184)
+		notes.max_lines_visible = 12 - 6 - lines.size()
 	elif seen:
 		lines = ["Seen underwater, not caught yet.", "Try different baits and times."]
 	else:
 		lines = ["Not seen yet."]
-	for i in lines.size():
-		Paper.text(_detail, at + Vector2(26, 114 + i * 16), lines[i], 9, Paper.INK)
+	for k in lines.size():
+		Paper.on_line(_detail, _left, 6 + k, 26, lines[k], 9, Paper.INK)
 
 
 static func _lb_oz(w: float) -> String:

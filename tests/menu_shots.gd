@@ -52,4 +52,21 @@ func _run() -> void:
 	main.camp_menu.tile = LakeMap.to_tile(main.overworld.player.position)
 	main._open_menu(main.camp_menu)
 	await _shot("camp")
+	main.camp_menu.close()
+	await _f(3)
+	main._open_menu(main.help)
+	await _shot("pause")
+	main.help.close()
+	await _f(3)
+	main.catch_popup.species = root.get_node("DB").species.values()[0]
+	main.catch_popup.weight = 2.3
+	main.catch_popup.length = 14.2
+	main.catch_popup.lure_name = "Texas-Rig Worm"
+	main.catch_popup.personal_best = true
+	main._open_menu(main.catch_popup)
+	await _shot("catch")
+	main.catch_popup.close()
+	await _f(3)
+	main.hud.toast("Welcome back to Turner Pond.", 5.0)
+	await _shot("hud")
 	quit()

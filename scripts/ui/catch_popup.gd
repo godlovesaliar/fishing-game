@@ -14,24 +14,38 @@ func title() -> String:
 	return "Nice catch!"
 
 
+func page_size() -> Vector2:
+	return Vector2(240, 200)
+
+
+## A snapshot pinned to a card: the fish, its name and measure, and two buttons.
 func build() -> void:
-	var pic := TextureRect.new()
-	pic.texture = species.sprite
-	pic.custom_minimum_size = Vector2(150, 56)
-	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	body.add_child(pic)
-	body.add_child(UiTheme.label(species.display_name, UiTheme.TEXT, UiTheme.TITLE_SIZE))
-	body.add_child(UiTheme.label("%s   •   %.1f in   •   on %s" % [FishLogMenu._lb_oz(weight), length, lure_name], UiTheme.TEXT))
+	var c := canvas
+	Paper.panel(c, Rect2(0, 0, 240, 200), Paper.box(Paper.PAPER, Paper.INK, 2, 4, true))
+	var photo := Paper.panel(c, Rect2(14, 10, 212, 100), Paper.box(Paper.PAPER_HI, Color("b9ab8a"), 1, 1, true))
+	photo.rotation = -0.02
+	var v := ItemView.make(species, Vector2(200, 84))
+	v.position = Vector2(20, 16)
+	v.spin = true
+	c.add_child(v)
+	Paper.panel(c, Rect2(112, 4, 16, 10), Paper.box(Paper.RED, Paper.INK, 1, 5))   # the pin
+	Paper.text(c, Vector2(14, 112), species.display_name, 14, Paper.INK, true)
+	Paper.text(c, Vector2(14, 132), "%s   ·   %.1f in   ·   on %s" % [FishLogMenu._lb_oz(weight), length, lure_name], 8, Paper.INK)
 	if personal_best:
-		body.add_child(UiTheme.label("New personal best!", UiTheme.GOOD))
+		var pb := Paper.text(c, Vector2(160, 108), "PERSONAL BEST", 9, Paper.RED, true)
+		pb.rotation = -0.12
 	var value := GameState.fish_value(species, weight)
 	var credit := int(round(species.release_credit))
-	var row := HBoxContainer.new()
-	body.add_child(row)
 	var full := GameState.creel.size() >= GameState.CREEL_LIMIT
-	add_button("Keep (sells for $%d)" % value if not full else "Creel full", _keep, row, not full)
-	add_button("Release (+$%d credit)" % credit, _release, row)
+	var keep := Paper.button(c, Rect2(14, 154, 102, 32), Paper.box(Paper.PAPER_HI, Paper.INK, 1, 3, true), Paper.box(Color("f4f8f6"), Paper.GOLD, 3, 3, true), "")
+	Paper.text(keep, Vector2(8, 2), "Keep" if not full else "Creel full", 10, Paper.INK, true)
+	Paper.text(keep, Vector2(8, 17), "sells for $%d" % value, 7, Paper.GREEN)
+	keep.disabled = full
+	keep.pressed.connect(_keep)
+	var rel := Paper.button(c, Rect2(124, 154, 102, 32), Paper.box(Paper.PAPER_HI, Paper.INK, 1, 3, true), Paper.box(Color("f4f8f6"), Paper.GOLD, 3, 3, true), "")
+	Paper.text(rel, Vector2(8, 2), "Release", 10, Paper.INK, true)
+	Paper.text(rel, Vector2(8, 17), "+$%d credit" % credit, 7, Paper.GREEN)
+	rel.pressed.connect(_release)
 
 
 func _keep() -> void:
