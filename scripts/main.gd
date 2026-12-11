@@ -53,6 +53,9 @@ func _ready() -> void:
 	iso.build(overworld)
 	Camp.camp_moved.connect(iso.refresh_camp)
 	Camp.traps_changed.connect(iso.refresh_traps)
+	Camp.acted.connect(func(kind):
+		if view_3d:
+			overworld.player.busy_t = minf(iso.player_model.act(kind), 4.5))
 	iso.refresh_camp()
 	iso.refresh_traps()
 	slice = IsoSlice.new()

@@ -38,7 +38,7 @@ var camera: Camera3D
 var active := false
 var scene: Node3D            # rebuilt for every cast
 var props: Node3D            # angler, boat, lure: kept between casts
-var angler: Node3D
+var angler: Angler
 var boat: Node3D
 var rod: MeshInstance3D
 var lure_model: Node3D
@@ -64,10 +64,8 @@ func build(world: IsoWorld) -> void:
 	add_child(camera)
 	props = Node3D.new()
 	add_child(props)
-	var keep := iso.rod_mesh   # _make_angler stores its rod there; keep the overworld's
-	angler = iso._make_angler()
-	iso.rod_mesh.visible = false
-	iso.rod_mesh = keep
+	angler = Angler.new()
+	angler.show_rod = false   # the side view draws its own rod from hand to line
 	angler.scale = Vector3.ONE * PEOPLE_SCALE
 	props.add_child(angler)
 	boat = iso._make_boat()
@@ -350,7 +348,8 @@ func _place_angler() -> void:
 	else:
 		base.y = UnderwaterView.SURF_Y - 8.0
 	angler.position = px(base, 0.15)
-	angler.rotation.y = 0.0 if uw.dir > 0.0 else PI
+	angler.rotation.y = PI / 2.0 if uw.dir > 0.0 else -PI / 2.0   # Mixamo rig faces +Z
+	angler.play("hold", 0.0)
 
 
 func _build_lure() -> void:

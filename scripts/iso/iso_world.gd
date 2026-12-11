@@ -33,7 +33,8 @@ var camera: Camera3D
 var sun: DirectionalLight3D
 var env: Environment
 var world_env: WorldEnvironment
-var player_model: Node3D
+var player_model: Angler
+var _last_state := -1
 var boat_model: Node3D
 var rod_mesh: MeshInstance3D
 var lines: ImmediateMesh
@@ -70,7 +71,7 @@ func build(overworld: Overworld) -> void:
 	_build_lines()
 	boat_model = _make_boat()
 	add_child(boat_model)
-	player_model = _make_angler()
+	player_model = Angler.new()
 	add_child(player_model)
 	var lm := MeshInstance3D.new()
 	lines = ImmediateMesh.new()
@@ -889,24 +890,29 @@ func _process(dt: float) -> void:
 	boat_model.rotation = Vector3(sin(_t * 1.3) * 0.02, -b.heading, sin(_t * 1.1) * 0.025)
 	# angler
 	var ppos := to3(p.position)
-	var moving := false
 	if p.in_boat:
-		ppos = bpos + Vector3(0, 0.08, 0)
-		player_model.scale = Vector3(1, 0.8, 1)
+		ppos = bpos + Vector3(0, 0.12, 0)
 	else:
-		player_model.scale = Vector3.ONE
 		var tile := LakeMap.to_tile(p.position)
 		var under := map.char_at(tile)
 		ppos.y = DOCK_H + 0.04 if under == "D" else (BRIDGE_H + 0.04 if under == "F" else ground_h(ppos.x, ppos.z))
 		if under == "U" or under == "=" or under == "Z":
 			ppos.y = maxf(ppos.y, ROAD_MIN_H) + 0.05
-		moving = player_model.position.distance_to(ppos) > 0.005
-	var body: Node3D = player_model.get_node("Body")
-	body.position.y = absf(sin(_t * 11.0)) * 0.035 if moving else 0.0
+	var pace := Vector2(ppos.x - player_model.position.x, ppos.z - player_model.position.z).length() / maxf(dt, 0.0001)
 	player_model.position = ppos
 	var face: Vector2 = p.aim_dir if p.state == Player.State.AIM else p.facing
-	player_model.rotation.y = -atan2(face.y, face.x)
-	rod_mesh.rotation.z = -0.4 if p.state == Player.State.AIM else -0.95
+	# Mixamo rigs face +Z; the map's angle 0 is +X
+	player_model.rotation.y = lerp_angle(player_model.rotation.y, -atan2(face.y, face.x) + PI / 2.0, clampf(dt * 12.0, 0.0, 1.0))
+	match p.state:
+		Player.State.AIM:
+			player_model.aim()
+		Player.State.FLIGHT:
+			if _last_state == Player.State.AIM:
+				player_model.release()
+		_:
+			if player_model.state != "cast":
+				player_model.locomote(0.0 if p.in_boat else pace, p.in_boat)
+	_last_state = p.state
 	# camera
 	_cam_target = _cam_target.lerp(ppos, clampf(dt * 4.0, 0.0, 1.0))
 	_place_camera(dt)
@@ -964,7 +970,7 @@ func _draw_lines() -> void:
 		if not have:
 			lines.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 			have = true
-		var tip := player_model.position + Vector3(0, 1.0, 0)
+		var tip := player_model.rod_tip_position()
 		var fp: Vector2 = p.flight_point()
 		var t := clampf(p._flight_t / Player.FLIGHT_TIME, 0.0, 1.0)
 		var lp := to3(p._flight_from.lerp(p._flight_to, t), 0.1 + sin(t * PI) * 1.5)

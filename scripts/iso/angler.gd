@@ -1,0 +1,274 @@
+class_name Angler
+extends Node3D
+## The angler: Mixamo's Y Bot dressed as a fisherman (flannel, waders, boots, a red
+## cap and a spinning rod), with Mixamo animations: idle, walking, the fishing cast
+## (wind-up held while you aim, the swing on release), holding the rod, reeling, and
+## chores (digging worms, working the seine and traps).
+
+const BASE := "res://assets/animations/"
+const RIG := BASE + "_Basic Locomotion Pack/Y Bot.fbx"
+## name -> [file, loop]
+const ANIMS := {
+	"idle": ["_Basic Locomotion Pack/idle.fbx", true],
+	"walk": ["_Basic Locomotion Pack/walking.fbx", true],
+	"cast": ["Fishing Cast.fbx", false],
+	"hold": ["Fishing Idle.fbx", true],
+	"dig": ["Dig And Plant Seeds.fbx", false],
+	"pull": ["Pull Plant.fbx", false],
+	"pick": ["Pick Fruit.fbx", false],
+}
+const HEIGHT := 0.78           # world units tall (a tile is about 2.5 game meters)
+const RIG_HEIGHT := 1.8
+const WALK_SPEED := 1.45       # rig units per second the walk cycle covers
+# Fishing Cast timing (seconds): back cast reaches the top, the forward swing, the
+# follow-through, then the animation reels in until the end.
+const CAST_TOP := 1.45
+const CAST_RELEASE := 2.0
+const CAST_DONE := 2.6
+
+const C_SHIRT := Color(0.62, 0.2, 0.17)    # red flannel
+const C_PANTS := Color(0.3, 0.33, 0.24)    # olive waders
+const C_BOOTS := Color(0.24, 0.18, 0.13)
+const C_SKIN := Color(0.85, 0.66, 0.52)
+const C_JOINTS := Color(0.22, 0.2, 0.18)
+const C_CAP := Color(0.72, 0.3, 0.24)
+
+var rig: Node3D
+var skeleton: Skeleton3D
+var anim: AnimationPlayer
+var rod: MeshInstance3D
+var rod_tip: Marker3D
+var state := ""
+var _action_t := 0.0
+var grip: Node3D
+var show_rod := true
+## Rod angle in the hand: pointing out along the cast while fishing, carried upright
+## at your side while walking or standing.
+const GRIP_FISH := Vector3(80, 0, 0)
+const GRIP_CARRY := Vector3(150, 0, 0)
+var _hold_top := false
+
+
+func _ready() -> void:
+	rig = (load(RIG) as PackedScene).instantiate()
+	rig.scale = Vector3.ONE * (HEIGHT / RIG_HEIGHT)
+	add_child(rig)
+	skeleton = rig.get_node("Skeleton3D")
+	anim = rig.get_node("AnimationPlayer")
+	_load_animations()
+	_dress()
+	play("idle")
+
+
+func _load_animations() -> void:
+	var lib := AnimationLibrary.new()
+	for key in ANIMS:
+		var file: String = ANIMS[key][0]
+		if not ResourceLoader.exists(BASE + file):
+			continue
+		var scn: Node = (load(BASE + file) as PackedScene).instantiate()
+		var players := scn.find_children("*", "AnimationPlayer", true, false)
+		if players.is_empty():
+			scn.free()
+			continue
+		var src: AnimationPlayer = players[0]
+		var a: Animation = src.get_animation(src.get_animation_list()[0]).duplicate(true)
+		scn.free()
+		_pin_hips(a)
+		a.loop_mode = Animation.LOOP_LINEAR if ANIMS[key][1] else Animation.LOOP_NONE
+		lib.add_animation(key, a)
+	anim.add_animation_library("a", lib)
+
+
+## Keeps the hips over the spot (the game moves the angler; the animation shouldn't).
+func _pin_hips(a: Animation) -> void:
+	for i in a.get_track_count():
+		if a.track_get_type(i) == Animation.TYPE_POSITION_3D and String(a.track_get_path(i)).ends_with("mixamorig_Hips"):
+			var first: Vector3 = a.track_get_key_value(i, 0)
+			for k in a.track_get_key_count(i):
+				var v: Vector3 = a.track_get_key_value(i, k)
+				a.track_set_key_value(i, k, Vector3(first.x, v.y, first.z))
+
+
+## Colors the one-piece Y Bot by which bone moves each vertex: flannel shirt, waders,
+## boots, skin. Then a cap on the head and a rod in the right hand.
+func _dress() -> void:
+	for mi in skeleton.find_children("*", "MeshInstance3D", false, false):
+		var m := mi as MeshInstance3D
+		var mat := StandardMaterial3D.new()
+		mat.roughness = 0.9
+		if m.name == "Alpha_Joints":
+			mat.albedo_color = C_JOINTS
+		else:
+			m.mesh = _paint_by_bone(m)
+			mat.vertex_color_use_as_albedo = true
+			mat.vertex_color_is_srgb = true
+		m.material_override = mat
+	var head := BoneAttachment3D.new()
+	head.bone_name = "mixamorig_Head"
+	skeleton.add_child(head)
+	var cap := _part(head, CylinderMesh.new(), Vector3(0, 0.15, 0.01), C_CAP)
+	(cap.mesh as CylinderMesh).top_radius = 0.1
+	(cap.mesh as CylinderMesh).bottom_radius = 0.115
+	(cap.mesh as CylinderMesh).height = 0.09
+	var brim := _part(head, BoxMesh.new(), Vector3(0, 0.11, 0.12), C_CAP.darkened(0.1))
+	(brim.mesh as BoxMesh).size = Vector3(0.17, 0.015, 0.13)
+	var hand := BoneAttachment3D.new()
+	hand.bone_name = "mixamorig_RightHand"
+	skeleton.add_child(hand)
+	grip = Node3D.new()
+	grip.position = Vector3(0, 0.08, 0.03)
+	grip.rotation = Vector3(deg_to_rad(80), 0, 0)   # out past the knuckles, along the cast
+	hand.add_child(grip)
+	rod = MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.006
+	cm.bottom_radius = 0.016
+	cm.height = 2.1
+	cm.radial_segments = 5
+	cm.rings = 1
+	rod.mesh = cm
+	rod.position = Vector3(0, 0.95, 0)
+	var rm := StandardMaterial3D.new()
+	rm.albedo_color = Color(0.13, 0.12, 0.11)
+	rod.material_override = rm
+	grip.add_child(rod)
+	var reel := _part(grip, CylinderMesh.new(), Vector3(0, 0.12, -0.04), Color(0.55, 0.55, 0.52))
+	(reel.mesh as CylinderMesh).top_radius = 0.035
+	(reel.mesh as CylinderMesh).bottom_radius = 0.035
+	(reel.mesh as CylinderMesh).height = 0.04
+	reel.rotation.z = PI / 2
+	rod_tip = Marker3D.new()
+	rod_tip.position = Vector3(0, 2.0, 0)
+	grip.add_child(rod_tip)
+
+
+func _part(parent: Node3D, mesh: PrimitiveMesh, pos: Vector3, col: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mi.material_override = mat
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+
+func _paint_by_bone(m: MeshInstance3D) -> ArrayMesh:
+	var src := m.mesh as ArrayMesh
+	var out := ArrayMesh.new()
+	for s in src.get_surface_count():
+		var arrays := src.surface_get_arrays(s)
+		var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var per := bones.size() / maxi(1, verts.size())
+		var cols := PackedColorArray()
+		cols.resize(verts.size())
+		var cache := {}
+		for v in verts.size():
+			var best := 0
+			var bw := -1.0
+			for k in per:
+				if weights[v * per + k] > bw:
+					bw = weights[v * per + k]
+					best = bones[v * per + k]
+			if not cache.has(best):
+				cache[best] = _part_color(_bind_name(m, best))
+			cols[v] = cache[best]
+		arrays[Mesh.ARRAY_COLOR] = cols
+		out.add_surface_from_arrays(src.surface_get_primitive_type(s), arrays)
+	return out
+
+
+func _bind_name(m: MeshInstance3D, idx: int) -> String:
+	if m.skin and idx < m.skin.get_bind_count():
+		var n := String(m.skin.get_bind_name(idx))
+		if n != "":
+			return n
+		return skeleton.get_bone_name(m.skin.get_bind_bone(idx))
+	return skeleton.get_bone_name(idx) if idx < skeleton.get_bone_count() else ""
+
+
+func _part_color(bone: String) -> Color:
+	if bone.contains("Hand") or bone.contains("Head") or bone.contains("Neck") or bone.contains("Eye"):
+		return C_SKIN
+	if bone.contains("Foot") or bone.contains("Toe"):
+		return C_BOOTS
+	if bone.contains("Leg") or bone.contains("Hips"):
+		return C_PANTS
+	return C_SHIRT
+
+
+# ------------------------------------------------------------ animation states
+
+func play(name: String, blend := 0.25, speed := 1.0) -> void:
+	if not anim.has_animation("a/" + name):
+		name = "idle"
+	if state == name and anim.is_playing():
+		anim.speed_scale = speed
+		return
+	state = name
+	anim.play("a/" + name, blend)
+	anim.speed_scale = speed
+
+
+## Walking at `pace` world units per second (0 = standing).
+func locomote(pace: float, holding_rod: bool) -> void:
+	if _action_t > 0.0:
+		return
+	if pace > 0.05:
+		play("walk", 0.2, clampf(pace / (WALK_SPEED * HEIGHT / RIG_HEIGHT), 0.6, 1.8))
+	else:
+		play("hold" if holding_rod else "idle", 0.35)
+
+
+## Aiming: the back cast plays up to the top and holds there, rod cocked.
+func aim() -> void:
+	if state != "cast" or _hold_top == false:
+		play("cast", 0.15)
+		_hold_top = true
+
+
+## Release: the forward swing and follow-through, then holding the rod.
+func release() -> void:
+	if state != "cast":
+		play("cast", 0.1)
+		anim.seek(CAST_TOP, true)
+	_hold_top = false
+	anim.speed_scale = 1.5
+
+
+## A chore (dig, pull, pick) that plays through once. Returns how long it takes.
+func act(name: String) -> float:
+	if not anim.has_animation("a/" + name):
+		return 0.0
+	play(name, 0.2)
+	_action_t = anim.get_animation("a/" + name).length
+	return _action_t
+
+
+func busy() -> bool:
+	return _action_t > 0.0
+
+
+func _process(dt: float) -> void:
+	if _action_t > 0.0:
+		_action_t -= dt
+		if _action_t <= 0.0:
+			play("idle", 0.4)
+	var carry := state in ["idle", "walk"]
+	var target := Quaternion.from_euler((GRIP_CARRY if carry else GRIP_FISH) * (PI / 180.0))
+	grip.quaternion = grip.quaternion.slerp(target, clampf(dt * 10.0, 0.0, 1.0))
+	grip.visible = show_rod and not (state in ["dig", "pull", "pick"])   # rod set down for chores
+	if state == "cast":
+		var t := anim.current_animation_position
+		if _hold_top and t >= CAST_TOP:
+			anim.seek(CAST_TOP, true)
+			anim.speed_scale = 0.0
+		elif not _hold_top and t >= CAST_DONE:
+			play("hold", 0.4)
+
+
+func rod_tip_position() -> Vector3:
+	return rod_tip.global_position

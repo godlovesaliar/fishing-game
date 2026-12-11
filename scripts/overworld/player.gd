@@ -28,6 +28,7 @@ var _flight_to := Vector2.ZERO
 var sprite: Sprite2D
 ## Optional: returns the mouse aim point in map pixels (the 3D view sets this).
 var aim_target: Callable
+var busy_t := 0.0
 
 const FLIGHT_TIME := 0.55
 
@@ -50,6 +51,9 @@ func _physics_process(dt: float) -> void:
 		return
 	if state != State.BOAT:
 		PadFX.boat_feedback(0.0, 0.0, false)
+	if busy_t > 0.0:   # busy with a chore (digging, the seine, a trap)
+		busy_t -= dt
+		return
 	match state:
 		State.WALK:
 			_walk(dt)

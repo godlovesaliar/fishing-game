@@ -10,6 +10,8 @@ extends Node
 signal changed
 signal camp_moved
 signal traps_changed
+## A chore was done (dig, pull): the angler plays it out.
+signal acted(kind: String)
 
 const ENERGY_LOW := 35.0          # below this, casting and reeling start to weaken
 const LOW_MULT := 0.7             # the weakest you ever get
@@ -209,6 +211,7 @@ func dig_worms() -> String:
 		why += " The rain brought them up."
 	WorldClock.advance(60.0)
 	drain(4.0)
+	acted.emit("dig")
 	GameState.add_tackle(&"nightcrawlers", n)
 	return "You dig up %d nightcrawlers.%s" % [n, why]
 
@@ -226,6 +229,7 @@ func seine(map: LakeMap, t: Vector2i, bait: StringName) -> String:
 		n = maxi(0, n - 2)
 	WorldClock.advance(30.0)
 	drain(5.0)
+	acted.emit("pull")
 	var lure: LureData = DB.lure(bait)
 	if n <= 0:
 		return "The net comes up empty. Try weedy shallows in daylight."
@@ -237,6 +241,7 @@ func set_trap(t: Vector2i) -> String:
 	if traps.size() >= MAX_TRAPS:
 		return "Both traps are out already. Check one to bring it back."
 	traps.append({"tile": t, "set_at": now_abs()})
+	acted.emit("pick")
 	traps_changed.emit()
 	return "Trap set, baited with bread. Come back in a few hours."
 
@@ -253,6 +258,7 @@ func check_trap(i: int, bait: StringName) -> String:
 	var hours := (now_abs() - float(traps[i].set_at)) / 60.0
 	var n := mini(TRAP_MAX, int(floor(hours * TRAP_PER_HOUR + randf() * 0.8)))
 	traps.remove_at(i)
+	acted.emit("pull")
 	traps_changed.emit()
 	var lure: LureData = DB.lure(bait)
 	if n <= 0:
