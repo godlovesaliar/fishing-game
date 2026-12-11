@@ -204,7 +204,8 @@ func _process(dt: float) -> void:
 					GameState.set_drag(GameState.drag + 0.1)
 				elif Input.is_action_just_pressed("drag_down"):
 					GameState.set_drag(GameState.drag - 0.1)
-			overworld.player.locked = _grace > 0.0
+			if mode == Mode.OVERWORLD:   # (a menu opened just above keeps the player locked)
+				overworld.player.locked = _grace > 0.0
 		Mode.UNDERWATER:
 			hud.set_prompts(underwater.prompts())
 			hud.depth_label.text = ""

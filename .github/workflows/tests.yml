@@ -29,3 +29,5 @@ jobs:
         run: ./godot --headless -s tests/camp_test.gd
       - name: Gear and store
         run: ./godot --headless -s tests/store_test.gd
+      - name: Menu input test
+        run: ./godot --headless -s tests/menu_input_test.gd
