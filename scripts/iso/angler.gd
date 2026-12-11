@@ -73,10 +73,11 @@ var _action_t := 0.0
 var grip: Node3D
 var show_rod := true
 var _queue: Array = []   # [clip, speed] to play when the current action ends
-## Rod angle in the hand: pointing out along the cast while fishing, carried upright
-## at your side while walking or standing.
+## Rod angle in the hand while fishing: pointing out along the cast.
 const GRIP_FISH := Vector3(80, 0, 0)
-const GRIP_CARRY := Vector3(150, 0, 0)
+## Walking or standing, the rod points straight ahead of the body, tip a little up,
+## whatever the arm is doing (the angler faces +Z).
+const CARRY_DIR := Vector3(0.0, 0.3, 1.0)
 var _hold_top := false
 
 
@@ -200,6 +201,15 @@ func _set_layer(n: Node) -> void:
 		# on the world's layer too, so the angler still casts its shadow there; the crisp
 		# copy from the unfiltered pass covers the filtered one
 		(n as VisualInstance3D).layers = (LAYER | 1) if CRISP else 1
+	if n is MeshInstance3D:
+		# no fog on the angler: the haze swallows a figure this small, so he stays readable
+		var mi := n as MeshInstance3D
+		for i in (mi.mesh.get_surface_count() if mi.mesh else 0):
+			var m := mi.get_active_material(i)
+			if m is BaseMaterial3D and not (m as BaseMaterial3D).disable_fog:
+				var md := m.duplicate() as BaseMaterial3D
+				md.disable_fog = true
+				mi.set_surface_override_material(i, md)
 	for c in n.get_children():
 		_set_layer(c)
 
@@ -345,7 +355,9 @@ func _process(dt: float) -> void:
 				play(nxt[0], 0.3, nxt[1])
 				_action_t = anim.get_animation("a/" + nxt[0]).length / float(nxt[1])
 	var carry := state in ["idle", "walk", "jog"]
-	var target := Quaternion.from_euler((GRIP_CARRY if carry else GRIP_FISH) * (PI / 180.0))
+	var target := Quaternion.from_euler(GRIP_FISH * (PI / 180.0))
+	if carry:
+		target = _carry_grip()
 	grip.quaternion = grip.quaternion.slerp(target, clampf(dt * 10.0, 0.0, 1.0))
 	grip.visible = show_rod and not (state in ["dig", "pull", "pick", "land", "plant", "cabinet", "sleep_a", "wake_a", "sleep_b", "wake_b"])   # rod set down for chores
 	if state == "cast":
@@ -359,3 +371,12 @@ func _process(dt: float) -> void:
 
 func rod_tip_position() -> Vector3:
 	return rod_tip.global_position
+
+
+
+## The grip rotation (in the hand's space) that points the rod along CARRY_DIR.
+func _carry_grip() -> Quaternion:
+	var hand := grip.get_parent() as Node3D
+	var want := Quaternion(Vector3.UP, CARRY_DIR.normalized())   # rod runs along the grip's +Y
+	var body := global_basis.get_rotation_quaternion()
+	return hand.global_basis.get_rotation_quaternion().inverse() * body * want

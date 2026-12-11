@@ -956,6 +956,8 @@ func _place_camera(_dt: float) -> void:
 		if absf(ry) > 0.25:
 			zoom = clampf(zoom + ry * _dt * 14.0, ZOOM_MIN, ZOOM_MAX)
 	camera.size = lerpf(camera.size, zoom, 0.15)
+	# zoomed out, the angler grows a little so he still reads as a person
+	player_model.scale = Vector3.ONE * clampf(1.0 + (camera.size - 6.0) / 16.0 * 0.6, 1.0, 1.6)
 	camera.global_transform = Transform3D(Basis.IDENTITY, _cam_target + CAM_OFFSET)
 	camera.look_at(_cam_target, Vector3.UP)
 
