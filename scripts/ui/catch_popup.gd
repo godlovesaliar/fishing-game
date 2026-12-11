@@ -21,7 +21,7 @@ func build() -> void:
 	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	body.add_child(pic)
-	body.add_child(UiTheme.label(species.display_name, UiTheme.TEXT, 10))
+	body.add_child(UiTheme.label(species.display_name, UiTheme.TEXT, UiTheme.TITLE_SIZE))
 	body.add_child(UiTheme.label("%s   •   %.1f in   •   on %s" % [FishLogMenu._lb_oz(weight), length, lure_name], UiTheme.TEXT))
 	if personal_best:
 		body.add_child(UiTheme.label("New personal best!", UiTheme.GOOD))

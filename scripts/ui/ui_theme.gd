@@ -6,7 +6,7 @@ const BG := Color("2b2622")
 const PANEL := Color("3b332c")
 const EDGE := Color("c9a66b")
 const TEXT := Color("f3e9d2")
-const MUTED := Color("b8a990")
+const MUTED := Color("d3c6ab")   # light enough to read the thin handwriting
 const ACCENT := Color("e9c46a")
 const GOOD := Color("8fd18f")
 const BAD := Color("e57a6a")
@@ -15,6 +15,8 @@ const BAD := Color("e57a6a")
 ## (the ellipsis, anything unusual) come from Godot's built-in font.
 const FONT_BODY := "res://assets/fonts/BookerHand-Regular.otf"
 const FONT_TITLE := "res://assets/fonts/BookerHand-Black.otf"
+const BODY_SIZE := 9
+const TITLE_SIZE := 12
 static var _fonts := {}
 
 
@@ -32,7 +34,12 @@ static func _font(path: String) -> Font:
 		if ResourceLoader.exists(path):
 			var ff := (load(path) as FontFile).duplicate() as FontFile
 			ff.fallbacks = [ThemeDB.fallback_font]
-			f = ff
+			# thicker strokes and a touch more room between letters, for reading at small sizes
+			var fv := FontVariation.new()
+			fv.base_font = ff
+			fv.variation_embolden = 0.45 if path == FONT_BODY else 0.15
+			fv.spacing_glyph = 1
+			f = fv
 		_fonts[path] = f
 	return _fonts[path]
 
@@ -40,7 +47,7 @@ static func _font(path: String) -> Font:
 static func make() -> Theme:
 	var t := Theme.new()
 	t.default_font = body_font()
-	t.default_font_size = 8
+	t.default_font_size = BODY_SIZE
 	var panel := StyleBoxFlat.new()
 	panel.bg_color = Color(PANEL, 0.96)
 	panel.border_color = EDGE
@@ -82,19 +89,20 @@ static func make() -> Theme:
 	return t
 
 
-static func label(text: String, color: Color = TEXT, size: int = 8) -> Label:
+static func label(text: String, color: Color = TEXT, size: int = BODY_SIZE) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_color_override("font_color", color)
 	l.add_theme_font_size_override("font_size", size)
-	if size >= 10:
+	if size > BODY_SIZE:
 		l.add_theme_font_override("font", title_font())
 	return l
 
 
-static func shadow_label(text: String, size: int = 8) -> Label:
+## HUD text over the world: the bolder cut with a dark outline, so it reads on any ground.
+static func shadow_label(text: String, size: int = BODY_SIZE) -> Label:
 	var l := label(text, TEXT, size)
-	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
-	l.add_theme_constant_override("shadow_offset_x", 1)
-	l.add_theme_constant_override("shadow_offset_y", 1)
+	l.add_theme_font_override("font", title_font())
+	l.add_theme_color_override("font_outline_color", Color(0.1, 0.08, 0.06, 0.95))
+	l.add_theme_constant_override("outline_size", 3)
 	return l

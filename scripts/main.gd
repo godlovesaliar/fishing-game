@@ -106,10 +106,9 @@ func _ready() -> void:
 	power_meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	power_meter.draw.connect(_draw_power_meter)
 	ui_root.add_child(power_meter)
-	view_label = UiTheme.shadow_label("")
-	view_label.position = Vector2(176, 13)
-	view_label.size = Vector2(300, 12)
-	view_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	view_label = UiTheme.shadow_label("", 7)   # prototype keys, tucked above the prompts
+	view_label.position = Vector2(4, 242)
+	view_label.size = Vector2(300, 10)
 	view_label.add_theme_color_override("font_color", UiTheme.MUTED)
 	ui_root.add_child(view_label)
 	shop = ShopMenu.new()

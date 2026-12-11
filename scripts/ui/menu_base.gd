@@ -19,7 +19,7 @@ func open() -> void:
 		c.queue_free()
 	var box := VBoxContainer.new()
 	add_child(box)
-	title_label = UiTheme.label(title(), UiTheme.ACCENT, 10)
+	title_label = UiTheme.label(title(), UiTheme.ACCENT, UiTheme.TITLE_SIZE)
 	box.add_child(title_label)
 	body = VBoxContainer.new()
 	box.add_child(body)
