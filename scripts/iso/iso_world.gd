@@ -845,8 +845,24 @@ func _box(parent: Node3D, size: Vector3, pos: Vector3, col: Color) -> MeshInstan
 	return mi
 
 
+## The jon boat (tools/blender/build_boat.py), modelled in real metres like the angler:
+## bow down +X, waterline at y 0. Spots aboard are in those boat metres.
+const BOAT_MODEL := "res://assets/models/boat/boat.glb"
+const BOAT_SCALE := Angler.HEIGHT / Angler.RIG_HEIGHT
+const BOAT_STAND := Vector3(-0.45, -0.072, 0.0)   # standing to cast, between the benches
+const BOAT_SEAT := Vector3(-1.05, -0.072, 0.3)    # on the stern bench, left hand on the tiller
+var _boat_spot := BOAT_SEAT
+var _boat_prop: Node3D
+
+
 func _make_boat() -> Node3D:
 	var root := Node3D.new()
+	if ResourceLoader.exists(BOAT_MODEL):
+		var m := (load(BOAT_MODEL) as PackedScene).instantiate() as Node3D
+		m.scale = Vector3.ONE * BOAT_SCALE
+		root.add_child(m)
+		_boat_prop = m.find_child("Prop", true, false) as Node3D
+		return root
 	_box(root, Vector3(1.5, 0.22, 0.62), Vector3(0, 0.05, 0), Color(0.42, 0.48, 0.43))
 	_box(root, Vector3(1.36, 0.06, 0.5), Vector3(0, 0.14, 0), Color(0.3, 0.34, 0.31))
 	_box(root, Vector3(0.14, 0.06, 0.5), Vector3(-0.2, 0.18, 0), Color(0.6, 0.48, 0.32))
@@ -918,7 +934,14 @@ func _process(dt: float) -> void:
 	boat_model.rotation = Vector3(sin(_t * 1.3) * 0.02, -b.heading, sin(_t * 1.1) * 0.025)
 	# angler
 	var ppos := to3(p.position)
-	if p.in_boat:
+	var driving: bool = p.in_boat and p.state == Player.State.BOAT
+	if _boat_prop:
+		_boat_prop.rotate_x(dt * b.speed * 0.6)
+	if p.in_boat and _boat_prop:
+		# seated at the tiller while under way, on his feet amidships to fish
+		_boat_spot = _boat_spot.lerp(BOAT_SEAT if driving else BOAT_STAND, clampf(dt * 6.0, 0.0, 1.0))
+		ppos = boat_model.transform * (_boat_spot * BOAT_SCALE)
+	elif p.in_boat:
 		ppos = bpos + Vector3(0, 0.12, 0)
 	else:
 		var tile := LakeMap.to_tile(p.position)
@@ -940,7 +963,10 @@ func _process(dt: float) -> void:
 		_:
 			if player_model.state == "cast" and player_model._hold_top:
 				player_model.play("idle", 0.3)   # aim cancelled: lower the rod
-			if player_model.state != "cast":
+			if driving and _boat_prop and player_model.anim.has_animation("a/drive"):
+				if not player_model.busy():
+					player_model.play("drive", 0.3)
+			elif player_model.state != "cast":
 				player_model.locomote(0.0 if p.in_boat else pace, p.in_boat, p.jogging)
 	_last_state = p.state
 	# camera

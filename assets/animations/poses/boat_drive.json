@@ -1,0 +1,262 @@
+{
+ "hips_height": 0.4,
+ "seat": [
+  -1.0499999523162842,
+  -0.07199999690055847,
+  0.30000001192092896
+ ],
+ "bones": {
+  "mixamorig_Hips": [
+   -0.06976,
+   1e-05,
+   0.0,
+   0.99756
+  ],
+  "mixamorig_Spine": [
+   0.08716,
+   -1e-05,
+   -0.0,
+   0.99619
+  ],
+  "mixamorig_Spine1": [
+   1e-05,
+   0.10414,
+   0.009,
+   0.99452
+  ],
+  "mixamorig_Spine2": [
+   1e-05,
+   0.10448,
+   -0.00306,
+   0.99452
+  ],
+  "mixamorig_Neck": [
+   -1e-05,
+   -0.0871,
+   0.00304,
+   0.99619
+  ],
+  "mixamorig_Head": [
+   -1e-05,
+   -0.10446,
+   0.00365,
+   0.99452
+  ],
+  "mixamorig_LeftArm": [
+   -0.29593,
+   -0.0,
+   -0.01446,
+   0.9551
+  ],
+  "mixamorig_LeftForeArm": [
+   0.76151,
+   0.0,
+   -0.3165,
+   0.56562
+  ],
+  "mixamorig_LeftHand": [
+   -0.13115,
+   -0.6029,
+   -0.64461,
+   0.45142
+  ],
+  "mixamorig_LeftHandIndex1": [
+   0.42262,
+   0.0,
+   0.0,
+   0.90631
+  ],
+  "mixamorig_LeftHandIndex2": [
+   0.42262,
+   0.0,
+   0.0,
+   0.90631
+  ],
+  "mixamorig_LeftHandIndex3": [
+   0.42262,
+   0.0,
+   0.0,
+   0.90631
+  ],
+  "mixamorig_LeftHandMiddle1": [
+   -0.42262,
+   -0.0,
+   0.0,
+   0.90631
+  ],
+  "mixamorig_LeftHandMiddle2": [
+   -0.42262,
+   -0.0,
+   0.0,
+   0.90631
+  ],
+  "mixamorig_LeftHandMiddle3": [
+   -0.42262,
+   0.0,
+   0.0,
+   0.90631
+  ],
+  "mixamorig_LeftHandRing1": [
+   0.42262,
+   0.0,
+   -0.0,
+   0.90631
+  ],
+  "mixamorig_LeftHandRing2": [
+   0.42262,
+   0.0,
+   -0.0,
+   0.90631
+  ],
+  "mixamorig_LeftHandRing3": [
+   0.42262,
+   0.0,
+   -0.0,
+   0.90631
+  ],
+  "mixamorig_LeftHandPinky1": [
+   -0.42262,
+   -0.0,
+   8e-05,
+   0.90631
+  ],
+  "mixamorig_LeftHandPinky2": [
+   -0.42262,
+   -0.0,
+   -0.0001,
+   0.90631
+  ],
+  "mixamorig_LeftHandPinky3": [
+   -0.42262,
+   0.0,
+   1e-05,
+   0.90631
+  ],
+  "mixamorig_RightArm": [
+   0.34244,
+   -0.0,
+   0.09506,
+   0.93472
+  ],
+  "mixamorig_RightForeArm": [
+   0.47889,
+   -0.0,
+   -0.6698,
+   0.56748
+  ],
+  "mixamorig_RightHand": [
+   -0.15799,
+   -0.64528,
+   0.14814,
+   0.7326
+  ],
+  "mixamorig_RightHandIndex1": [
+   0.17365,
+   -0.0,
+   0.0,
+   0.98481
+  ],
+  "mixamorig_RightHandIndex2": [
+   0.17365,
+   -0.0,
+   0.0,
+   0.98481
+  ],
+  "mixamorig_RightHandIndex3": [
+   0.17365,
+   -0.0,
+   0.0,
+   0.98481
+  ],
+  "mixamorig_RightHandMiddle1": [
+   0.17365,
+   -0.0,
+   0.0,
+   0.98481
+  ],
+  "mixamorig_RightHandMiddle2": [
+   0.17365,
+   -0.0,
+   0.0,
+   0.98481
+  ],
+  "mixamorig_RightHandMiddle3": [
+   0.17365,
+   0.0,
+   0.0,
+   0.98481
+  ],
+  "mixamorig_RightHandRing1": [
+   -0.17365,
+   0.0,
+   -0.0,
+   0.98481
+  ],
+  "mixamorig_RightHandRing2": [
+   -0.17365,
+   0.0,
+   0.0,
+   0.98481
+  ],
+  "mixamorig_RightHandRing3": [
+   -0.17365,
+   0.0,
+   0.0,
+   0.98481
+  ],
+  "mixamorig_RightHandPinky1": [
+   0.17365,
+   -0.0,
+   -0.0,
+   0.98481
+  ],
+  "mixamorig_RightHandPinky2": [
+   0.17365,
+   -0.0,
+   0.0,
+   0.98481
+  ],
+  "mixamorig_RightHandPinky3": [
+   0.17365,
+   -0.0,
+   -0.0,
+   0.98481
+  ],
+  "mixamorig_LeftUpLeg": [
+   0.77389,
+   0.0,
+   0.21587,
+   0.59539
+  ],
+  "mixamorig_LeftLeg": [
+   -0.66732,
+   -0.0,
+   -0.29423,
+   0.68419
+  ],
+  "mixamorig_LeftFoot": [
+   -0.20788,
+   0.0,
+   0.12259,
+   0.97044
+  ],
+  "mixamorig_RightUpLeg": [
+   0.77389,
+   -0.0,
+   -0.21586,
+   0.5954
+  ],
+  "mixamorig_RightLeg": [
+   -0.6673,
+   -0.0,
+   0.29421,
+   0.68421
+  ],
+  "mixamorig_RightFoot": [
+   -0.20789,
+   0.0,
+   -0.12258,
+   0.97044
+  ]
+ }
+}

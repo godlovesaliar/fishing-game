@@ -26,6 +26,9 @@ const ANIMS := {
 	"sleep_b": ["Sleeping Idle.fbx", true],
 	"wake_b": ["Standing Up.fbx", false],
 }
+## Still poses authored in Blender (tools/blender/pose_*.py): name -> file under BASE.
+## They are plain .json, so an exported build needs *.json in its export filter.
+const POSES := {"drive": "poses/boat_drive.json"}   # seated at the tiller
 ## Clips whose hips sit too high in the source (Mixamo's face-up sleep floats a meter
 ## up): how far to lower them, in rig meters.
 const HIPS_DROP := {"sleep_a": 0.95}
@@ -110,7 +113,40 @@ func _load_animations() -> void:
 		_pin_hips(a, HIPS_DROP.get(key, 0.0))
 		a.loop_mode = Animation.LOOP_LINEAR if ANIMS[key][1] else Animation.LOOP_NONE
 		lib.add_animation(key, a)
+	for key in POSES:
+		var pose := _pose_animation(BASE + POSES[key])
+		if pose:
+			lib.add_animation(key, pose)
 	anim.add_animation_library("a", lib)
+
+
+## A held pose as a one-key looping clip. The file gives each bone's turn away from
+## its rest pose and how high the hips sit above the feet.
+func _pose_animation(path: String) -> Animation:
+	if not FileAccess.file_exists(path):
+		return null
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not (data is Dictionary) or not data.has("bones"):
+		return null
+	var a := Animation.new()
+	a.length = 1.0
+	a.loop_mode = Animation.LOOP_LINEAR
+	for i in skeleton.get_bone_count():
+		var bone := skeleton.get_bone_name(i)
+		var q := skeleton.get_bone_rest(i).basis.get_rotation_quaternion()
+		if data.bones.has(bone):
+			var d: Array = data.bones[bone]
+			q = q * Quaternion(d[0], d[1], d[2], d[3])
+		var t := a.add_track(Animation.TYPE_ROTATION_3D)
+		a.track_set_path(t, NodePath("Skeleton3D:" + bone))
+		a.rotation_track_insert_key(t, 0.0, q)
+	var hips := skeleton.find_bone("mixamorig_Hips")
+	if hips >= 0:
+		var rest := skeleton.get_bone_rest(hips).origin
+		var pt := a.add_track(Animation.TYPE_POSITION_3D)
+		a.track_set_path(pt, NodePath("Skeleton3D:mixamorig_Hips"))
+		a.position_track_insert_key(pt, 0.0, Vector3(rest.x, float(data.get("hips_height", rest.y)), rest.z))
+	return a
 
 
 ## Keeps the hips over the spot (the game moves the angler; the animation shouldn't).
@@ -359,7 +395,7 @@ func _process(dt: float) -> void:
 	if carry:
 		target = _carry_grip()
 	grip.quaternion = grip.quaternion.slerp(target, clampf(dt * 10.0, 0.0, 1.0))
-	grip.visible = show_rod and not (state in ["dig", "pull", "pick", "land", "plant", "cabinet", "sleep_a", "wake_a", "sleep_b", "wake_b"])   # rod set down for chores
+	grip.visible = show_rod and not (state in ["dig", "pull", "pick", "land", "plant", "cabinet", "sleep_a", "wake_a", "sleep_b", "wake_b", "drive"])   # rod set down for chores and at the tiller
 	if state == "cast":
 		var t := anim.current_animation_position
 		if _hold_top and t >= CAST_TOP:
