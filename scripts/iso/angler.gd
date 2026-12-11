@@ -35,6 +35,9 @@ const ACTIONS := {
 	"cook": [["plant", "cabinet"], 1.6],         # tending the fire
 	"land": [["land"], 1.1],                     # lifting a fish out of the water
 }
+## Render layer the angler lives on: the world cameras skip it and a second,
+## unfiltered pass draws it over the painterly world (main.gd), so it stays crisp.
+const LAYER := 1 << 9
 const HEIGHT := 0.78           # world units tall (a tile is about 2.5 game meters)
 const RIG_HEIGHT := 1.8
 const WALK_SPEED := 1.45       # rig units per second the walk cycle covers
@@ -44,12 +47,12 @@ const CAST_TOP := 1.45
 const CAST_RELEASE := 2.0
 const CAST_DONE := 2.6
 
-const C_SHIRT := Color(0.62, 0.2, 0.17)    # red flannel
-const C_PANTS := Color(0.3, 0.33, 0.24)    # olive waders
-const C_BOOTS := Color(0.24, 0.18, 0.13)
-const C_SKIN := Color(0.85, 0.66, 0.52)
-const C_JOINTS := Color(0.22, 0.2, 0.18)
-const C_CAP := Color(0.72, 0.3, 0.24)
+const C_SHIRT := Color(0.8, 0.27, 0.21)    # red flannel
+const C_PANTS := Color(0.42, 0.47, 0.32)    # olive waders
+const C_BOOTS := Color(0.36, 0.27, 0.19)
+const C_SKIN := Color(0.95, 0.76, 0.62)
+const C_JOINTS := Color(0.3, 0.27, 0.24)
+const C_CAP := Color(0.85, 0.36, 0.28)
 
 var rig: Node3D
 var skeleton: Skeleton3D
@@ -76,6 +79,7 @@ func _ready() -> void:
 	anim = rig.get_node("AnimationPlayer")
 	_load_animations()
 	_dress()
+	_set_layer(self)
 	play("idle")
 
 
@@ -160,6 +164,15 @@ func _dress() -> void:
 	rod_tip = Marker3D.new()
 	rod_tip.position = Vector3(0, 2.0, 0)
 	grip.add_child(rod_tip)
+
+
+func _set_layer(n: Node) -> void:
+	if n is VisualInstance3D:
+		# on the world's layer too, so the angler still casts its shadow there; the crisp
+		# copy from the unfiltered pass covers the filtered one
+		(n as VisualInstance3D).layers = LAYER | 1
+	for c in n.get_children():
+		_set_layer(c)
 
 
 func _part(parent: Node3D, mesh: PrimitiveMesh, pos: Vector3, col: Color) -> MeshInstance3D:

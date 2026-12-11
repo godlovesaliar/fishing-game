@@ -42,6 +42,8 @@ var night_lights: Array[Light3D] = []
 var night_glows: Array[StandardMaterial3D] = []
 var water_mat: ShaderMaterial
 var zoom := 12.0
+const ZOOM_MIN := 2.5          # close enough to see the angler's clothes
+const ZOOM_MAX := 22.0
 var _corner_h: PackedFloat32Array
 var _corner_wet: PackedByteArray
 const JITTER := 0.32         # how far tile corners wander, so the ground never reads as a grid
@@ -87,6 +89,7 @@ func build(overworld: Overworld) -> void:
 	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = zoom
+	camera.cull_mask = 0xFFFFF & ~Angler.LAYER   # the angler is drawn by the unfiltered pass
 	camera.near = 0.1
 	camera.far = 160.0
 	add_child(camera)
@@ -876,9 +879,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			zoom = clampf(zoom - 1.0, 7.0, 22.0)
+			zoom = clampf(zoom - 1.0, ZOOM_MIN, ZOOM_MAX)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			zoom = clampf(zoom + 1.0, 7.0, 22.0)
+			zoom = clampf(zoom + 1.0, ZOOM_MIN, ZOOM_MAX)
 
 
 func _process(dt: float) -> void:
@@ -931,7 +934,7 @@ func _place_camera(_dt: float) -> void:
 	if camera.current:
 		var ry := GameInput.right_stick().y
 		if absf(ry) > 0.25:
-			zoom = clampf(zoom + ry * _dt * 14.0, 7.0, 22.0)
+			zoom = clampf(zoom + ry * _dt * 14.0, ZOOM_MIN, ZOOM_MAX)
 	camera.size = lerpf(camera.size, zoom, 0.15)
 	camera.global_transform = Transform3D(Basis.IDENTITY, _cam_target + CAM_OFFSET)
 	camera.look_at(_cam_target, Vector3.UP)

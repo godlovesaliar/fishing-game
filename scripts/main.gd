@@ -28,6 +28,9 @@ var _motor_on := false
 var _motor_warmup := 0.0
 var fade: ColorRect
 var post_layer: CanvasLayer
+var actor_vp: SubViewport
+var actor_cam: Camera3D
+var actor_rect: TextureRect
 var post: ColorRect
 var power_meter: Control
 var view_label: Label
@@ -36,6 +39,7 @@ var look := 1
 
 
 func _ready() -> void:
+	process_priority = 10   # after the 3D world has placed its camera this frame
 	map_data = DB.maps[GameState.map_id]
 	WorldClock.weather_table = map_data.weather_table
 	WorldClock.base_water_temp = map_data.base_water_temp_f
@@ -71,6 +75,27 @@ func _ready() -> void:
 	pm.shader = load("res://assets/shaders/post_look.gdshader")
 	post.material = pm
 	post_layer.add_child(post)
+	# The angler, rendered again on its own over the filtered world so it stays crisp.
+	actor_vp = SubViewport.new()
+	actor_vp.transparent_bg = true
+	actor_vp.world_3d = get_viewport().find_world_3d()
+	actor_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	actor_cam = Camera3D.new()
+	actor_cam.cull_mask = Angler.LAYER
+	# no fog on the angler: up close the haze only washes him out
+	actor_cam.environment = Environment.new()
+	actor_cam.environment.background_mode = Environment.BG_CLEAR_COLOR
+	actor_cam.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	actor_cam.environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	actor_vp.add_child(actor_cam)
+	add_child(actor_vp)
+	actor_rect = TextureRect.new()
+	actor_rect.texture = actor_vp.get_texture()
+	actor_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	actor_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	actor_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	actor_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	post_layer.add_child(actor_rect)
 
 	var uw_layer := CanvasLayer.new()
 	uw_layer.layer = 1
@@ -150,6 +175,8 @@ func _process(dt: float) -> void:
 			WorldClock.minutes += 180.0
 			hud.toast("Skipped ahead to " + WorldClock.time_text(), 2.0)
 	_apply_views()
+	if view_3d:
+		_sync_actor_camera()
 	match mode:
 		Mode.OVERWORLD:
 			hud.set_prompts(overworld.prompts())
@@ -190,6 +217,21 @@ func set_view_3d(on: bool) -> void:
 func set_look(m: int) -> void:
 	look = m
 	(post.material as ShaderMaterial).set_shader_parameter("mode", m)
+
+
+## The unfiltered angler pass follows whichever 3D camera is showing.
+func _sync_actor_camera() -> void:
+	var src: Camera3D = slice.camera if slice.active else iso.camera
+	actor_cam.projection = src.projection
+	actor_cam.size = src.size
+	actor_cam.near = src.near
+	actor_cam.far = src.far
+	actor_cam.global_transform = src.global_transform
+	actor_cam.environment.ambient_light_color = iso.env.ambient_light_color
+	actor_cam.environment.ambient_light_energy = iso.env.ambient_light_energy
+	var want := Vector2i(get_window().size)
+	if actor_vp.size != want:
+		actor_vp.size = want
 
 
 func _apply_views() -> void:
