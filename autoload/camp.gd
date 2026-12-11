@@ -154,6 +154,7 @@ func cook(creel_index: int) -> String:
 	fullness = minf(100.0, fullness + 20.0 + w * 18.0)
 	energy = minf(100.0, energy + 10.0)
 	well_fed_until = now_abs() + WELL_FED_MIN
+	acted.emit("cook")
 	WorldClock.advance(30.0)
 	_last_abs = now_abs()
 	changed.emit()
@@ -241,7 +242,7 @@ func set_trap(t: Vector2i) -> String:
 	if traps.size() >= MAX_TRAPS:
 		return "Both traps are out already. Check one to bring it back."
 	traps.append({"tile": t, "set_at": now_abs()})
-	acted.emit("pickup")
+	acted.emit("pull")
 	traps_changed.emit()
 	return "Trap set, baited with bread. Come back in a few hours."
 

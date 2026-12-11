@@ -16,9 +16,24 @@ const ANIMS := {
 	"dig": ["Dig And Plant Seeds.fbx", false],
 	"pull": ["Pull Plant.fbx", false],
 	"pick": ["Pick Fruit.fbx", false],
-	"pickup": ["Picking Up Object.fbx", false],
-	"wake": ["Standing Up.fbx", false],
-	"sleep": ["Sleeping Idle.fbx", true],
+	"land": ["Picking Up Object.fbx", false],
+	"plant": ["Plant A Plant.fbx", false],
+	"cabinet": ["Opening A Filing Cabinet.fbx", false],
+	# two ways to sleep and get up (picked at random each night)
+	"sleep_a": ["Laying Sleeping.fbx", true],
+	"wake_a": ["Stand Up.fbx", false],
+	"sleep_b": ["Sleeping Idle.fbx", true],
+	"wake_b": ["Standing Up.fbx", false],
+}
+## Clips whose hips sit too high in the source (Mixamo's face-up sleep floats a meter
+## up): how far to lower them, in rig meters.
+const HIPS_DROP := {"sleep_a": 0.95}
+## Game actions -> the clips that can play for them (one picked at random), and speed.
+const ACTIONS := {
+	"dig": [["dig", "pick", "pull"], 1.3],      # digging or picking worms off the grass
+	"pull": [["pull"], 1.3],                     # hauling the seine, working a trap
+	"cook": [["plant", "cabinet"], 1.6],         # tending the fire
+	"land": [["land"], 1.1],                     # lifting a fish out of the water
 }
 const HEIGHT := 0.78           # world units tall (a tile is about 2.5 game meters)
 const RIG_HEIGHT := 1.8
@@ -45,6 +60,7 @@ var state := ""
 var _action_t := 0.0
 var grip: Node3D
 var show_rod := true
+var _queue: Array = []   # [clip, speed] to play when the current action ends
 ## Rod angle in the hand: pointing out along the cast while fishing, carried upright
 ## at your side while walking or standing.
 const GRIP_FISH := Vector3(80, 0, 0)
@@ -77,20 +93,20 @@ func _load_animations() -> void:
 		var src: AnimationPlayer = players[0]
 		var a: Animation = src.get_animation(src.get_animation_list()[0]).duplicate(true)
 		scn.free()
-		_pin_hips(a)
+		_pin_hips(a, HIPS_DROP.get(key, 0.0))
 		a.loop_mode = Animation.LOOP_LINEAR if ANIMS[key][1] else Animation.LOOP_NONE
 		lib.add_animation(key, a)
 	anim.add_animation_library("a", lib)
 
 
 ## Keeps the hips over the spot (the game moves the angler; the animation shouldn't).
-func _pin_hips(a: Animation) -> void:
+func _pin_hips(a: Animation, drop := 0.0) -> void:
 	for i in a.get_track_count():
 		if a.track_get_type(i) == Animation.TYPE_POSITION_3D and String(a.track_get_path(i)).ends_with("mixamorig_Hips"):
 			var first: Vector3 = a.track_get_key_value(i, 0)
 			for k in a.track_get_key_count(i):
 				var v: Vector3 = a.track_get_key_value(i, k)
-				a.track_set_key_value(i, k, Vector3(first.x, v.y, first.z))
+				a.track_set_key_value(i, k, Vector3(first.x, v.y - drop, first.z))
 
 
 ## Colors the one-piece Y Bot by which bone moves each vertex: flannel shirt, waders,
@@ -242,13 +258,32 @@ func release() -> void:
 	anim.speed_scale = 1.5
 
 
-## A chore (dig, pull, pick) that plays through once. Returns how long it takes.
-func act(name: String) -> float:
-	if not anim.has_animation("a/" + name):
+## A game action (dig, pull, cook, land): one of its clips plays through once, a
+## little quicker than Mixamo's pace. Returns how long it takes.
+func act(kind: String) -> float:
+	var spec: Array = ACTIONS.get(kind, [[kind], 1.0])
+	var clips: Array = (spec[0] as Array).filter(func(c): return anim.has_animation("a/" + c))
+	if clips.is_empty():
 		return 0.0
-	play(name, 0.2)
-	_action_t = anim.get_animation("a/" + name).length
+	var clip: String = clips[randi() % clips.size()]
+	var speed: float = spec[1]
+	_queue.clear()
+	play(clip, 0.2, speed)
+	_action_t = anim.get_animation("a/" + clip).length / speed
 	return _action_t
+
+
+## Waking at camp: a moment lying in the sleeping pose (face up or face down, at
+## random), then getting up. Returns the total time.
+func wake_up() -> float:
+	var v := "a" if randf() < 0.5 else "b"
+	if not anim.has_animation("a/sleep_" + v):
+		return 0.0
+	play("sleep_" + v, 0.0)
+	var stand := anim.get_animation("a/wake_" + v).length / 1.6 if anim.has_animation("a/wake_" + v) else 0.0
+	_queue = [["wake_" + v, 1.6]]
+	_action_t = 1.4
+	return 1.4 + stand
 
 
 func busy() -> bool:
@@ -259,11 +294,16 @@ func _process(dt: float) -> void:
 	if _action_t > 0.0:
 		_action_t -= dt
 		if _action_t <= 0.0:
-			play("idle", 0.4)
+			if _queue.is_empty():
+				play("idle", 0.4)
+			else:
+				var nxt: Array = _queue.pop_front()
+				play(nxt[0], 0.3, nxt[1])
+				_action_t = anim.get_animation("a/" + nxt[0]).length / float(nxt[1])
 	var carry := state in ["idle", "walk"]
 	var target := Quaternion.from_euler((GRIP_CARRY if carry else GRIP_FISH) * (PI / 180.0))
 	grip.quaternion = grip.quaternion.slerp(target, clampf(dt * 10.0, 0.0, 1.0))
-	grip.visible = show_rod and not (state in ["dig", "pull", "pick", "pickup", "wake", "sleep"])   # rod set down for chores
+	grip.visible = show_rod and not (state in ["dig", "pull", "pick", "land", "plant", "cabinet", "sleep_a", "wake_a", "sleep_b", "wake_b"])   # rod set down for chores
 	if state == "cast":
 		var t := anim.current_animation_position
 		if _hold_top and t >= CAST_TOP:

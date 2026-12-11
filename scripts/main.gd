@@ -273,7 +273,10 @@ func _on_slept(hours: float) -> void:
 	tw.tween_property(fade, "color:a", 0.0, 1.2)
 	hud.toast("You sleep %.0f hours. It's %s, day %d." % [hours, WorldClock.time_text(), WorldClock.day], 5.0)
 	if view_3d:
-		overworld.player.busy_t = minf(iso.player_model.act("wake"), 4.0)   # getting up from the tent
+		# wake by the tent: a moment lying there, then getting up
+		if Camp.has_camp():
+			overworld.player.position = LakeMap.tile_center(Camp.camp_tile) + Vector2(6, 6)
+		overworld.player.busy_t = minf(iso.player_model.wake_up(), 6.0)
 	GameState.save_game()
 
 
@@ -309,6 +312,8 @@ func _on_underwater_finished(r: Dictionary) -> void:
 	overworld.set_active(true)
 	mode = Mode.OVERWORLD
 	_grace = 0.25
+	if r.result == "landed" and view_3d:
+		iso.player_model.act("land")   # lifting the fish out while the catch card shows
 	if r.result == "landed":
 		var sp: FishSpecies = r.species
 		var lure: LureData = r.lure
