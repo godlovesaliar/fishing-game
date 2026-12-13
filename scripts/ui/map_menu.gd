@@ -102,7 +102,7 @@ func build() -> void:
 	frame.draw.connect(_draw_frame.bind(frame))
 	canvas.add_child(frame)
 	# title cartouche, top left
-	var tl := Paper.text(canvas, VIEW.position + Vector2(8, 4), MapText.get_text("sheet_title"), 12, Paper.INK, true)
+	var tl := Paper.text(canvas, VIEW.position + Vector2(8, 4), _title_text(), 12, Paper.INK, true)
 	tl.add_theme_color_override("font_outline_color", Paper.PAPER)
 	tl.add_theme_constant_override("outline_size", 4)
 	var st := Paper.text(canvas, VIEW.position + Vector2(9, 18), MapText.get_text("sheet_subtitle"), 7, Paper.INK_SOFT)
@@ -126,9 +126,14 @@ func build() -> void:
 	_apply_view()
 
 
+func _title_text() -> String:
+	var s := MapText.get_text("sheet_title")
+	return s % map_data.display_name if s.contains("%s") and map_data else s
+
+
 func _build_legend() -> void:
 	var kinds := ExploreMap.PIN_KINDS
-	var r := Rect2(VIEW.position + Vector2(6, VIEW.size.y - 8 - kinds.size() * 11 - 4), Vector2(96, kinds.size() * 11 + 6))
+	var r := Rect2(VIEW.position + Vector2(6, VIEW.size.y - 8 - kinds.size() * 11 - 4), Vector2(58, kinds.size() * 11 + 6))
 	Paper.panel(canvas, r, Paper.box(Color(Paper.PAPER, 0.92), Paper.INK_SOFT, 1, 1))
 	for k: int in kinds.size():
 		var kind: StringName = kinds[k]
@@ -335,6 +340,11 @@ func _open_card(pin: int, pos: Vector2) -> void:
 	var bg := Paper.panel(_card, r, Paper.box(Paper.PAPER_HI, Color("b9ab8a"), 1, 2, true))
 	bg.rotation = -0.01
 	_card_label = Paper.text(_card, r.position + Vector2(6, 2), "", 8, Paper.INK, true)
+	if pin >= 0:
+		var ds := MapText.get_text("pin_day")
+		var dl := Paper.text(_card, r.position + Vector2(w - 66, 2), ds % int(explore.pins[pin].day) if ds.contains("%d") else ds, 7, Paper.INK_SOFT)
+		dl.size.x = 60
+		dl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var normal := Paper.box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 1, 2)
 	var focus := Paper.box(Color(0.88, 0.66, 0.23, 0.28), Paper.GOLD, 1, 2)
 	var first: Button = null
