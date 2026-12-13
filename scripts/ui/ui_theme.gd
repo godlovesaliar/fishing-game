@@ -28,6 +28,18 @@ static func title_font() -> Font:
 	return _font(FONT_TITLE)
 
 
+## Printed type, for things that are printed rather than written (the watch's date,
+## the letters on the controller buttons): Godot's built-in sans for now, until the
+## printed faces are picked.
+static func print_font() -> Font:
+	if not _fonts.has("print"):
+		var fv := FontVariation.new()
+		fv.base_font = ThemeDB.fallback_font
+		fv.variation_embolden = 0.6
+		_fonts["print"] = fv
+	return _fonts["print"]
+
+
 static func _font(path: String) -> Font:
 	if not _fonts.has(path):
 		var f: Font = ThemeDB.fallback_font

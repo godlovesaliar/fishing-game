@@ -55,13 +55,13 @@ static func watch(ci: CanvasItem, c: Vector2, minutes: float, day: int, energy: 
 		var inner := r - (5.0 if k % 3 == 0 else 3.6)
 		ci.draw_line(c + d * inner, c + d * (r - 2.6), DARK, 1.0 if k % 3 == 0 else 0.5, true)
 	# date window at 3 o'clock
-	var font := UiTheme.title_font()
+	var font := UiTheme.print_font()   # (printed on the date wheel, not written)
 	var win := Rect2(c + Vector2(4.5, -2.8), Vector2(5.5, 5.6))
 	ci.draw_rect(win, Color("efe6cf"))
 	ci.draw_rect(win, Color(DARK, 0.6), false, 0.4)
 	var ds := str(day % 100)
 	var fs := 5 if ds.length() == 1 else 4
-	ci.draw_string(font, Vector2(win.position.x, win.end.y - 1.2), ds, HORIZONTAL_ALIGNMENT_CENTER, win.size.x, fs, DARK)
+	ci.draw_string(font, Vector2(win.position.x, win.end.y - 1.0), ds, HORIZONTAL_ALIGNMENT_CENTER, win.size.x, fs, DARK)
 	var h := fmod(minutes / 60.0, 12.0)
 	_hand(ci, c, TAU * h / 12.0, 6.5, DARK, 1.4)
 	_hand(ci, c, TAU * fmod(minutes, 60.0) / 60.0, 9.5, DARK, 0.8)
@@ -132,7 +132,7 @@ static func ink(ci: CanvasItem, pos: Vector2, s: String, size := 8, col := INK, 
 static func glyph_width(label: String, size := 7) -> float:
 	if label in ["Cross", "Circle", "Square", "Triangle"]:
 		return 9.0
-	return UiTheme.title_font().get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + 6.0
+	return UiTheme.print_font().get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + 6.0
 
 
 ## A button glyph with its left edge at `pos.x`, centred on `pos.y`; returns its width.
@@ -162,7 +162,7 @@ static func glyph(ci: CanvasItem, pos: Vector2, label: String, alpha := 1.0, siz
 	box.set_corner_radius_all(3)
 	box.anti_aliasing = true
 	ci.draw_style_box(box, Rect2(pos + Vector2(0, -4.5), Vector2(w, 9)))
-	ci.draw_string(UiTheme.title_font(), pos + Vector2(3, 2.6), label, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
+	ci.draw_string(UiTheme.print_font(), pos + Vector2(3, 2.4), label, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
 	return w
 
 
