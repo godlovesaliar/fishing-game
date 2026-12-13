@@ -74,6 +74,8 @@ var _last_phase: Phase = Phase.DONE
 var _bail_open := false     # the first turn of the handle closes the bail
 var _spike := 0.0          # extra rumble from fight events (hook set, jumps)
 var _spike_t := 0.0
+var reel_view: ReelView     # the reel in the corner: line on the spool, drag, tension ring
+const REEL_C := Vector2(W - 42, H - 50)   # its centre on screen
 
 var front: Node2D
 var overlay: Node2D
@@ -139,6 +141,13 @@ func start(lake: LakeMap, data: MapData, origin: Vector2, landing: Vector2, boat
 		# The boat floats over water; keep the near end from reading as land.
 		for s in samples:
 			s.depth = maxf(float(s.depth), 0.6)
+
+	if reel_view:
+		reel_view.queue_free()
+	reel_view = ReelView.make(GameState.reel(), line, Vector2(84, 84))
+	reel_view.position = REEL_C - Vector2(42, 42)
+	reel_view.drag = GameState.drag
+	overlay.add_child(reel_view)
 
 	for f in fish:
 		f.queue_free()
@@ -429,6 +438,9 @@ func _process(dt: float) -> void:
 		Phase.FIGHT:
 			_fight(dt)
 	_reel_sound()
+	if reel_view:
+		reel_view.drag = GameState.drag
+		reel_view.line_out_m = line_out_m()
 	_follow_camera(dt)
 	if phase != Phase.FIGHT:
 		for f in fish:
@@ -862,6 +874,16 @@ func prompts() -> Array:
 	return []
 
 
+## Line off the reel: out to the fish while fighting, else out to the lure.
+func line_out_m() -> float:
+	if phase == Phase.FIGHT and fight:
+		return fight.distance_m
+	var p := bobber_pos if lure and lure.uses_bobber else lure_pos
+	var dx := absf(p.x - angler_x) / hppm
+	var dy := maxf(0.0, lure_pos.y - SURF_Y) / vppm
+	return sqrt(dx * dx + dy * dy) + 1.5
+
+
 # ---------------------------------------------------------------- drawing
 
 const C_SKY_TOP := Color("9cc8de")
@@ -1082,25 +1104,24 @@ func _draw_overlay() -> void:
 	# depth of the lure (on-screen scale is enough without a depth finder)
 	if phase == Phase.RETRIEVE and not lure.uses_bobber:
 		var d := (lure_pos.y - SURF_Y) / vppm
-		overlay.draw_string(font, Vector2(W - 92, H - 6), "Lure %.1f m" % d, HORIZONTAL_ALIGNMENT_RIGHT, 88, 8, Color(1, 1, 1, 0.7))
+		Gauges.ink(overlay, Vector2(W - 186, H - 6), "Lure %.1f m" % d, 8, Color(Gauges.INK, 0.8), false, HORIZONTAL_ALIGNMENT_RIGHT, 88)
 	if lure.uses_bobber and phase == Phase.RETRIEVE:
 		var state := "lively" if bait_alive and bait_life > lure.bait_stamina * 0.4 else ("tired" if bait_alive else "dead")
 		if not lure.swims:
 			state = "on"
-		overlay.draw_string(font, Vector2(W - 140, H - 6), "Bait %s  •  bobber %.1f m" % [state, GameState.bobber_depth_m], HORIZONTAL_ALIGNMENT_RIGHT, 136, 8, Color(1, 1, 1, 0.7))
-	# the fight is read off the reel, bottom right: its ring is line tension, the tick is
-	# where the drag slips, the inner ring is the fish's fight left
-	var rc := Vector2(W - 34, H - 44)
+		Gauges.ink(overlay, Vector2(W - 234, H - 6), "Bait %s  •  bobber %.1f m" % [state, GameState.bobber_depth_m], 8, Color(Gauges.INK, 0.8), false, HORIZONTAL_ALIGNMENT_RIGHT, 136)
+	# the fight is read off the reel, bottom right: the line left on its spool is the
+	# distance, its knob the drag; the ring round it is line tension, the tick is where
+	# the drag slips
+	var rc := REEL_C
 	if phase == Phase.SNAGGED:
-		Gauges.reel(overlay, rc, snag_tension, 1.0, 1.0)
+		Gauges.tension_ring(overlay, rc, 40.0, snag_tension, 1.0, 1.0)
 	if phase == Phase.FIGHT and fight:
-		Gauges.reel(overlay, rc, fight.tension_frac(), clampf(fight.drag_frac, 0.0, 1.0), 0.85, fight.stamina)
+		Gauges.tension_ring(overlay, rc, 40.0, fight.tension_frac(), clampf(fight.drag_frac, 0.0, 1.0), 0.85)
 		var dcol := Gauges.INK if GameState.drag <= 1.0 else Color("e07a5a")
-		Gauges.ink(overlay, rc + Vector2(-40, 34), "Drag %d%%" % int(round(GameState.drag * 100.0)), 8, dcol, true, HORIZONTAL_ALIGNMENT_CENTER, 80)
-		if hooked:
-			Gauges.ink(overlay, hooked.position + Vector2(10 - cam_x, -6), "%.0f m" % fight.distance_m, 8)
+		Gauges.ink(overlay, rc + Vector2(-40, 47), "Drag %d%%" % int(round(GameState.drag * 100.0)), 8, dcol, true, HORIZONTAL_ALIGNMENT_CENTER, 80)
 		if fight.slipping:
-			Gauges.ink(overlay, rc + Vector2(-60, -30), "zzz drag slipping", 8, Color("e9dfb0"), false, HORIZONTAL_ALIGNMENT_RIGHT, 30)
+			Gauges.ink(overlay, rc + Vector2(-110, -36), "zzz drag slipping", 8, Color("e9dfb0"), false, HORIZONTAL_ALIGNMENT_RIGHT, 60)
 		if fight.is_jumping() and fight.jump_window > 0.0 and not fight.jump_saved:
 			var txt := "LOWER THE ROD!  [%s]" % GameInput.name_of("rod")
 			Gauges.ink(overlay, Vector2(140, 104), txt, 12, Color("f0d98a"), true, HORIZONTAL_ALIGNMENT_CENTER, 200)

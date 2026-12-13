@@ -103,6 +103,23 @@ static func reel(ci: CanvasItem, c: Vector2, frac: float, mark: float, red_from:
 	ci.draw_circle(c, 1.4, Color("9a5a42"), true, -1.0, true)
 
 
+## Just the tension ring of `reel` (for the 3D reel in the fishing view): a thin ring
+## of radius `r`, filling with tension, red past `red_from`, a tick at the drag.
+static func tension_ring(ci: CanvasItem, c: Vector2, r: float, frac: float, mark: float, red_from: float) -> void:
+	var span := TAU * 0.92
+	var a0 := PI - span / 2.0   # the gap at the top, where the rod is
+	arc(ci, c, r, a0, a0 + span, Color(0.93, 0.89, 0.8, 0.2), 1.6)
+	arc(ci, c, r, a0 + span * red_from, a0 + span, Color("a65e45", 0.85), 1.6)
+	var f := clampf(frac, 0.0, 1.0)
+	var col := INK if f < red_from else Color("e07a5a")
+	if f < 0.08:
+		col = SLATE   # slack line
+	arc(ci, c, r, a0, a0 + span * f, col, 1.8)
+	var am := a0 + span * clampf(mark, 0.0, 1.0)
+	var dm := Vector2(sin(am), -cos(am))
+	ci.draw_line(c + dm * (r - 3.0), c + dm * (r + 3.0), INK, 1.2, true)
+
+
 ## Text written straight on the picture, with a soft shadow so it reads on anything.
 static func ink(ci: CanvasItem, pos: Vector2, s: String, size := 8, col := INK, bold := false, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0) -> void:
 	var font := UiTheme.title_font() if bold else UiTheme.body_font()
