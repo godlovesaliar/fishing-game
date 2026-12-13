@@ -107,7 +107,7 @@ func _ready() -> void:
 	power_meter.draw.connect(_draw_power_meter)
 	ui_root.add_child(power_meter)
 	view_label = UiTheme.shadow_label("", 7)   # prototype keys, tucked above the prompts
-	view_label.position = Vector2(4, 242)
+	view_label.position = Vector2(4, 2)
 	view_label.size = Vector2(300, 10)
 	view_label.add_theme_color_override("font_color", UiTheme.MUTED)
 	ui_root.add_child(view_label)
@@ -164,6 +164,8 @@ func _process(dt: float) -> void:
 		Mode.OVERWORLD:
 			hud.set_prompts(overworld.prompts())
 			hud.depth_label.text = _depth_readout()
+			hud.show_tag = overworld.player.state == Player.State.AIM
+			hud.anchor = iso.angler_screen_pos() if view_3d else Vector2.INF
 			var idle := overworld.player.state in [Player.State.WALK, Player.State.BOAT]
 			if idle and _grace <= 0.0:
 				if Input.is_action_just_pressed("tackle"):
@@ -185,6 +187,8 @@ func _process(dt: float) -> void:
 		Mode.UNDERWATER:
 			hud.set_prompts(underwater.prompts())
 			hud.depth_label.text = ""
+			hud.show_tag = false
+			hud.anchor = Vector2.INF
 		Mode.MENU:
 			hud.set_prompts([])
 
@@ -235,7 +239,8 @@ func _apply_views() -> void:
 		("3D: " + LOOK_NAMES[look]) if view_3d else "2D slice",
 		GameInput.name_of("toggle_view"), "2D view" if view_3d else "3D view",
 		GameInput.name_of("cycle_look"), GameInput.name_of("time_skip")]
-	view_label.visible = lake_shown and mode != Mode.MENU
+	view_label.visible = lake_shown and mode != Mode.MENU and hud.peek > 0.01
+	view_label.modulate.a = hud.peek
 	power_meter.queue_redraw()
 
 

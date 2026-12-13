@@ -1088,22 +1088,22 @@ func _draw_overlay() -> void:
 		if not lure.swims:
 			state = "on"
 		overlay.draw_string(font, Vector2(W - 140, H - 6), "Bait %s  •  bobber %.1f m" % [state, GameState.bobber_depth_m], HORIZONTAL_ALIGNMENT_RIGHT, 136, 8, Color(1, 1, 1, 0.7))
+	# the fight is read off the reel, bottom right: its ring is line tension, the tick is
+	# where the drag slips, the inner ring is the fish's fight left
+	var rc := Vector2(W - 34, H - 44)
 	if phase == Phase.SNAGGED:
-		_draw_bar(Rect2(140, H - 20, 200, 7), snag_tension, 1.0, 1.0, "Snag")
+		Gauges.reel(overlay, rc, snag_tension, 1.0, 1.0)
 	if phase == Phase.FIGHT and fight:
-		var drag_mark := clampf(fight.drag_frac, 0.0, 1.0)
-		_draw_bar(Rect2(140, H - 20, 200, 7), fight.tension_frac(), drag_mark, 0.85, "Tension")
-		overlay.draw_string(font, Vector2(344, H - 13), "Drag %d%%" % int(round(GameState.drag * 100.0)), HORIZONTAL_ALIGNMENT_LEFT, 80, 8, Color(1, 1, 1) if GameState.drag <= 1.0 else Color(1, 0.5, 0.4))
-		# fish stamina
-		overlay.draw_rect(Rect2(140, H - 29, 200, 3), Color(0, 0, 0, 0.6))
-		overlay.draw_rect(Rect2(140, H - 29, 200 * fight.stamina, 3), Color("7fd1a4"))
-		overlay.draw_string(font, Vector2(96, H - 25), "Fish", HORIZONTAL_ALIGNMENT_RIGHT, 40, 8, Color(1, 1, 1, 0.8))
-		overlay.draw_string(font, Vector2(344, H - 24), "%.0f m" % fight.distance_m, HORIZONTAL_ALIGNMENT_LEFT, 60, 8, Color(1, 1, 1, 0.8))
+		Gauges.reel(overlay, rc, fight.tension_frac(), clampf(fight.drag_frac, 0.0, 1.0), 0.85, fight.stamina)
+		var dcol := Gauges.INK if GameState.drag <= 1.0 else Color("e07a5a")
+		Gauges.ink(overlay, rc + Vector2(-40, 34), "Drag %d%%" % int(round(GameState.drag * 100.0)), 8, dcol, true, HORIZONTAL_ALIGNMENT_CENTER, 80)
+		if hooked:
+			Gauges.ink(overlay, hooked.position + Vector2(10 - cam_x, -6), "%.0f m" % fight.distance_m, 8)
 		if fight.slipping:
-			overlay.draw_string(font, Vector2(190, H - 34), "zzz drag slipping", HORIZONTAL_ALIGNMENT_CENTER, 100, 8, Color(1, 1, 0.7))
+			Gauges.ink(overlay, rc + Vector2(-60, -30), "zzz drag slipping", 8, Color("e9dfb0"), false, HORIZONTAL_ALIGNMENT_RIGHT, 30)
 		if fight.is_jumping() and fight.jump_window > 0.0 and not fight.jump_saved:
 			var txt := "LOWER THE ROD!  [%s]" % GameInput.name_of("rod")
-			overlay.draw_string(font, Vector2(140, 104), txt, HORIZONTAL_ALIGNMENT_CENTER, 200, 12, Color(1, 0.9, 0.3))
+			Gauges.ink(overlay, Vector2(140, 104), txt, 12, Color("f0d98a"), true, HORIZONTAL_ALIGNMENT_CENTER, 200)
 	if phase == Phase.BITE:
 		var pulse := 0.6 + 0.4 * sin(_t * 20.0)
 		overlay.draw_string(font, bait_point() + Vector2(-20 - cam_x, -16), "!", HORIZONTAL_ALIGNMENT_CENTER, 40, 16, Color(1, 0.9, 0.3, pulse))
