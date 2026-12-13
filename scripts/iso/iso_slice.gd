@@ -295,7 +295,7 @@ func _build_cover() -> void:
 					rock.rotation.y = _rng.randf() * TAU
 			"wood":
 				if i % 5 == 0:
-					var top := maxf(UnderwaterView.SURF_Y + 4.0, by - 1.6 * UnderwaterView.PPM_V)
+					var top := maxf(UnderwaterView.SURF_Y + 4.0, by - 1.6 * uw.vppm)
 					var a := px(Vector2(x - 10, by), _rng.randf_range(-1.2, 0.2))
 					var b := px(Vector2(x + 14, top), a.z - 0.3)
 					_stick(scene, a, b, 0.045, Color(0.36, 0.28, 0.2))
