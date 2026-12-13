@@ -154,6 +154,7 @@ func build() -> void:
 	Paper.text(c, Vector2(14, 226), "%s pick   ·   %s / %s shelf   ·   %s buy   ·   %s close" % [
 		GameInput.name_of("move"), GameInput.name_of("drag_down"), GameInput.name_of("drag_up"),
 		GameInput.name_of("accept"), GameInput.name_of("cancel")], 7, Paper.INK_SOFT)
+	Paper.print_type(c, UiTheme.slab_font(), UiTheme.slab_font(true))   # a printed catalog, not a journal
 
 
 func _card(c: Control, slot: int, e: Dictionary) -> Button:

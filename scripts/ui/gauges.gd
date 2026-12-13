@@ -120,9 +120,9 @@ static func tension_ring(ci: CanvasItem, c: Vector2, r: float, frac: float, mark
 	ci.draw_line(c + dm * (r - 3.0), c + dm * (r + 3.0), INK, 1.2, true)
 
 
-## Text written straight on the picture, with a soft shadow so it reads on anything.
+## Text on the picture (printed, the HUD's sans), with a soft shadow so it reads on anything.
 static func ink(ci: CanvasItem, pos: Vector2, s: String, size := 8, col := INK, bold := false, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0) -> void:
-	var font := UiTheme.title_font() if bold else UiTheme.body_font()
+	var font := UiTheme.hud_font(bold)
 	for o in [Vector2(0.6, 0.8), Vector2(-0.4, 0.8), Vector2(0.6, -0.2)]:
 		ci.draw_string(font, pos + o, s, align, width, size, Color(SHADOW, SHADOW.a * col.a))
 	ci.draw_string(font, pos, s, align, width, size, col)
@@ -170,7 +170,7 @@ static func glyph(ci: CanvasItem, pos: Vector2, label: String, alpha := 1.0, siz
 static func prompt_row_width(pairs: Array, size := 8) -> float:
 	var w := 0.0
 	for p in pairs:
-		w += glyph_width(GameInput.name_of(p[0])) + 3.0 + UiTheme.body_font().get_string_size(p[1], HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + 10.0
+		w += glyph_width(GameInput.name_of(p[0])) + 3.0 + UiTheme.hud_font().get_string_size(p[1], HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + 10.0
 	return maxf(0.0, w - 10.0)
 
 
@@ -179,4 +179,4 @@ static func prompt_row(ci: CanvasItem, pos: Vector2, pairs: Array, alpha := 1.0,
 	for p in pairs:
 		x += glyph(ci, Vector2(x, pos.y), GameInput.name_of(p[0]), alpha) + 3.0
 		ink(ci, Vector2(x, pos.y + 2.8), p[1], size, Color(INK, alpha))
-		x += UiTheme.body_font().get_string_size(p[1], HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + 10.0
+		x += UiTheme.hud_font().get_string_size(p[1], HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + 10.0

@@ -73,7 +73,7 @@ func _ready() -> void:
 	depth_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	# messages, written across the top
 	toast_label = _ink_label(Vector2(20, 18), Vector2(440, 14), 9)
-	toast_label.add_theme_font_override("font", UiTheme.title_font())
+	toast_label.add_theme_font_override("font", UiTheme.hud_font(true))
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	toast_label.modulate.a = 0.0
 	GameState.cash_changed.connect(func(_c): _cash_t = SHOW_FOR)
@@ -81,6 +81,7 @@ func _ready() -> void:
 
 func _ink_label(pos: Vector2, sz: Vector2, font_size: int) -> Label:
 	var l := Paper.text(self, pos, "", font_size, Gauges.INK)
+	l.add_theme_font_override("font", UiTheme.hud_font())
 	l.size = sz
 	l.add_theme_color_override("font_shadow_color", Gauges.SHADOW)
 	l.add_theme_constant_override("shadow_offset_x", 0)

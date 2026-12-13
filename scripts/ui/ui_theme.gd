@@ -28,16 +28,51 @@ static func title_font() -> Font:
 	return _font(FONT_TITLE)
 
 
-## Printed type, for things that are printed rather than written (the watch's date,
-## the letters on the controller buttons): Godot's built-in sans for now, until the
-## printed faces are picked.
-static func print_font() -> Font:
-	if not _fonts.has("print"):
+## Printed type (Booker, 2026-12-13): his handwriting only where someone wrote it
+## (journals, the tackle box note, the bait tag); printed faces everywhere else.
+##  - hud_font: Nunito, a soft rounded sans for the HUD, messages and prompt labels
+##  - stamp_font: Barlow Condensed, for numbers and letters stamped or printed on
+##    things (the watch's date wheel, controller buttons, the depth finder)
+##  - slab_font: Zilla Slab, for print (the bait shop catalog, packaging, map names)
+## All three are SIL Open Font License (assets/fonts/licenses).
+const FONT_HUD := "res://assets/fonts/Nunito-Variable.ttf"
+const FONT_STAMP := "res://assets/fonts/BarlowCondensed-SemiBold.ttf"
+const FONT_SLAB := "res://assets/fonts/ZillaSlab-Medium.ttf"
+const FONT_SLAB_BOLD := "res://assets/fonts/ZillaSlab-SemiBold.ttf"
+
+
+static func hud_font(bold := false) -> Font:
+	var key := "hud_b" if bold else "hud"
+	if not _fonts.has(key):
 		var fv := FontVariation.new()
-		fv.base_font = ThemeDB.fallback_font
-		fv.variation_embolden = 0.6
-		_fonts["print"] = fv
-	return _fonts["print"]
+		fv.base_font = _plain(FONT_HUD)
+		fv.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 800 if bold else 600}
+		_fonts[key] = fv
+	return _fonts[key]
+
+
+static func stamp_font() -> Font:
+	return _plain(FONT_STAMP)
+
+
+static func slab_font(bold := false) -> Font:
+	return _plain(FONT_SLAB_BOLD if bold else FONT_SLAB)
+
+
+## (the watch and buttons: kept for callers from before the printed faces were in)
+static func print_font() -> Font:
+	return stamp_font()
+
+
+static func _plain(path: String) -> Font:
+	if not _fonts.has(path):
+		var f: Font = ThemeDB.fallback_font
+		if ResourceLoader.exists(path):
+			var ff := (load(path) as FontFile).duplicate() as FontFile
+			ff.fallbacks = [ThemeDB.fallback_font]
+			f = ff
+		_fonts[path] = f
+	return _fonts[path]
 
 
 static func _font(path: String) -> Font:

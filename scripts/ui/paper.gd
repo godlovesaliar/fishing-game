@@ -69,6 +69,16 @@ static func text(parent: Control, pos: Vector2, s: String, size := 9, color := I
 	return l
 
 
+## Re-sets every Label and Button under `root` in printed type (the bait shop's
+## catalog): `bold` text (made with the handwriting's Black face) gets the bold face.
+static func print_type(root: Node, regular: Font, bold: Font) -> void:
+	var hb := UiTheme.title_font()
+	for n in root.find_children("*", "", true, false):
+		if n is Label or n is Button:
+			var cur: Font = (n as Control).get_theme_font("font")
+			(n as Control).add_theme_font_override("font", bold if cur == hb else regular)
+
+
 ## Ruled lines (and an optional red margin) across a page.
 static func ruled(parent: Control, rect: Rect2, first_y := LINE0, step := STEP, margin := true) -> void:
 	var y := first_y
