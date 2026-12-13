@@ -94,6 +94,32 @@ class Mesh:
             faces.append(self.bm.faces.new((ring0[k], ring0[(k + 1) % n], ring1[(k + 1) % n], ring1[k])))
         self._paint(ring0 + ring1, mat)
 
+    def sweep(self, pts, r, mat, segs=10):
+        """One smooth round wire along pts (no seams between pieces)."""
+        pts = [Vector(p) for p in pts]
+        rings = []
+        for i, p in enumerate(pts):
+            t = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized()
+            q = Vector((0, 0, 1)).rotation_difference(t).to_matrix()
+            rings.append([self.bm.verts.new(p + q @ Vector((r * math.cos(a), r * math.sin(a), 0))) for a in [math.tau * k / segs for k in range(segs)]])
+        for r0, r1 in zip(rings, rings[1:]):
+            for k in range(segs):
+                self.bm.faces.new((r0[k], r0[(k + 1) % segs], r1[(k + 1) % segs], r1[k]))
+        self.bm.faces.new(rings[0][::-1])
+        self.bm.faces.new(rings[-1])
+        self._paint([v for rg in rings for v in rg], mat)
+
+    def prism_y(self, pts, y0, y1, mat):
+        """A flat shape drawn in the XZ plane (pts: (x, z)), given thickness along Y."""
+        a = [self.bm.verts.new((x, y0, z)) for x, z in pts]
+        b = [self.bm.verts.new((x, y1, z)) for x, z in pts]
+        self.bm.faces.new(a[::-1])
+        self.bm.faces.new(b)
+        n = len(pts)
+        for k in range(n):
+            self.bm.faces.new((a[k], a[(k + 1) % n], b[(k + 1) % n], b[k]))
+        self._paint(a + b, mat)
+
     def build(self, origin=(0, 0, 0), smooth=False):
         bmesh.ops.translate(self.bm, vec=-Vector(origin), verts=self.bm.verts)
         bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
@@ -111,6 +137,10 @@ class Mesh:
 
 
 def spinning(body_c, acc_c):
+    """Shaped after real spinning reels: a swept stem, a round gearbox with a side cover,
+    a rotor with two stout arms, a thick bail wire with a line roller, a skirted spool,
+    a big drag knob and a crank with a round knob. Keep the foot, the spool's span along
+    X (0.036 to 0.068) and the handle knob where they are: fishing_rod.gd leans on them."""
     body = material("R_Body", body_c, 0.45, 0.3)
     acc = material("R_Accent", acc_c, 0.4, 0.3)
     steel = material("R_Steel", (0.72, 0.72, 0.70), 0.3, 0.9)
@@ -118,41 +148,59 @@ def spinning(body_c, acc_c):
     line = material("R_Line", (0.86, 0.88, 0.80), 0.5)
     obs = []
     b = Mesh("Body")
-    b.box((-0.034, -0.0075, 0.096), (0.048, 0.0075, 0.102), body)       # foot on the rod
-    b.box((-0.012, -0.0055, 0.024), (0.006, 0.0055, 0.098), body)       # stem
-    b.cyl("X", -0.046, 0.012, (0, 0, 0), 0.026, body, 24)               # gearbox
-    b.cyl("X", -0.056, -0.046, (0, 0, 0), 0.019, body, 24, r2=0.025)
-    b.cyl("Y", -0.032, 0.032, (-0.018, 0, 0), 0.0065, steel, 12)        # handle shaft through the body
+    b.box((-0.034, -0.0075, 0.096), (0.048, 0.0075, 0.102), body)        # foot on the rod
+    # the stem: one swept, flat arm from the foot down and back to the gearbox
+    prof = []
+    for k in range(9):
+        t = k / 8
+        prof.append((0.012 - 0.030 * t + 0.010 * math.sin(t * math.pi), 0.097 - 0.072 * t))   # front edge
+    for k in range(9):
+        t = 1 - k / 8
+        prof.append((-0.006 - 0.034 * t + 0.008 * math.sin(t * math.pi), 0.097 - 0.074 * t))  # back edge
+    b.prism_y(prof, -0.0055, 0.0055, body)
+    # gearbox: a round housing with side covers, a nose running forward to the rotor
+    b.cyl("Y", -0.017, 0.017, (-0.022, 0, -0.002), 0.029, body, 32)
+    for s_ in (-1, 1):
+        b.cyl("Y", s_ * 0.017, s_ * 0.020, (-0.022, 0, -0.002), 0.024, acc, 32)
+    b.cyl("X", -0.022, 0.014, (0, 0, 0), 0.021, body, 28)
+    b.cyl("X", -0.056, -0.040, (0, 0, -0.002), 0.012, body, 20, r2=0.02)  # tail
+    b.cyl("Y", -0.032, 0.032, (-0.018, 0, 0), 0.0065, steel, 12)         # handle shaft
     obs.append(b.build(smooth=True))
     r = Mesh("Rotor")
-    r.cyl("X", 0.012, 0.036, (0, 0, 0), 0.027, acc, 24, r2=0.024)
-    for s in (-1, 1):                                                     # bail arms
-        r.box((0.026, -0.004, s * 0.027 - 0.003), (0.040, 0.004, s * 0.027 + 0.003), acc)
-    pts = [(0.052, 0.03 * math.sin(a), 0.03 * math.cos(a)) for a in [math.pi * k / 10 for k in range(11)]]
-    for p0, p1 in zip(pts, pts[1:]):                                      # the bail wire, round the front
-        r.tube(p0, p1, 0.0012, steel)
-    r.tube((0.038, 0, 0.03), pts[0], 0.0012, steel)
-    r.tube((0.038, 0, -0.03), pts[-1], 0.0012, steel)
+    r.cyl("X", 0.012, 0.038, (0, 0, 0), 0.026, acc, 28, r2=0.024)
+    # two stout rotor arms reaching forward past the spool's rear, a bail wire between
+    for s_ in (-1, 1):
+        r.box((0.020, -0.0055, s_ * 0.022 - 0.004), (0.050, 0.0055, s_ * 0.022 + 0.004), acc)
+        r.box((0.040, -0.0055, s_ * 0.026 - 0.0035), (0.052, 0.0055, s_ * 0.031 + 0.0035), acc)
+    arc = [(0.050, 0.0, 0.031)]
+    for k in range(17):
+        a = math.pi * k / 16
+        arc.append((0.055 + 0.014 * math.sin(a), -0.037 * math.sin(a), 0.031 * math.cos(a)))   # (round the near side)
+    arc.append((0.050, 0.0, -0.031))
+    r.sweep(arc, 0.0026, steel, 12)
+    r.cyl("Y", -0.004, 0.004, (0.052, 0, 0.031), 0.0035, steel, 12)       # line roller
     obs.append(r.build(smooth=True))
     sp = Mesh("Spool")
     sp.cyl("X", 0.036, 0.068, (0, 0, 0), SPIN_ARBOR, acc, 24)
-    sp.cyl("X", 0.036, 0.040, (0, 0, 0), 0.0245, acc, 28)
-    sp.cyl("X", 0.064, 0.068, (0, 0, 0), SPIN_LIP + 0.001, steel, 28, r2=SPIN_LIP)
+    sp.cyl("X", 0.028, 0.040, (0, 0, 0), 0.0265, acc, 32)                 # skirt over the rotor's nose
+    sp.cyl("X", 0.039, 0.041, (0, 0, 0), 0.025, steel, 32)
+    sp.cyl("X", 0.064, 0.068, (0, 0, 0), SPIN_LIP + 0.0015, steel, 32, r2=SPIN_LIP)
     obs.append(sp.build(smooth=True))
     ln = Mesh("Line")
-    ln.cyl("X", 0.0405, 0.0635, (0, 0, 0), 1.0, line, 32)
+    ln.cyl("X", 0.0410, 0.0635, (0, 0, 0), 1.0, line, 32)
     obs.append(ln.build(smooth=True))
     dg = Mesh("Drag")
-    dg.cyl("X", 0.068, 0.080, (0, 0, 0), 0.011, dark, 20, r2=0.0095)
+    dg.cyl("X", 0.068, 0.083, (0, 0, 0), 0.0135, dark, 24, r2=0.011)
     for k in range(8):
         a = math.tau * k / 8
-        c = (0.074, 0.0105 * math.cos(a), 0.0105 * math.sin(a))
-        dg.box((c[0] - 0.005, c[1] - 0.0012, c[2] - 0.0012), (c[0] + 0.005, c[1] + 0.0012, c[2] + 0.0012), dark)
+        c = (0.076, 0.0128 * math.cos(a), 0.0128 * math.sin(a))
+        dg.box((c[0] - 0.006, c[1] - 0.0016, c[2] - 0.0016), (c[0] + 0.006, c[1] + 0.0016, c[2] + 0.0016), dark)
     obs.append(dg.build())
     h = Mesh("Handle")
     hy = -0.034
-    h.box((-0.021, hy - 0.004, -0.004), (-0.015, hy, 0.048), steel)       # crank arm, up from the shaft
-    h.cyl("Y", hy - 0.004, hy - 0.022, (-0.018, 0, 0.046), 0.0065, dark, 14)
+    h.box((-0.0225, hy - 0.005, -0.006), (-0.0135, hy, 0.048), body)      # crank arm, up from the shaft
+    h.cyl("Y", hy - 0.005, hy - 0.008, (-0.018, 0, 0.046), 0.003, steel, 10)
+    h.cyl("Y", hy - 0.008, hy - 0.022, (-0.018, 0, 0.046), 0.010, dark, 20, r2=0.0085)   # round knob
     obs.append(h.build(origin=(-0.018, hy, 0), smooth=True))
     return obs
 
