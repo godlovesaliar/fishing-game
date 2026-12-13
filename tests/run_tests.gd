@@ -63,7 +63,7 @@ func _initialize() -> void:
 	var mono10: LineData = load("res://data/lines/mono_10.tres")
 	check(ReelView.capacity_for(spin_r, mono6) > ReelView.capacity_for(cast_r, mono6), "a spinning reel holds more line than a baitcaster")
 	check(ReelView.capacity_for(spin_r, mono6) > ReelView.capacity_for(spin_r, mono10), "heavier line fills the reel sooner")
-	check(ReelView.capacity_for(spin_r, mono10) > ReelView.capacity_for(spin_r, braid10), "a reel holds less braid than mono (Booker's rule)")
+	check(ReelView.capacity_for(spin_r, braid10) > ReelView.capacity_for(spin_r, mono10), "a reel holds more braid than mono of the same strength")
 	var gs = root.get_node("GameState")
 	var full: float = gs.spooled_m()
 	gs.wear_line(0.3)

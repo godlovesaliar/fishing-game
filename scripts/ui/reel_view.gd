@@ -39,13 +39,13 @@ static func make(reel: ReelData, line: LineData, px: Vector2) -> ReelView:
 
 
 ## How much line a reel holds (m). Spinning reels hold more than baitcasters; heavier
-## line takes more room; braid holds less than mono or fluoro (Booker's rule).
+## line takes more room; braid is thinner for its strength, so more of it fits.
 static func capacity_for(reel: ReelData, line: LineData) -> float:
 	var base := 160.0 if reel == null or reel.reel_type == "spinning" else 120.0
 	var lb := line.strength_lb if line else 6.0
 	var k := pow(6.0 / maxf(lb, 1.0), 0.6)
 	if line and line.line_type == "braid":
-		k *= 0.75
+		k *= 1.3
 	return base * k
 
 
