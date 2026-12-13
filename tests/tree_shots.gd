@@ -57,6 +57,15 @@ func _run() -> void:
 				iso.trees._show(l)
 				await _frames(4)
 				await _shot("trees%s_%s_lod%d" % [tag, sname, l])
+			# and halfway through the cross-fade between them
+			iso.trees._show(0)
+			for n in iso.trees._levels[1]:
+				n.visible = true
+			iso.trees._mats[0].set_shader_parameter("dither_to", 0.5)
+			iso.trees._mats[1].set_shader_parameter("dither_from", 0.5)
+			await _frames(4)
+			await _shot("trees%s_%s_lodmix" % [tag, sname])
+			iso.trees._show(1)
 			iso.trees.set_process(true)
 		if season == seasons[0] and not quick:
 			# turned around, so the far side of the trees gets a look too

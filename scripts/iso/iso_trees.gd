@@ -35,8 +35,12 @@ const CEDARS := ["CedarA", "CedarB"]
 const FALL := {"maple": [0, 1, 3, 1], "oak": [4, 5, 3, 4], "birch": [2, 2, 5], "shrub": [0, 3, 4]}
 
 var world: IsoWorld
-var material: ShaderMaterial
+var material: ShaderMaterial          # the shadow casters' copy; the levels have their own (for the cross-fade)
+var _mats: Array[ShaderMaterial] = []
 var lod := -1
+var _fade_from := -1      # the level fading out while `lod` fades in, or -1
+var _fade := 0.0
+const FADE_TIME := 0.45
 var _meshes := {}        # "RedMapleA_full" -> [Mesh, Mesh, Mesh]
 var _batches := {}       # mesh key -> {"x": [Transform3D], "c": [Color]}
 var _levels: Array = [[], []]   # the MultiMeshInstance3Ds of each level of detail
@@ -53,6 +57,8 @@ func build(w: IsoWorld) -> void:
 	material = ShaderMaterial.new()
 	material.shader = load("res://assets/shaders/tree.gdshader")
 	material.set_shader_parameter("snow", float(w.pal["snow"]))
+	for l in CHUNKS.size():
+		_mats.append(material.duplicate())
 	_plant()
 	for key in _batches:
 		for l in 2:
@@ -82,17 +88,35 @@ func _add_shadows() -> void:
 	_batches.clear()
 
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
 	if world == null or world.camera == null:
+		return
+	if _fade_from >= 0:
+		# One level dissolves into the other through a dither pattern, each drawing the
+		# pixels the other leaves out, so a tree never pops or goes see-through.
+		_fade += dt / FADE_TIME
+		var edge := 1.0 - clampf(_fade, 0.0, 1.0)
+		_mats[_fade_from].set_shader_parameter("dither_to", edge)
+		_mats[lod].set_shader_parameter("dither_from", edge)
+		if _fade >= 1.0:
+			_show(lod)
 		return
 	var want := _lod_for(world.camera.size, lod)
 	if want != lod:
-		_show(want)
+		_fade_from = lod
+		_fade = 0.0
+		lod = want
+		_mats[lod].set_shader_parameter("dither_from", 1.0)
+		for n: MultiMeshInstance3D in _levels[lod]:
+			n.visible = true
 
 
 func _show(level: int) -> void:
 	lod = level
+	_fade_from = -1
 	for l in _levels.size():
+		_mats[l].set_shader_parameter("dither_from", 0.0)
+		_mats[l].set_shader_parameter("dither_to", 2.0)
 		for n: MultiMeshInstance3D in _levels[l]:
 			n.visible = l == level
 
@@ -263,7 +287,7 @@ func _spawn(mesh: Mesh, xforms: Array, colors: Array, chunk: float, level: int) 
 		mm.custom_aabb = AABB(Vector3(cell.x * chunk - 2.0, -1.0, cell.y * chunk - 2.0), Vector3(chunk + 4.0, 7.0, chunk + 4.0))
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
-		mmi.material_override = material
+		mmi.material_override = material if level < 0 else _mats[level]
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if level < 0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mmi)
 		if level >= 0:

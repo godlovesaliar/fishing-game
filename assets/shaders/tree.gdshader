@@ -8,6 +8,13 @@ shader_type spatial;
 uniform float snow = 0.0;                 // 0 none, 1 winter: settles on whatever faces up
 uniform vec3 snow_color = vec3(0.92, 0.94, 0.98);
 uniform float sway = 1.0;                 // how far the crowns move in the wind
+// Cross-fade between levels of detail: a pixel is drawn only where the screen's
+// dither pattern falls in [dither_from, dither_to). The level fading out and the one
+// fading in take complementary halves, so together they always cover every pixel.
+uniform float dither_from = 0.0;
+uniform float dither_to = 2.0;
+
+const float BAYER[16] = float[](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
 
 void vertex() {
 	// Colors are used as picked (sRGB numbers), like the rest of the 3D world.
@@ -26,6 +33,10 @@ void vertex() {
 }
 
 void fragment() {
+	float d = (BAYER[(int(FRAGCOORD.x) & 3) + (int(FRAGCOORD.y) & 3) * 4] + 0.5) / 16.0;
+	if (d < dither_from || d >= dither_to) {
+		discard;
+	}
 	ALBEDO = COLOR.rgb;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
