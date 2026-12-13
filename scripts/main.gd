@@ -165,6 +165,7 @@ func _process(dt: float) -> void:
 			hud.set_prompts(overworld.prompts())
 			hud.depth_label.text = _depth_readout()
 			hud.show_tag = overworld.player.state == Player.State.AIM
+			hud.fishing = false
 			hud.anchor = iso.angler_screen_pos() if view_3d else Vector2.INF
 			var idle := overworld.player.state in [Player.State.WALK, Player.State.BOAT]
 			if idle and _grace <= 0.0:
@@ -188,6 +189,7 @@ func _process(dt: float) -> void:
 			hud.set_prompts(underwater.prompts())
 			hud.depth_label.text = ""
 			hud.show_tag = false
+			hud.fishing = true
 			hud.anchor = Vector2.INF
 		Mode.MENU:
 			hud.set_prompts([])

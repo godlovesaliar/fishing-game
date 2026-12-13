@@ -1110,7 +1110,9 @@ func _draw_overlay() -> void:
 		overlay.draw_string(font, pos + Vector2(1, 1), tp.text, HORIZONTAL_ALIGNMENT_CENTER, 40, 8, Color(0, 0, 0, 1.0 - k))
 		overlay.draw_string(font, pos, tp.text, HORIZONTAL_ALIGNMENT_CENTER, 40, 8, Color(1, 0.95, 0.6, 1.0 - k))
 	# depth of the lure (on-screen scale is enough without a depth finder)
-	if phase == Phase.RETRIEVE and not lure.uses_bobber:
+	# (only when the bottom under the lure is off the bottom of the screen: otherwise you
+	# can see the depth for yourself)
+	if phase == Phase.RETRIEVE and not lure.uses_bobber and bottom_y(lure_pos.x) > H - 2.0:
 		var d := (lure_pos.y - SURF_Y) / vppm
 		Gauges.ink(overlay, Vector2(W - 186, H - 6), "Lure %.1f m" % d, 8, Color(Gauges.INK, 0.8), false, HORIZONTAL_ALIGNMENT_RIGHT, 88)
 	if lure.uses_bobber and phase == Phase.RETRIEVE:

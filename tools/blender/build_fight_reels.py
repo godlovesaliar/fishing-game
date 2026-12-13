@@ -23,8 +23,8 @@ ROOT = globals().get("ROOT", os.path.dirname(os.path.dirname(os.path.dirname(os.
 OUT = os.path.join(ROOT, "assets", "models", "reels")
 
 # arbor and lip radii the game reads (keep in step with scripts/ui/reel_view.gd)
-SPIN_ARBOR, SPIN_LIP = 0.0135, 0.0225
-CAST_ARBOR, CAST_LIP = 0.0095, 0.0185
+SPIN_ARBOR, SPIN_LIP = 0.0075, 0.0225
+CAST_ARBOR, CAST_LIP = 0.0055, 0.0185
 
 
 def srgb(c):

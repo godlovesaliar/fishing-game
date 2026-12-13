@@ -12,7 +12,7 @@ const JOG_MULT := 1.8           # jogging speed over walking
 const JOG_DRAIN := 3.0          # and how many times the energy it burns
 const JOG_MIN_ENERGY := 5.0     # too worn out to jog below this
 const WALK_SPEED := 30.0   # px/s: an unhurried stroll (was 62, which read as a jog)
-const POWER_SPEED := 1.1
+const POWER_SPEED := 0.94   # (15% slower than 1.1: easier to stop where you want)
 const MIN_CAST := 28.0
 
 var map: LakeMap

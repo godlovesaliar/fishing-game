@@ -1062,21 +1062,24 @@ func _draw_lines() -> void:
 		var dist: float = p.cast_distance(p.power) / LakeMap.TILE
 		var max_d: float = p.cast_distance(1.0) / LakeMap.TILE
 		var dir := Vector3(p.aim_dir.x, 0, p.aim_dir.y)
+		# drawn bright and wide with a dark edge under it, so it reads on dark water
 		var steps := int(max_d / 0.4)
 		for i in steps:
 			var d0 := i * 0.4 + 0.2
-			var col := Color(1, 1, 1, 0.9) if d0 < dist else Color(1, 1, 1, 0.25)
+			var lit := d0 < dist
 			var q := origin + dir * d0
 			q.y = 0.05
-			_seg(q, q + dir * 0.18, col)
+			_seg(q, q + dir * 0.2, Color(0.08, 0.07, 0.05, 0.55 if lit else 0.25), 0.13)
+			_seg(q, q + dir * 0.2, Color(1, 0.97, 0.85, 1.0) if lit else Color(1, 1, 1, 0.35), 0.075)
 		var land := origin + dir * dist
-		land.y = 0.04
+		land.y = 0.06
 		var water: bool = map.is_water(LakeMap.to_tile(to_px(land)))
-		var mc := Color(0.6, 1.0, 0.7) if water else Color(1.0, 0.5, 0.4)
-		for i in 16:
-			var a0 := TAU * i / 16.0
-			var a1 := TAU * (i + 1) / 16.0
-			_seg(land + Vector3(cos(a0), 0, sin(a0)) * 0.25, land + Vector3(cos(a1), 0, sin(a1)) * 0.25, mc)
+		var mc := Color(0.75, 1.0, 0.8) if water else Color(1.0, 0.55, 0.45)
+		for ring in [[0.32, Color(0.08, 0.07, 0.05, 0.6), 0.13], [0.32, mc, 0.075], [0.08, mc, 0.07]]:
+			for i in 20:
+				var a0 := TAU * i / 20.0
+				var a1 := TAU * (i + 1) / 20.0
+				_seg(land + Vector3(cos(a0), 0, sin(a0)) * ring[0], land + Vector3(cos(a1), 0, sin(a1)) * ring[0], ring[1], ring[2])
 	elif p.state == Player.State.FLIGHT:
 		if not have:
 			lines.surface_begin(Mesh.PRIMITIVE_TRIANGLES)

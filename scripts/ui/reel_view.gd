@@ -10,9 +10,9 @@ extends TextureRect
 
 const MODEL_DIR := "res://assets/models/reels/"
 ## Arbor (empty) and lip (full) radii, in step with build_fight_reels.py.
-const SPIN_ARBOR := 0.0135
+const SPIN_ARBOR := 0.0075
 const SPIN_LIP := 0.0225
-const CAST_ARBOR := 0.0095
+const CAST_ARBOR := 0.0055
 const CAST_LIP := 0.0185
 const LINE_COLORS := {"mono": Color("d8dcc8"), "fluorocarbon": Color("c9d6d4"), "braid": Color("56704a")}
 
@@ -41,9 +41,11 @@ static func make(reel: ReelData, line: LineData, px: Vector2) -> ReelView:
 ## How much line a reel holds (m). Spinning reels hold more than baitcasters; heavier
 ## line takes more room; braid is thinner for its strength, so more of it fits.
 static func capacity_for(reel: ReelData, line: LineData) -> float:
-	var base := 160.0 if reel == null or reel.reel_type == "spinning" else 120.0
+	# (game scale, not tackle-shop scale: a long cast on the pond is ~25 m, and that has
+	# to show plainly on the spool)
+	var base := 60.0 if reel == null or reel.reel_type == "spinning" else 48.0
 	var lb := line.strength_lb if line else 6.0
-	var k := pow(6.0 / maxf(lb, 1.0), 0.6)
+	var k := pow(6.0 / maxf(lb, 1.0), 0.35)
 	if line and line.line_type == "braid":
 		k *= 1.3
 	return base * k
@@ -115,8 +117,8 @@ func _apply(delta_m: float) -> void:
 	var r_arbor := SPIN_ARBOR if _spinning else CAST_ARBOR
 	var r_lip := SPIN_LIP if _spinning else CAST_LIP
 	var on_reel := clampf(spooled_m - _shown_out, 0.0, capacity_m)
-	# line volume goes with the square of the radius
-	var r := sqrt(r_arbor * r_arbor + (r_lip * r_lip - r_arbor * r_arbor) * on_reel / maxf(capacity_m, 1.0))
+	# (straight in the radius rather than true to line volume, so a cast reads plainly)
+	var r := lerpf(r_arbor, r_lip, on_reel / maxf(capacity_m, 1.0))
 	if _parts.has("Line"):
 		var ln: MeshInstance3D = _parts["Line"]
 		ln.visible = on_reel > 0.05

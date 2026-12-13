@@ -24,6 +24,7 @@ var toast_label: Label
 ## whether the bait tag should be up (aiming a cast).
 var anchor := Vector2.INF
 var show_tag := false
+var fishing := false   # in the side view: the reel shows the gear there, so no bait tag
 ## 0..1: how far the "stand still and everything fades in" view is showing.
 var peek := 0.0
 
@@ -118,7 +119,7 @@ func _process(dt: float) -> void:
 			_lure_pic.position = Vector2(16, 2)
 			_tag.add_child(_lure_pic)
 	_tag_name.text = ("%s  x%d" % [lure.display_name, GameState.lure_count(lure.id)]) if lure else "No lure"
-	var tag_a := maxf(peek, 1.0 if show_tag else minf(_lure_t, 1.0))
+	var tag_a := 0.0 if fishing else maxf(peek, 1.0 if show_tag else minf(_lure_t, 1.0))
 	_tag.modulate.a = move_toward(_tag.modulate.a, tag_a, dt * 5.0)
 	_tag.visible = _tag.modulate.a > 0.01
 	if _toast_t > 0.0:

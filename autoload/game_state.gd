@@ -32,7 +32,7 @@ var use_leader := false               # tie on a wire leader (uses one when the 
 ## (ReelView.capacity_for); casts, fish and snags wear the line near the knot, which
 ## makes it weaker until you retie; every retie or lure change cuts a little off, and
 ## break-offs take more, until the spool is short and wants respooling from a roll.
-const ROLL_M := 330.0          # one roll of line spools a reel about twice
+const ROLL_M := 150.0          # one roll of line spools a reel two or three times
 const RETIE_CUT_M := 0.6       # line cut off by a retie (or a lure change)
 const RETIE_MIN := 2.0         # game minutes a retie takes
 const RESPOOL_MIN := 10.0
