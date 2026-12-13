@@ -1,16 +1,27 @@
 class_name TackleMenu
 extends MenuBase
-## The tackle box, open: a tray of compartments, one per lure or bait you own, each
-## showing the lure and how many (the one on your line is marked); beside it the rod
-## rack, the wire leader, bobber depth for live bait, and the drag.
+## The tackle box, as a real box on your lap (TackleBoxView): it opens when the menu
+## does, lures sit in the compartments of the cantilever trays, live bait in the well at
+## the bottom. Moving down into the lower trays or the well lifts the trays further out
+## to get at them. The chosen compartment gets a pencil ring and its lure lifts out.
+## A note taped beside the box says what it is and holds the rods, wire leader, bobber
+## depth and drag. Gamepad first: the D-pad / stick picks, Cross puts a lure on.
 
-const COLS := 4
-const ROWS := 3
-const CELL := Vector2(66, 56)
+## (the same order as TackleBoxView's trays)
+enum { FAR_UPPER, FAR_LOWER, NEAR_LOWER, NEAR_UPPER }
+## Rows of compartments, top of the screen to the bottom: [tray (-1 = well), row].
+const ROWS := [[FAR_UPPER, 0], [FAR_UPPER, 1], [FAR_LOWER, 0], [FAR_LOWER, 1], [-1, 0],
+	[NEAR_LOWER, 1], [NEAR_LOWER, 0], [NEAR_UPPER, 1], [NEAR_UPPER, 0]]
+## The order lures fill the trays in: nearest and easiest to reach first.
+const FILL := [[NEAR_UPPER, 0], [NEAR_UPPER, 1], [FAR_UPPER, 0], [FAR_UPPER, 1],
+	[NEAR_LOWER, 0], [NEAR_LOWER, 1], [FAR_LOWER, 0], [FAR_LOWER, 1]]
 
-var _info: Label
-var _info_name: Label
-var _views: Array = []
+var view: TackleBoxView
+var _spots := {}            # Vector3i -> LureData
+var _note: Control
+var _note_lines: Array = [] # [kind, id] for the note's pickable lines: rods, leader, bobber
+var _cur := {}              # {"spot": Vector3i} or {"line": index}
+var _marks: Control
 
 
 func title() -> String:
@@ -18,112 +29,275 @@ func title() -> String:
 
 
 func page_size() -> Vector2:
-	return Vector2(452, 240)
+	return Vector2(480, 270)
+
+
+func _layout() -> void:
+	reset_size()
+	size = page_size()
+	position = Vector2.ZERO
+	_add_backdrop()
 
 
 func build() -> void:
 	var c := canvas
-	# the box: moulded plastic, a lid strip with the latch, the tray inside
-	Paper.panel(c, Rect2(0, 0, 452, 240), Paper.box(Paper.PLASTIC, Color("22343b"), 2, 8, true))
-	Paper.panel(c, Rect2(0, 0, 452, 24), Paper.box(Paper.PLASTIC.lightened(0.12), Color("22343b"), 2, 8))
-	Paper.panel(c, Rect2(210, 16, 32, 10), Paper.box(Color("c9c9c2"), Color("22343b"), 1, 2))
-	Paper.text(c, Vector2(12, 2), "Tackle Box", 14, Paper.PAPER, true)
-	Paper.text(c, Vector2(300, 6), "Drag %d%%   (%s / %s)" % [int(round(GameState.drag * 100)), GameInput.name_of("drag_down"), GameInput.name_of("drag_up")], 8, Paper.PAPER)
-	var tray := Rect2(8, 30, COLS * (CELL.x + 4) + 4, ROWS * (CELL.y + 4) + 4)
-	Paper.panel(c, tray, Paper.box(Paper.PLASTIC_DARK, Color("22343b"), 1, 4))
-	var owned: Array = DB.sorted_lures().filter(func(l): return GameState.lure_count(l.id) > 0)
-	_views.clear()
-	for i in COLS * ROWS:
-		var r := Rect2(tray.position + Vector2(4 + (i % COLS) * (CELL.x + 4), 4 + (i / COLS) * (CELL.y + 4)), CELL)
-		if i >= owned.size():
-			Paper.panel(c, r, Paper.box(Paper.PLASTIC_DARK.darkened(0.15), Color("22343b"), 1, 3))   # empty compartment
-			continue
-		var l: LureData = owned[i]
-		var on := l.id == GameState.equipped_lure
-		var normal := Paper.box(Color("dfe7e4"), Paper.GREEN if on else Color("22343b"), 2 if on else 1, 3)
-		var focus := Paper.box(Color("f4f8f6"), Paper.GOLD, 3, 3)
-		var b := Paper.button(c, r, normal, focus, "")
-		b.set_meta("lure", l.id)
-		var v := ItemView.make(l, Vector2(CELL.x - 8, 30))
-		v.position = Vector2(4, 4)
-		b.add_child(v)
-		_views.append(v)
-		var nm := Paper.text(b, Vector2(4, 34), l.display_name, 7, Paper.INK, true)
-		nm.clip_text = true
-		nm.size = Vector2(CELL.x - 8, 10)
-		Paper.text(b, Vector2(4, 43), "x%d" % GameState.lure_count(l.id), 7, Paper.INK_SOFT)
-		if on:
-			Paper.panel(b, Rect2(CELL.x - 30, 44, 28, 10), Paper.box(Paper.GREEN, Paper.INK, 1, 2))
-			Paper.text(b, Vector2(CELL.x - 27, 43), "on line", 6, Paper.PAPER, true)
-		b.pressed.connect(func(): GameState.equip_lure(l.id); refresh())
-		b.focus_entered.connect(func(): _show(l, v))
-	if owned.is_empty():
-		Paper.text(c, tray.position + Vector2(10, 10), "Empty! Visit the bait shop.", 10, Paper.PAPER, true)
+	view = TackleBoxView.new()
+	view.setup(page_size())
+	c.add_child(view)
+	_spots.clear()
+	var lures: Array = DB.sorted_lures().filter(func(l): return GameState.lure_count(l.id) > 0)
+	var slots: Array = []
+	for f in FILL:
+		for col in 4:
+			slots.append(Vector3i(f[0], f[1], col))
+	var well := 0
+	for l in lures:
+		var spot: Vector3i
+		if l.is_live_bait:
+			if well >= 4:
+				continue
+			spot = Vector3i(-1, 0, well)
+			well += 1
+		else:
+			if slots.is_empty():
+				continue
+			spot = slots.pop_front()
+		_spots[spot] = l
+		view.place(spot, l)
+	_marks = Control.new()
+	_marks.size = page_size()
+	_marks.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_marks.draw.connect(_draw_marks)
+	c.add_child(_marks)
+	_note = Control.new()
+	_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.add_child(_note)
+	_cur = {}
+	for s in _spots:
+		if _spots[s].id == GameState.equipped_lure:
+			_cur = {"spot": s}
+	if _cur.is_empty():
+		_cur = {"spot": _spots.keys()[0]} if not _spots.is_empty() else {"line": 0}
+	view.target = 1.0
+	_update()
 
-	# the rod rack and settings, on a card in the lid
-	var side := Rect2(tray.end.x + 6, 30, 452 - tray.end.x - 14, 202)
-	Paper.panel(c, side, Paper.box(Paper.PAPER, Paper.INK, 1, 3, true))
-	var y := side.position.y + 3
-	Paper.text(c, Vector2(side.position.x + 6, y), "Rods", 10, Paper.INK, true)
-	y += 15
+
+func _process(_dt: float) -> void:
+	if visible and _marks:
+		_marks.queue_redraw()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible:
+		return
+	if event.is_echo() and not (event.is_action("ui_up") or event.is_action("ui_down") or event.is_action("ui_left") or event.is_action("ui_right")):
+		return
+	var dir := Vector2i.ZERO
+	if event.is_action_pressed("ui_up", true):
+		dir = Vector2i.UP
+	elif event.is_action_pressed("ui_down", true):
+		dir = Vector2i.DOWN
+	elif event.is_action_pressed("ui_left", true):
+		dir = Vector2i.LEFT
+	elif event.is_action_pressed("ui_right", true):
+		dir = Vector2i.RIGHT
+	if dir != Vector2i.ZERO:
+		_move(dir)
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("ui_accept"):
+		_press()
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("drag_down") or event.is_action_pressed("drag_up"):
+		GameState.set_drag(GameState.drag + (0.1 if event.is_action_pressed("drag_up") else -0.1))
+		_update()
+		get_viewport().set_input_as_handled()
+		return
+	super._unhandled_input(event)
+
+
+# ------------------------------------------------------------ moving the pencil
+
+func _row_of(spot: Vector3i) -> int:
+	for i in ROWS.size():
+		if ROWS[i][0] == spot.x and (spot.x < 0 or ROWS[i][1] == spot.y):
+			return i
+	return -1
+
+
+func _row_spots(r: int) -> Array:
+	var out: Array = []
+	for s in _spots:
+		if _row_of(s) == r:
+			out.append(s)
+	out.sort_custom(func(a, b): return a.z < b.z)
+	return out
+
+
+func _move(dir: Vector2i) -> void:
+	if _cur.has("line"):
+		var i: int = _cur.line
+		if dir.y != 0:
+			_cur = {"line": clampi(i + dir.y, 0, _note_lines.size() - 1)}
+		elif dir.x != 0 and _note_lines[i][0] == "bobber":
+			GameState.bobber_depth_m = clampf(GameState.bobber_depth_m + 0.5 * dir.x, 0.5, 6.0)
+		elif dir.x < 0 and not _spots.is_empty():
+			# back into the box, to the nearest compartment on the right-hand side
+			var best: Vector3i = _spots.keys()[0]
+			for s in _spots:
+				if s.z > best.z or (s.z == best.z and absi(_row_of(s) - 4) < absi(_row_of(best) - 4)):
+					best = s
+			_cur = {"spot": best}
+		_update()
+		return
+	var spot: Vector3i = _cur.spot
+	var r := _row_of(spot)
+	if dir.x != 0:
+		var row := _row_spots(r)
+		var k := row.find(spot) + dir.x
+		if k >= 0 and k < row.size():
+			_cur = {"spot": row[k]}
+		elif dir.x > 0 and not _note_lines.is_empty():
+			_cur = {"line": 0}
+	else:
+		var rr := r + dir.y
+		while rr >= 0 and rr < ROWS.size():
+			var row := _row_spots(rr)
+			if not row.is_empty():
+				var best: Vector3i = row[0]
+				for s in row:
+					if absi(s.z - spot.z) < absi(best.z - spot.z):
+						best = s
+				_cur = {"spot": best}
+				break
+			rr += dir.y
+	_update()
+
+
+func _press() -> void:
+	if _cur.has("spot"):
+		var l: LureData = _spots.get(_cur.spot)
+		if l:
+			GameState.equip_lure(l.id)
+	else:
+		var line: Array = _note_lines[_cur.line]
+		match line[0]:
+			"rod":
+				GameState.equip_rod(line[1])
+			"leader":
+				GameState.use_leader = not GameState.use_leader
+	_update()
+
+
+## Re-reads the selection: opens the box as far as it needs to go, moves the ring,
+## rewrites the note.
+func _update() -> void:
+	_note_lines.clear()
 	for id in GameState.owned_rods:
-		var r := DB.rod(id)
-		var on: bool = id == GameState.equipped_rod
-		var ln := DB.line(GameState.rod_lines.get(id, &"mono_6"))
-		var rl := DB.reel(GameState.rod_reels.get(id, &""))
-		if rl == null:
-			rl = DB.basic_reel(r.rod_type)
-		var b := Paper.line_button(c, Rect2(side.position.x + 3, y, side.size.x - 6, 22), "")
-		Paper.text(b, Vector2(4, 0), ("> " if on else "") + r.display_name, 8, Paper.INK, on)
-		Paper.text(b, Vector2(10, 10), "%s, %s" % [rl.display_name if rl else "reel", ln.display_name], 6, Paper.INK_SOFT)
-		b.pressed.connect(func(): GameState.equip_rod(id); refresh())
-		b.focus_entered.connect(func(): _show_text(r.display_name, r.description))
-		y += 23
+		_note_lines.append(["rod", id])
 	if GameState.has_gear(&"wire_leader"):
-		var lb := Paper.line_button(c, Rect2(side.position.x + 3, y, side.size.x - 6, 14),
-			"Wire leader: %s (%d left)" % ["On" if GameState.use_leader else "Off", int(GameState.gear[&"wire_leader"])])
-		lb.add_theme_font_size_override("font_size", 8)
-		lb.pressed.connect(func(): GameState.use_leader = not GameState.use_leader; refresh())
-		y += 15
+		_note_lines.append(["leader", &""])
 	var lure := GameState.lure()
 	if lure and lure.uses_bobber:
-		Paper.text(c, Vector2(side.position.x + 6, y), "Bobber depth  %.1f m" % GameState.bobber_depth_m, 8, Paper.INK, true)
-		var minus := Paper.line_button(c, Rect2(side.end.x - 40, y, 17, 13), " -")
-		var plus := Paper.line_button(c, Rect2(side.end.x - 21, y, 17, 13), " +")
-		minus.pressed.connect(func(): _bobber(-0.5))
-		plus.pressed.connect(func(): _bobber(0.5))
-		y += 15
+		_note_lines.append(["bobber", &""])
+	if _cur.has("line"):
+		_cur.line = clampi(_cur.line, 0, _note_lines.size() - 1)
+	if _cur.has("spot"):
+		view.selected = _cur.spot
+		if _cur.spot.x < 0 or _cur.spot.x in [FAR_LOWER, NEAR_LOWER]:
+			view.target = 2.0
+	else:
+		view.selected = Vector3i(-9, -9, -9)
+	_build_note()
+
+
+func _build_note() -> void:
+	for ch in _note.get_children():
+		ch.queue_free()
+	var w := 136.0
+	var paper := Paper.panel(_note, Rect2(0, 0, w, 10), Paper.box(Gauges.KRAFT, Color(0, 0, 0, 0), 0, 1, true))
 	var col := VBoxContainer.new()
-	col.position = Vector2(side.position.x + 6, y + 4)
-	col.custom_minimum_size = Vector2(side.size.x - 12, 0)
-	col.add_theme_constant_override("separation", 2)
+	col.position = Vector2(8, 7)
+	col.custom_minimum_size = Vector2(w - 16, 0)
+	col.add_theme_constant_override("separation", 1)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	c.add_child(col)
-	_info_name = Paper.text(col, Vector2.ZERO, "", 9, Paper.INK, true, side.size.x - 12)
-	_info = Paper.text(col, Vector2.ZERO, "", 7, Paper.INK_SOFT, false, side.size.x - 12)
-	Paper.text(c, Vector2(12, 226), "%s pick   ·   %s put on   ·   %s close" % [GameInput.name_of("move"), GameInput.name_of("accept"), GameInput.name_of("cancel")], 7, Paper.PAPER)
+	_note.add_child(col)
+	var ink := Gauges.DARK
+	var soft := Color("4f463a")
+	if _spots.is_empty():
+		Paper.text(col, Vector2.ZERO, "Empty! Visit the bait shop.", 9, ink, true, w - 16)
+	var l: LureData = _spots.get(_cur.get("spot", Vector3i(-9, -9, -9)))
+	if l:
+		Paper.text(col, Vector2.ZERO, l.display_name, 11, ink, true, w - 16)
+		var cnt := "x%d" % GameState.lure_count(l.id)
+		if l.id == GameState.equipped_lure:
+			cnt += "    on line"
+		Paper.text(col, Vector2.ZERO, cnt, 8, soft, true)
+		Paper.text(col, Vector2.ZERO, l.description, 7, soft, false, w - 16)
+	elif _cur.has("line") and _note_lines[_cur.line][0] == "rod":
+		var r := DB.rod(_note_lines[_cur.line][1])
+		Paper.text(col, Vector2.ZERO, r.display_name, 11, ink, true, w - 16)
+		Paper.text(col, Vector2.ZERO, r.description, 7, soft, false, w - 16)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 5)
+	col.add_child(gap)
+	Paper.text(col, Vector2.ZERO, "Rods", 9, ink, true)
+	for i in _note_lines.size():
+		var line: Array = _note_lines[i]
+		var picked: bool = _cur.has("line") and _cur.line == i
+		var lab: Label
+		match line[0]:
+			"rod":
+				var r := DB.rod(line[1])
+				var on: bool = line[1] == GameState.equipped_rod
+				var ln := DB.line(GameState.rod_lines.get(line[1], &"mono_6"))
+				var rl := DB.reel(GameState.rod_reels.get(line[1], &""))
+				if rl == null:
+					rl = DB.basic_reel(r.rod_type)
+				lab = Paper.text(col, Vector2.ZERO, ("> " if on else "") + r.display_name, 8, ink, on, w - 16)
+				Paper.text(col, Vector2.ZERO, "%s, %s" % [rl.display_name if rl else "reel", ln.display_name], 6, soft, false, w - 16)
+			"leader":
+				lab = Paper.text(col, Vector2.ZERO, "Wire leader: %s (%d left)" % ["On" if GameState.use_leader else "Off", int(GameState.gear[&"wire_leader"])], 8, ink, false, w - 16)
+			"bobber":
+				lab = Paper.text(col, Vector2.ZERO, "Bobber depth  %.1f m" % GameState.bobber_depth_m, 8, ink, true, w - 16)
+		if lab and picked:
+			lab.set_meta("picked", true)
+	var gap2 := Control.new()
+	gap2.custom_minimum_size = Vector2(0, 3)
+	col.add_child(gap2)
+	Paper.text(col, Vector2.ZERO, "Drag %d%%" % int(round(GameState.drag * 100)), 8, ink, true)
+	await get_tree().process_frame
+	if not is_instance_valid(col):
+		return
+	paper.size = Vector2(w, col.get_combined_minimum_size().y + 14)
+	_note.position = Vector2(480 - w - 10, clampf(132 - paper.size.y * 0.5, 8, 250 - paper.size.y))
+	_note.rotation = 0.015
+	for lab in col.get_children():
+		if lab is Label and lab.has_meta("picked"):
+			var u := ColorRect.new()
+			u.color = Gauges.DARK
+			u.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			u.position = col.position + lab.position + Vector2(0, lab.size.y - 2)
+			u.size = Vector2(minf(lab.get_minimum_size().x, w - 16), 1.2)
+			_note.add_child(u)
+	var tape := ColorRect.new()
+	tape.color = Color(0.86, 0.82, 0.69, 0.75)
+	tape.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tape.position = Vector2(w * 0.5 - 16, -5)
+	tape.size = Vector2(32, 10)
+	tape.rotation = -0.05
+	_note.add_child(tape)
 
 
-func focus_first() -> void:
-	# start on the lure that's on the line
-	for b in _buttons():
-		if b.get_meta("lure", &"") == GameState.equipped_lure:
-			b.grab_focus()
-			return
-	super.focus_first()
+func _draw_marks() -> void:
+	# the prompts along the bottom
+	var pairs := [["move", "pick"], ["accept", "put on"], ["drag_down", "Drag -"], ["drag_up", "Drag +"], ["cancel", "close"]]
+	var w := Gauges.prompt_row_width(pairs)
+	Gauges.prompt_row(_marks, Vector2(240.0 - w * 0.5, 261.0), pairs)
 
 
-func _show(l: LureData, v: ItemView) -> void:
-	for x in _views:
-		(x as ItemView).spin = x == v
-	_show_text(l.display_name, l.description)
-
-
-func _show_text(name: String, desc: String) -> void:
-	_info_name.text = name
-	_info.text = desc
-
-
-func _bobber(delta: float) -> void:
-	GameState.bobber_depth_m = clampf(GameState.bobber_depth_m + delta, 0.5, 6.0)
-	refresh()
+func close() -> void:
+	if view:
+		view.target = 0.0
+	super.close()

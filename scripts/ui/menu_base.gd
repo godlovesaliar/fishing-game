@@ -51,6 +51,24 @@ func _layout() -> void:
 	var sz := get_combined_minimum_size()
 	size = sz
 	position = (Vector2(480, 270) - sz) * 0.5
+	_add_backdrop()
+
+
+## Behind a drawn page: the game, softened and dimmed, so the page sits in front of it
+## like something in your hands.
+func _add_backdrop() -> void:
+	if canvas == null or canvas.has_node("Backdrop"):
+		return
+	var dim := ColorRect.new()
+	dim.name = "Backdrop"
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dim.position = -position
+	dim.size = Vector2(480, 270)
+	var sh := ShaderMaterial.new()
+	sh.shader = preload("res://assets/shaders/menu_backdrop.gdshader")
+	dim.material = sh
+	canvas.add_child(dim)
+	canvas.move_child(dim, 0)
 
 
 func refresh() -> void:

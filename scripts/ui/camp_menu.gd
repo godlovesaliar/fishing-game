@@ -39,9 +39,9 @@ func build() -> void:
 	Paper.on_line(canvas, left, i, 26, "Day %d,  %s" % [WorldClock.day, WorldClock.time_text()], 9, Paper.INK)
 	i += 1
 	if Camp.enabled:
-		_meter_line(left, i, "Energy", Camp.energy / 100.0, Paper.RED if Camp.energy < Camp.ENERGY_LOW else Paper.GREEN)
+		_meter_line(left, i, "Energy", Camp.energy / 100.0, Gauges.RUST if Camp.energy < Camp.ENERGY_LOW else Color("5f7a50"))
 		i += 1
-		_meter_line(left, i, "Fed", Camp.fullness / 100.0, Color("5f8fb0") if Camp.is_well_fed() else Color("b07a3a"))
+		_meter_line(left, i, "Fed", Camp.fullness / 100.0, Gauges.SLATE if Camp.is_well_fed() else Color("9a5a42"))
 		i += 1
 		if Camp.is_well_fed():
 			Paper.on_line(canvas, left, i, 26, "Well fed: longer casts", 8, Paper.GREEN)

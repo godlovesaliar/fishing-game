@@ -13,7 +13,8 @@ const INK_SOFT := Color("6b5646")
 const RED := Color("b5473a")
 const GREEN := Color("3f6b3a")
 const GOLD := Color("e0a93a")
-const RULE := Color(0.45, 0.6, 0.75, 0.35)
+const RULE := Color(0.31, 0.27, 0.22, 0.24)   # pencil-grey rules
+const PAGE := Color("dcd2b6")      # journal paper, toned to sit with the pond
 const PLASTIC := Color("5d7f8c")      # tackle box
 const PLASTIC_DARK := Color("3e5a66")
 ## Journal rules: the first ruled line sits LINE0 below the top of a page, then one
@@ -81,7 +82,7 @@ static func ruled(parent: Control, rect: Rect2, first_y := LINE0, step := STEP, 
 		y += step
 	if margin:
 		var m := ColorRect.new()
-		m.color = Color(0.8, 0.3, 0.3, 0.45)
+		m.color = Color(0.6, 0.35, 0.26, 0.45)
 		m.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		m.position = rect.position + Vector2(20, 2)
 		m.size = Vector2(1, rect.size.y - 4)
@@ -115,11 +116,13 @@ static func button(parent: Control, rect: Rect2, normal: StyleBox, focus: StyleB
 	return b
 
 
-## A journal line: transparent until focused, then a soft gold highlight.
+## A journal line: plain until picked, then underlined in pencil.
 static func line_button(parent: Control, rect: Rect2, label: String, enabled := true) -> Button:
 	var normal := box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 2)
 	normal.content_margin_left = 4
-	var focus := box(Color(0.88, 0.66, 0.23, 0.28), GOLD, 1, 2)
+	var focus := box(Color(0.31, 0.27, 0.22, 0.08), INK, 0, 0)
+	focus.border_width_bottom = 1
+	focus.expand_margin_bottom = -1.0
 	focus.content_margin_left = 4
 	var b := button(parent, rect, normal, focus, label)
 	b.add_theme_font_size_override("font_size", 9)
@@ -143,7 +146,9 @@ static func on_line(parent: Control, page: Rect2, i: int, x: float, s: String, s
 
 static func _seat(l: Label, baseline: float, size: int, bold: bool) -> void:
 	var f: Font = UiTheme.title_font() if bold else UiTheme.body_font()
-	l.position.y = baseline - f.get_ascent(size) - 1.0
+	# (the handwriting sits a little above the font's own baseline: nudge it down so
+	# the letters rest on the rule)
+	l.position.y = baseline - f.get_ascent(size) + 0.7
 	l.add_theme_constant_override("line_spacing", int(STEP - f.get_height(size)))
 
 
@@ -167,7 +172,7 @@ static func journal(parent: Control) -> Array:
 	var right := Rect2(228, 6, 216, 228)
 	# (titles sit above the first rule; LINE0 leaves room for them)
 	for pg in [left, right]:
-		panel(parent, pg, box(PAPER, Color("c8b893"), 1, 2))
+		panel(parent, pg, box(PAGE, Color("b9ad8f"), 1, 2))
 		ruled(parent, pg)
 	var spine := ColorRect.new()
 	spine.color = Color(0, 0, 0, 0.25)
@@ -180,7 +185,7 @@ static func journal(parent: Control) -> Array:
 
 ## A picture taped onto a page.
 static func taped_photo(parent: Control, rect: Rect2, res: Resource) -> void:
-	var frame := panel(parent, rect, box(PAPER_HI, Color("b9ab8a"), 1, 1, true))
+	var frame := panel(parent, rect, box(Color("e8e0cb"), Color("b9ab8a"), 1, 1, true))
 	frame.rotation = -0.03
 	if res:
 		var v := ItemView.make(res, rect.size - Vector2(10, 8))
