@@ -76,6 +76,15 @@ var _action_t := 0.0
 var grip: Node3D
 var show_rod := true
 var headlamp: SpotLight3D
+var lamp_fill: OmniLight3D
+## Headlamp tuning (world units; a tile is 1 unit, the angler 0.78 tall)
+const LAMP_COLOR := Color(1.0, 0.94, 0.82)
+const LAMP_ENERGY := 9.0
+const LAMP_RANGE := 8.0      # how far the beam carries
+const LAMP_ANGLE := 42.0     # half-angle of the cone, degrees (was 30)
+const LAMP_REACH := 3.2      # where the middle of the beam hits the ground, ahead of the feet
+const FILL_ENERGY := 1.6
+const FILL_RANGE := 3.6      # radius of the soft pool around the angler
 var _queue: Array = []   # [clip, speed] to play when the current action ends
 ## Rod angle in the hand while fishing: pointing out along the cast.
 const GRIP_FISH := Vector3(80, 0, 0)
@@ -94,19 +103,40 @@ func _ready() -> void:
 	_load_animations()
 	_dress()
 	_set_layer(self)
-	# the headlamp: a cone of light from the forehead onto the ground ahead
+	# the headlamp: a wide cone of light from the forehead onto the ground ahead, plus a
+	# soft pool around the angler so the ground underfoot and the nearby shore read too
 	headlamp = SpotLight3D.new()
-	headlamp.light_color = Color(1.0, 0.94, 0.8)
-	headlamp.light_energy = 6.0
-	headlamp.spot_range = 3.0
-	headlamp.spot_angle = 30.0
-	headlamp.spot_attenuation = 0.8
+	headlamp.light_color = LAMP_COLOR
+	headlamp.light_energy = LAMP_ENERGY
+	headlamp.spot_range = LAMP_RANGE
+	headlamp.spot_angle = LAMP_ANGLE
+	headlamp.spot_attenuation = 0.5        # gentle distance falloff: the far end of the beam still shows
+	headlamp.spot_angle_attenuation = 0.6  # soft-edged, evenly lit cone rather than a hot center
 	headlamp.shadow_enabled = false   # (the head itself would shadow it)
 	headlamp.position = Vector3(0, HEIGHT * 0.93, HEIGHT * 0.15)
 	add_child(headlamp)
-	headlamp.basis = Basis.looking_at(Vector3(0, -HEIGHT * 0.93, HEIGHT * 0.75), Vector3.UP)   # a pool of light a step or two ahead
+	headlamp.basis = Basis.looking_at(Vector3(0, -HEIGHT * 0.93, LAMP_REACH), Vector3.UP)   # aimed a few steps ahead
 	headlamp.visible = false
+	# Fill: sits above and a little ahead of the head. A low beam only grazes flat ground,
+	# so this lights the ground from above (trees, rocks and the shoreline around you).
+	lamp_fill = OmniLight3D.new()
+	lamp_fill.light_color = LAMP_COLOR
+	lamp_fill.light_energy = FILL_ENERGY
+	lamp_fill.omni_range = FILL_RANGE
+	lamp_fill.omni_attenuation = 1.2
+	lamp_fill.shadow_enabled = false
+	lamp_fill.position = Vector3(0, HEIGHT * 1.8, HEIGHT * 0.7)
+	add_child(lamp_fill)
+	lamp_fill.visible = false
 	play("idle")
+
+
+## Headlamp brightness, 0 (off) to 1 (full night). The world fades it in at dusk.
+func set_lamp(strength: float) -> void:
+	headlamp.visible = strength > 0.01
+	lamp_fill.visible = strength > 0.01
+	headlamp.light_energy = LAMP_ENERGY * strength
+	lamp_fill.light_energy = FILL_ENERGY * strength
 
 
 func _load_animations() -> void:

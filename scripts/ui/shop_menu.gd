@@ -59,7 +59,7 @@ func _entries() -> Array:
 				out.append({"res": ln, "name": ln.display_name, "price": ln.price, "have": "%d lb" % int(ln.strength_lb), "tag": ln.line_type,
 					"desc": "%d lb test %s. Visibility %d%%, stretch %d%%.\n\nStronger line is easier for wary fish to see; stretch soaks up surges, braid passes them straight through. Spools your current rod." % [
 						int(ln.strength_lb), ln.line_type, int(ln.visibility * 100), int(ln.stretch * 100)],
-					"ok": not on, "why": "on rod", "buy": func(): _buy_line(ln)})
+					"ok": true, "why": "", "buy": func(): _buy_line(ln)})   # (the line on the rod: buys another roll to respool from)
 			for g in DB.by_price(DB.gear):
 				if g.category == "terminal":
 					out.append({"res": g, "name": "%s x%d" % [g.display_name, g.pack_count], "price": g.price,

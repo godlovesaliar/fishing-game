@@ -28,6 +28,19 @@ var rod_reels: Dictionary = {&"medium_spinning": &"basic_spinning"}   # rod id -
 var gear: Dictionary = {&"tent": 1}   # gear id -> count (1 for owned items, packs for leaders)
 var headlamp_on := true    # the headlamp lights up at night when you own one
 var use_leader := false               # tie on a wire leader (uses one when the lure is lost)
+## Line on the reel (Booker's design, 2026-12-13): each reel and line holds so much
+## (ReelView.capacity_for); casts, fish and snags wear the line near the knot, which
+## makes it weaker until you retie; every retie or lure change cuts a little off, and
+## break-offs take more, until the spool is short and wants respooling from a roll.
+const ROLL_M := 330.0          # one roll of line spools a reel about twice
+const RETIE_CUT_M := 0.6       # line cut off by a retie (or a lure change)
+const RETIE_MIN := 2.0         # game minutes a retie takes
+const RESPOOL_MIN := 10.0
+const BREAK_LOSS_M := 2.0      # line lost when it parts (snag, snap, bite-off)
+const BRAID_WEAR := 1.5        # braid wears faster
+var rod_spooled: Dictionary = {}   # rod id -> metres of line on its reel
+var rod_knot: Dictionary = {}      # rod id -> 0..1 health of the line at the knot
+var line_rolls: Dictionary = {}    # line id -> metres left on rolls you own
 const STALE_AFTER_MIN := 1440.0       # a day without a cooler and kept fish lose value
 const STALE_MULT := 0.6
 
@@ -54,6 +67,63 @@ func reel() -> ReelData:
 	var id: StringName = rod_reels.get(equipped_rod, &"")
 	var r := DB.reel(id)
 	return r if r else DB.basic_reel(rod().rod_type)
+
+
+func line_capacity(rod_id: StringName = equipped_rod) -> float:
+	var r := DB.reel(rod_reels.get(rod_id, &""))
+	if r == null:
+		var rd := DB.rod(rod_id)
+		r = DB.basic_reel(rd.rod_type if rd else "spinning")
+	return ReelView.capacity_for(r, DB.line(rod_lines.get(rod_id, &"mono_6")))
+
+
+## Metres of line on the equipped rod's reel.
+func spooled_m() -> float:
+	return float(rod_spooled.get(equipped_rod, line_capacity()))
+
+
+## 0..1: how sound the line is at the knot (1 fresh, after a retie).
+func knot() -> float:
+	return float(rod_knot.get(equipped_rod, 1.0))
+
+
+## The line's working strength: worn line near the knot breaks sooner.
+func line_strength_lb() -> float:
+	return line().strength_lb * lerpf(0.55, 1.0, knot())
+
+
+func wear_line(amount: float) -> void:
+	if line().line_type == "braid":
+		amount *= BRAID_WEAR
+	rod_knot[equipped_rod] = clampf(knot() - amount, 0.0, 1.0)
+
+
+func cut_line(m: float) -> void:
+	rod_spooled[equipped_rod] = maxf(0.0, spooled_m() - m)
+
+
+## Cut back the worn line and tie on again: costs a little line and a few minutes.
+func retie() -> void:
+	cut_line(RETIE_CUT_M)
+	rod_knot[equipped_rod] = 1.0
+	WorldClock.minutes += RETIE_MIN
+	equipment_changed.emit()
+
+
+func can_respool() -> bool:
+	return float(line_rolls.get(line().id, 0.0)) >= line_capacity() - 0.5
+
+
+## Strip the reel and fill it again from a roll of the same line.
+func respool() -> bool:
+	if not can_respool():
+		return false
+	line_rolls[line().id] = float(line_rolls[line().id]) - line_capacity()
+	rod_spooled[equipped_rod] = line_capacity()
+	rod_knot[equipped_rod] = 1.0
+	WorldClock.minutes += RESPOOL_MIN
+	equipment_changed.emit()
+	return true
 
 
 func reel_speed() -> float:
@@ -122,6 +192,8 @@ func add_tackle(id: StringName, n: int) -> void:
 ## Uses up one of a lure or bait. Picks something else if it runs out.
 ## The line parted (snap, snag, cut, bite-off): the lure goes, and the leader with it.
 func lose_rig(id: StringName) -> void:
+	cut_line(BREAK_LOSS_M)
+	rod_knot[equipped_rod] = 1.0   # (the new lure goes on with a fresh knot)
 	consume(id)
 	if leader_on():
 		gear[&"wire_leader"] = int(gear[&"wire_leader"]) - 1
@@ -142,6 +214,8 @@ func consume(id: StringName) -> void:
 
 func equip_lure(id: StringName) -> void:
 	if lure_count(id) > 0:
+		if id != equipped_lure:
+			retie()   # changing lures means cutting the old one off and tying on again
 		equipped_lure = id
 		var l := DB.lure(id)
 		if l and l.uses_bobber:
@@ -172,11 +246,19 @@ func buy_rod(id: StringName) -> bool:
 	return true
 
 
+## Buys a roll of line. A different line than the reel has goes straight on (the old
+## line is stripped off and lost); the same line just adds the roll for respooling.
 func spool_line(line_id: StringName) -> bool:
 	var l := DB.line(line_id)
 	if l == null or not spend(l.price):
 		return false
-	rod_lines[equipped_rod] = line_id
+	line_rolls[line_id] = float(line_rolls.get(line_id, 0.0)) + ROLL_M
+	if rod_lines.get(equipped_rod, &"mono_6") != line_id:
+		rod_lines[equipped_rod] = line_id
+		var cap := line_capacity()
+		line_rolls[line_id] = float(line_rolls[line_id]) - cap
+		rod_spooled[equipped_rod] = cap
+		rod_knot[equipped_rod] = 1.0
 	equipment_changed.emit()
 	return true
 
@@ -264,6 +346,9 @@ func save_game() -> void:
 		"gear": _keys_to_str(gear),
 		"use_leader": use_leader,
 		"headlamp_on": headlamp_on,
+		"rod_spooled": _keys_to_str(rod_spooled),
+		"rod_knot": _keys_to_str(rod_knot),
+		"line_rolls": _keys_to_str(line_rolls),
 		"camp": Camp.to_dict(),
 	}
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
@@ -304,6 +389,12 @@ func load_game() -> bool:
 		gear[k] = int(gear[k])
 	use_leader = bool(data.get("use_leader", false))
 	headlamp_on = bool(data.get("headlamp_on", true))
+	rod_spooled = _keys_to_sn(data.get("rod_spooled", {}), false)
+	rod_knot = _keys_to_sn(data.get("rod_knot", {}), false)
+	line_rolls = _keys_to_sn(data.get("line_rolls", {}), false)
+	for d in [rod_spooled, rod_knot, line_rolls]:
+		for k in d:
+			d[k] = float(d[k])
 	Camp.from_dict(data.get("camp", {}))
 	cash_changed.emit(cash)
 	tackle_changed.emit()

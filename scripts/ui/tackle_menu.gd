@@ -187,6 +187,10 @@ func _press() -> void:
 				GameState.equip_rod(line[1])
 			"leader":
 				GameState.use_leader = not GameState.use_leader
+			"retie":
+				GameState.retie()
+			"respool":
+				GameState.respool()
 	_update()
 
 
@@ -201,6 +205,9 @@ func _update() -> void:
 	var lure := GameState.lure()
 	if lure and lure.uses_bobber:
 		_note_lines.append(["bobber", &""])
+	_note_lines.append(["retie", &""])
+	if GameState.can_respool():
+		_note_lines.append(["respool", &""])
 	if _cur.has("line"):
 		_cur.line = clampi(_cur.line, 0, _note_lines.size() - 1)
 	if _cur.has("spot"):
@@ -256,11 +263,16 @@ func _build_note() -> void:
 				if rl == null:
 					rl = DB.basic_reel(r.rod_type)
 				lab = Paper.text(col, Vector2.ZERO, ("> " if on else "") + r.display_name, 8, ink, on, w - 16)
-				Paper.text(col, Vector2.ZERO, "%s, %s" % [rl.display_name if rl else "reel", ln.display_name], 6, soft, false, w - 16)
+				var on_reel := "  %d m" % int(GameState.rod_spooled.get(line[1], GameState.line_capacity(line[1])))
+				Paper.text(col, Vector2.ZERO, "%s, %s%s" % [rl.display_name if rl else "reel", ln.display_name, on_reel], 6, soft, false, w - 16)
 			"leader":
 				lab = Paper.text(col, Vector2.ZERO, "Wire leader: %s (%d left)" % ["On" if GameState.use_leader else "Off", int(GameState.gear[&"wire_leader"])], 8, ink, false, w - 16)
 			"bobber":
 				lab = Paper.text(col, Vector2.ZERO, "Bobber depth  %.1f m" % GameState.bobber_depth_m, 8, ink, true, w - 16)
+			"retie":   # (Booker's words from chat, placeholders until the real copy)
+				lab = Paper.text(col, Vector2.ZERO, "Retie", 8, ink, true, w - 16)
+			"respool":
+				lab = Paper.text(col, Vector2.ZERO, "Respool", 8, ink, true, w - 16)
 		if lab and picked:
 			lab.set_meta("picked", true)
 	var gap2 := Control.new()
@@ -279,7 +291,8 @@ func _build_note() -> void:
 			u.color = Gauges.DARK
 			u.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			u.position = col.position + lab.position + Vector2(0, lab.size.y - 2)
-			u.size = Vector2(minf(lab.get_minimum_size().x, w - 16), 1.2)
+			var tw: float = lab.get_theme_font("font").get_string_size(lab.text, HORIZONTAL_ALIGNMENT_LEFT, -1, lab.get_theme_font_size("font_size")).x
+			u.size = Vector2(minf(tw, w - 16), 1.2)
 			_note.add_child(u)
 	var tape := ColorRect.new()
 	tape.color = Color(0.86, 0.82, 0.69, 0.75)

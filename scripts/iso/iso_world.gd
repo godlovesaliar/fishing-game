@@ -41,6 +41,9 @@ var lines: ImmediateMesh
 var ripples: ImmediateMesh
 var _occ_mat: ShaderMaterial
 var night_lights: Array[Light3D] = []
+var lamp := 0.0   # headlamp strength now, 0 to 1
+## How much the headlamp lifts the night ambient (0.5 normally)
+const LAMP_AMBIENT_LIFT := 0.4
 var night_glows: Array[StandardMaterial3D] = []
 var water_mat: ShaderMaterial
 var zoom := 12.0
@@ -313,6 +316,9 @@ func _update_lighting() -> void:
 	sun.light_color = sun_col
 	sun.light_energy = sun_e
 	env.ambient_light_color = amb
+	# with the headlamp on, your eyes get a bit more out of the dark: lift the night ambient
+	# so paths, trees and the shore keep their shapes beyond the beam
+	env.ambient_light_energy = 0.5 + LAMP_AMBIENT_LIFT * lamp
 	env.fog_light_color = fog
 	env.fog_density = dens * 0.2   # the Compatibility renderer's fog reads heavy (camera sits 33 units back)
 	env.background_color = fog
@@ -1019,7 +1025,12 @@ func _place_camera(_dt: float) -> void:
 	# zoomed out, the angler grows a little so he still reads as a person
 	player_model.scale = Vector3.ONE * clampf(1.0 + (camera.size - 6.0) / 16.0 * 0.6, 1.0, 1.6)
 	# the headlamp comes on after dark, if you own one and haven't switched it off
-	player_model.headlamp.visible = GameState.has_gear(&"headlamp") and GameState.headlamp_on and WorldClock.daylight() < 0.35
+	# (fades in through dusk, and eases on and off when switched)
+	var lamp_want := 0.0
+	if GameState.has_gear(&"headlamp") and GameState.headlamp_on:
+		lamp_want = clampf((0.35 - WorldClock.daylight()) / 0.25, 0.0, 1.0)
+	lamp = move_toward(lamp, lamp_want, _dt * 3.0)
+	player_model.set_lamp(lamp)
 	camera.global_transform = Transform3D(Basis.IDENTITY, _cam_target + Basis(Vector3.UP, yaw) * CAM_OFFSET)
 	camera.look_at(_cam_target, Vector3.UP)
 

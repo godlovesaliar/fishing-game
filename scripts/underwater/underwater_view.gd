@@ -144,7 +144,10 @@ func start(lake: LakeMap, data: MapData, origin: Vector2, landing: Vector2, boat
 
 	if reel_view:
 		reel_view.queue_free()
+	GameState.wear_line(0.004)   # every cast wears the line a little
 	reel_view = ReelView.make(GameState.reel(), line, Vector2(84, 84))
+	reel_view.capacity_m = GameState.line_capacity()
+	reel_view.spooled_m = GameState.spooled_m()
 	reel_view.position = REEL_C - Vector2(42, 42)
 	reel_view.drag = GameState.drag
 	overlay.add_child(reel_view)
@@ -611,6 +614,7 @@ func _snagged(dt: float) -> void:
 			lure_pos.y -= 0.6 * vppm
 			lure_pos.x -= dir * 6.0
 			lure_pos = _clamp_lure(lure_pos)
+			GameState.wear_line(0.05)   # dragged over the snag
 			_tap(lure_pos, "free!")
 			return
 		snag_tension += 0.28
@@ -687,6 +691,7 @@ func _start_fight() -> void:
 	fight.drag_quality = reel_d.drag_quality
 	fight.sharp_teeth = hooked.species.sharp_teeth
 	fight.bite_proof = GameState.leader_on() or line.strength_lb >= 20.0
+	fight.line_strength_lb = GameState.line_strength_lb()   # worn line breaks sooner
 	_fight_y = hooked.position.y
 	phase = Phase.FIGHT
 	_tap(hooked.position, "Fish on!")
@@ -704,6 +709,8 @@ func _fight(dt: float) -> void:
 		GameState.set_drag(GameState.drag - 0.1)
 	fight.drag_frac = GameState.drag
 	var ev := fight.step(dt, GameInput.reel_strength() * Camp.reel_mult(), GameInput.rod_pressed())
+	if ev == "" and fight.distance_m >= GameState.spooled_m() - 0.5:
+		ev = "snap"   # spooled: the fish took every metre on the reel
 	Camp.drain(Camp.DRAIN_FIGHT * dt)
 	_fight_rumble(dt)
 	_drag_sound()
@@ -728,6 +735,7 @@ func _fight(dt: float) -> void:
 			_end({"result": "thrown", "message": "The hook tore free. Crappie have paper mouths: ease off the tension.", "species": hooked.species})
 			return
 		"landed":
+			GameState.wear_line(0.03 + 0.01 * hooked.weight_lb)
 			if lure.is_live_bait:
 				GameState.consume(lure.id)
 			var landed := {"result": "landed", "species": hooked.species, "weight": hooked.weight_lb, "length": hooked.length_in, "lure": lure}
