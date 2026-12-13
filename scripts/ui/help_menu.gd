@@ -41,8 +41,8 @@ func build() -> void:
 	Paper.page_title(canvas, right, "Controls")
 	var pad := GameInput.using_pad
 	var rows := [
-		["Walk / steer boat", ["move"]],
-		["Jog", ["jog"]],
+		["Walk / jog (hold)", ["move", "jog"]],
+		["Camera: zoom, turn", ["cam_left"]],
 		["Cast (hold, let go)", ["cast"]],
 		["Reel", ["reel"]],
 		["Twitch, set the hook", ["hookset"]],

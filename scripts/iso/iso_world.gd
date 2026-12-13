@@ -56,6 +56,7 @@ var _t := 0.0
 ## yaw 45°, pitch 30° (2:1 dimetric). Far enough back that, zoomed all the way out, the
 ## bottom edge of the orthographic view still starts above the ground and trees.
 const CAM_OFFSET := Vector3(20.0, 16.33, 20.0)
+var yaw := 0.0   # camera turned around the angler (radians); 0 is the classic view
 
 
 func build(overworld: Overworld) -> void:
@@ -1002,17 +1003,24 @@ func _process(dt: float) -> void:
 
 
 func _place_camera(_dt: float) -> void:
-	# Right stick up / down zooms (it's only used for the rod while fishing).
+	# Right stick up / down zooms, left / right turns the camera around the angler
+	# (Z / X on the keyboard). It's only used for the rod while fishing.
 	if camera.current:
-		var ry := GameInput.right_stick().y
-		if absf(ry) > 0.25:
-			zoom = clampf(zoom + ry * _dt * 14.0, ZOOM_MIN, ZOOM_MAX)
+		var rs := GameInput.right_stick()
+		if absf(rs.y) > 0.25 and absf(rs.y) >= absf(rs.x):
+			zoom = clampf(zoom + rs.y * _dt * 14.0, ZOOM_MIN, ZOOM_MAX)
+		var turn := Input.get_axis("cam_left", "cam_right")
+		if absf(rs.x) > 0.25 and absf(rs.x) > absf(rs.y):
+			turn = rs.x
+		yaw = wrapf(yaw - turn * _dt * 2.2, -PI, PI)
+		# walking and aiming follow the camera: stick up is always "into the screen"
+		GameInput.move_rotation = -PI / 4.0 - yaw
 	camera.size = lerpf(camera.size, zoom, 0.15)
 	# zoomed out, the angler grows a little so he still reads as a person
 	player_model.scale = Vector3.ONE * clampf(1.0 + (camera.size - 6.0) / 16.0 * 0.6, 1.0, 1.6)
 	# the headlamp comes on after dark, if you own one and haven't switched it off
 	player_model.headlamp.visible = GameState.has_gear(&"headlamp") and GameState.headlamp_on and WorldClock.daylight() < 0.35
-	camera.global_transform = Transform3D(Basis.IDENTITY, _cam_target + CAM_OFFSET)
+	camera.global_transform = Transform3D(Basis.IDENTITY, _cam_target + Basis(Vector3.UP, yaw) * CAM_OFFSET)
 	camera.look_at(_cam_target, Vector3.UP)
 
 
