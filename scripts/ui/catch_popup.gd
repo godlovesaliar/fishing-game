@@ -8,6 +8,8 @@ var weight := 0.0
 var length := 0.0
 var lure_name := ""
 var personal_best := false
+## Set when the fish is a map's legend: its name picks its own model (bampy.glb).
+var legend := ""
 
 
 func title() -> String:
@@ -24,7 +26,7 @@ func build() -> void:
 	Paper.panel(c, Rect2(0, 0, 240, 200), Paper.box(Paper.PAPER, Paper.INK, 2, 4, true))
 	var photo := Paper.panel(c, Rect2(14, 10, 212, 100), Paper.box(Paper.PAPER_HI, Color("b9ab8a"), 1, 1, true))
 	photo.rotation = -0.02
-	var v := ItemView.make(species, Vector2(200, 84))
+	var v := ItemView.make(species, Vector2(200, 84), legend.to_lower())
 	v.position = Vector2(20, 16)
 	v.spin = true
 	c.add_child(v)

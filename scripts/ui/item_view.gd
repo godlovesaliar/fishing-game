@@ -13,16 +13,17 @@ var _pivot: Node3D
 var _cam: Camera3D
 
 
-## `res` is the item's data resource (LureData, FishSpecies, RodData...).
-static func make(res: Resource, px_size: Vector2) -> ItemView:
+## `res` is the item's data resource (LureData, FishSpecies, RodData...). `model`
+## names another model in the same category to show instead (a legend fish).
+static func make(res: Resource, px_size: Vector2, model := "") -> ItemView:
 	var v := ItemView.new()
 	v.custom_minimum_size = px_size
 	v.size = px_size
-	v._build(res)
+	v._build(res, model)
 	return v
 
 
-func _build(res: Resource) -> void:
+func _build(res: Resource, model_id := "") -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	stretch_mode = TextureRect.STRETCH_SCALE
@@ -47,7 +48,7 @@ func _build(res: Resource) -> void:
 	_vp.add_child(sun)
 	_pivot = Node3D.new()
 	_vp.add_child(_pivot)
-	var model := ItemView.model_for(res)
+	var model := ItemView.model_for(res, model_id)
 	_pivot.add_child(model)
 	# centre on the model's bounds, viewed from the side and a little above
 	var box := _bounds(model)
@@ -100,9 +101,11 @@ static func _rel(n: Node3D, m: Node3D) -> Transform3D:
 
 # ------------------------------------------------------------ models
 
-static func model_for(res: Resource) -> Node3D:
+static func model_for(res: Resource, model_id := "") -> Node3D:
 	var cat := _category(res)
 	var id := res.resource_path.get_file().get_basename()
+	if model_id != "" and ResourceLoader.exists(MODEL_DIR + cat + "/" + model_id + ".glb"):
+		id = model_id
 	for path in [MODEL_DIR + cat + "/" + id + ".glb", MODEL_DIR + cat + "/" + _shared_model(cat) + ".glb"]:
 		if path.ends_with("/.glb") or not ResourceLoader.exists(path):
 			continue

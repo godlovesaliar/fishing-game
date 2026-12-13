@@ -1,0 +1,1065 @@
+"""Builds the fish of Turner Pond and what they eat, and exports one .glb per fish to
+assets/models/items/<category>/<id>.glb (<id> = the .tres name in data/, plus "bampy").
+The menus (ItemView) and the side view (IsoSlice) both use these files.
+
+Run inside Blender:
+
+    exec(compile(open(path).read(), path, "exec"), {"__name__": "__main__"})
+    ... {"__name__": "__main__", "ONLY": "black_crappie"}      # one fish (or a list)
+    ... {"__name__": "__main__", "EXPORT": False}              # build to look at, write nothing
+    ... {"__name__": "__main__", "DEBUG_DIR": r"C:\\some\\dir"}   # also save each texture as a .png there
+
+How a fish is made
+    Every fish is one unit long, nose at +X, Z up here (Y up in the file), centred on
+    its body. A species is a dict (see SPECIES): the outline of its back and belly
+    and its half width from above as points along the length, a colour ramp from
+    belly to back, the fins, and a function that paints its markings.
+
+    The texture is a side view of the whole fish painted from those numbers, so
+    paint and shape cannot drift apart. The body is a loft that takes the picture
+    from the side. Dorsal, anal and tail fins are one flat sheet standing in the
+    middle of the fish, cut to shape by the picture's alpha (spines and forks cost
+    no triangles). Pectoral and pelvic fins are small angled cards painted in a
+    strip under the side view.
+
+    Two materials share the texture: "<id>_body" is solid, "<id>_fins" is cut out.
+    The game bends the mesh along X in a shader to swim it, so there are no bones;
+    keep the nose at +X and the length at one unit.
+
+The fish stay in the scene in a "Fish" collection, set to one side, to look at.
+"""
+import bpy, bmesh, math, os
+import numpy as np
+
+ROOT = globals().get("ROOT", r"C:\Users\Booker\Desktop\fishing-game")
+OUT = os.path.join(ROOT, "assets", "models", "items")
+ONLY = globals().get("ONLY", None)
+EXPORT = globals().get("EXPORT", True)
+DEBUG_DIR = globals().get("DEBUG_DIR", None)
+SS = 2            # the texture is painted this many times larger, then averaged down
+RING = 14         # points round the body
+XL, XR = -0.012, 1.012
+
+
+# ------------------------------------------------------------------ maths
+
+class Curve:
+	"""A smooth curve through (x, y) points that never overshoots them."""
+
+	def __init__(self, pts):
+		self.x = np.array([p[0] for p in pts], float)
+		self.y = np.array([p[1] for p in pts], float)
+		h = np.diff(self.x)
+		d = np.diff(self.y) / h
+		m = np.zeros_like(self.y)
+		same = d[:-1] * d[1:] > 0
+		m[1:-1] = np.where(same, 2 * d[:-1] * d[1:] / np.where(same, d[:-1] + d[1:], 1.0), 0.0)
+		m[0], m[-1] = d[0], d[-1]
+		self.m = m
+
+	def __call__(self, x):
+		x = np.clip(np.asarray(x, float), self.x[0], self.x[-1])
+		i = np.clip(np.searchsorted(self.x, x, side="right") - 1, 0, len(self.x) - 2)
+		h = self.x[i + 1] - self.x[i]
+		t = (x - self.x[i]) / h
+		t2, t3 = t * t, t * t * t
+		return ((2 * t3 - 3 * t2 + 1) * self.y[i] + (t3 - 2 * t2 + t) * h * self.m[i]
+				+ (-2 * t3 + 3 * t2) * self.y[i + 1] + (t3 - t2) * h * self.m[i + 1])
+
+
+def sm(a, b, x):
+	"""Smoothstep from a to b (a > b runs it backwards)."""
+	t = np.clip((x - a) / (b - a), 0.0, 1.0)
+	return t * t * (3 - 2 * t)
+
+
+def _hash(ix, iz, seed):
+	n = (ix.astype(np.int64) * 374761393 + iz.astype(np.int64) * 668265263 + int(seed) * 982451653) & 0xFFFFFFFF
+	n = ((n ^ (n >> 13)) * 1274126177) & 0xFFFFFFFF
+	return ((n ^ (n >> 16)) & 0xFFFF) / 65535.0
+
+
+def vnoise(X, Z, cell, seed=0):
+	gx, gz = X / cell, Z / cell
+	x0, z0 = np.floor(gx), np.floor(gz)
+	fx, fz = gx - x0, gz - z0
+	fx, fz = fx * fx * (3 - 2 * fx), fz * fz * (3 - 2 * fz)
+	x0, z0 = x0.astype(np.int64), z0.astype(np.int64)
+	a, b = _hash(x0, z0, seed), _hash(x0 + 1, z0, seed)
+	c, d = _hash(x0, z0 + 1, seed), _hash(x0 + 1, z0 + 1, seed)
+	return (a * (1 - fx) + b * fx) * (1 - fz) + (c * (1 - fx) + d * fx) * fz
+
+
+def fbm(X, Z, cell, seed=0, octaves=3):
+	"""Cloudy noise 0..1 in fish lengths, so markings do not depend on texture size."""
+	tot, amp, norm = 0.0, 1.0, 0.0
+	for o in range(octaves):
+		tot = tot + amp * vnoise(X, Z, cell / 2 ** o, seed + o * 17)
+		norm += amp
+		amp *= 0.5
+	return tot / norm
+
+
+def voronoi(X, Z, cell, seed=0):
+	"""Distance to the nearest and second nearest of a scatter of points."""
+	gx, gz = X / cell, Z / cell
+	ix, iz = np.floor(gx).astype(np.int64), np.floor(gz).astype(np.int64)
+	d1 = np.full(gx.shape, 9.0)
+	d2 = np.full(gx.shape, 9.0)
+	for dx in (-1, 0, 1):
+		for dz in (-1, 0, 1):
+			cx, cz = ix + dx, iz + dz
+			d = np.hypot(gx - (cx + 0.15 + 0.7 * _hash(cx, cz, seed)), gz - (cz + 0.15 + 0.7 * _hash(cx, cz, seed + 7)))
+			d2 = np.where(d < d1, d1, np.minimum(d2, d))
+			d1 = np.minimum(d1, d)
+	return d1, d2
+
+
+def col(c):
+	return np.array(c, float)
+
+
+# ------------------------------------------------------------------ painting
+
+class Ctx:
+	"""What a species' paint function gets: X along the fish (0 nose, 1 tail tip),
+	Z height, T from 0 on the belly line to 1 on the back, and rgb to paint into."""
+
+	def __init__(self, sp, X, Z, top, bot):
+		self.sp, self.X, self.Z = sp, X, Z
+		self.topc, self.botc = top, bot
+		self.top, self.bot = top(X), bot(X)
+		self.T = self.t_at(X, Z)
+		self.xpe = sp["top"][-1][0]
+		self.xg = sp["gill"]
+		self.rgb = None
+
+	def t_at(self, X, Z):
+		t, b = self.topc(X), self.botc(X)
+		return np.clip((Z - b) / np.maximum(t - b, 1e-5), 0.0, 1.0)
+
+	def blend(self, c, M):
+		M = np.clip(M, 0.0, 1.0)[..., None]
+		self.rgb[:] = self.rgb * (1 - M) + col(c) * M
+
+	def mul(self, k, M):
+		self.rgb *= (1 - np.clip(M, 0.0, 1.0) * (1 - k))[..., None]
+
+	def fbm(self, cell, seed=0, octaves=3, stretch=1.0):
+		return fbm(self.X / stretch, self.Z, cell, seed, octaves)
+
+	def cells(self):
+		"""Centre of the scale each pixel is on, so a marking can colour whole scales."""
+		s = self.sp["scale"][0]
+		a = np.floor((self.X + self.Z) / s) + 0.5
+		b = np.floor((self.X - self.Z) / s) + 0.5
+		return (a + b) * s / 2, (a - b) * s / 2
+
+	def body(self, lo=0.0):
+		"""1 behind the gill cover, 0 on the head."""
+		return sm(self.xg - 0.015 + lo, self.xg + 0.02 + lo, self.X)
+
+	def stroke(self, x0, z0, x1, z1, w):
+		dx, dz = x1 - x0, z1 - z0
+		t = np.clip(((self.X - x0) * dx + (self.Z - z0) * dz) / (dx * dx + dz * dz), 0.0, 1.0)
+		d = np.hypot(self.X - (x0 + dx * t), self.Z - (z0 + dz * t))
+		return sm(w, w * 0.45, d)
+
+	def disk(self, x, z, r):
+		return np.hypot(self.X - x, self.Z - z) / r
+
+
+def plain(base, edge=None, dusk=0.0):
+	"""Fin colour: base at the body, edge at the rim, dusk darkens the rim."""
+	base = col(base)
+	edge = col(edge) if edge is not None else base
+
+	def fn(u, v, X, Z):
+		c = base + (edge - base) * (v ** 1.5)[..., None]
+		return c * (1 - dusk * sm(0.75, 1.0, v))[..., None]
+	return fn
+
+
+def spotted(dark, pale, nu, nv, size=0.36, rim=None):
+	"""A dark fin with rows of pale spots between the rays (crappie, sunfish)."""
+	dark, pale = col(dark), col(pale)
+
+	def fn(u, v, X, Z):
+		gv = v * nv
+		gu = u * nu + 0.5 * np.floor(gv)
+		d = np.hypot((gu % 1.0) - 0.5, ((gv % 1.0) - 0.5) * 0.8)
+		wob = fbm(X, Z, 0.02, 31, 2)
+		m = sm(size, size * 0.55, d + (wob - 0.5) * 0.25)
+		c = dark + (pale - dark) * m[..., None]
+		if rim is not None:
+			k = sm(0.86, 0.97, v)[..., None]
+			c = c * (1 - k) + col(rim) * k
+		return c
+	return fn
+
+
+def paint_base(c):
+	sp, X, Z, T = c.sp, c.X, c.Z, c.T
+	st = sp["grad"]
+	ts = [s[0] for s in st]
+	c.rgb = np.stack([np.interp(T, ts, [s[1][i] for s in st]) for i in range(3)], -1)
+	if sp.get("scale"):
+		size, k = sp["scale"]
+		e = np.abs(np.sin(np.pi * (X + Z) / size) * np.sin(np.pi * (X - Z) / size))
+		on = c.body() * sm(0.05, 0.25, T)
+		c.rgb *= (1 - k * sm(0.30, 0.0, e) * on)[..., None]
+		c.rgb += (k * 0.30 * sm(0.55, 1.0, e) * on * sm(0.95, 0.5, T))[..., None] * (1 - c.rgb)
+
+
+def paint_head(c):
+	sp, X, Z = c.sp, c.X, c.Z
+	xg = sp["gill"]
+	ex, ez, er = sp["eye"]
+	mid, half = (c.top + c.bot) / 2, np.maximum((c.top - c.bot) / 2, 1e-5)
+	zn = (Z - mid) / half
+	# gill cover: a dark edge bowed backwards, a soft shadow behind it, a second faint plate edge
+	xarc = xg - 0.24 * xg * zn * zn
+	on = sm(0.92, 0.7, np.abs(zn))
+	c.mul(0.5, sm(0.0045, 0.0015, np.abs(X - xarc)) * on)
+	c.mul(0.86, sm(0.03, 0.0, X - xarc) * (X > xarc) * on)
+	xpre = xg * 0.72 - 0.2 * xg * (zn + 0.2) ** 2
+	c.mul(0.8, sm(0.003, 0.001, np.abs(X - xpre)) * sm(0.75, 0.5, np.abs(zn + 0.15)))
+	# mouth
+	mx, mz = sp["mouth"]
+	c.mul(0.38, c.stroke(0.004, float(c.topc(0.0) + c.botc(0.0)) / 2 - 0.002, mx, mz, sp.get("mouth_w", 0.0045)))
+	c.mul(0.8, c.stroke(mx * 0.45, mz * 0.45 + 0.012, mx * 1.02, mz + 0.009, 0.004))   # the upper jaw bone
+	# eye
+	d = c.disk(ex, ez, er)
+	iris = col(sp.get("iris", (0.8, 0.66, 0.25)))
+	shade = (0.72 + 0.28 * sm(0.5, -0.6, (Z - ez) / er))[..., None]
+	c.mul(0.45, sm(1.28, 1.1, d))
+	c.blend(iris, d < 1.0)
+	c.rgb[d < 1.0] = (iris * shade)[d < 1.0]
+	c.blend((0.03, 0.03, 0.03), sm(0.60, 0.52, d))
+	c.blend((0.95, 0.96, 0.94), sm(0.2, 0.12, c.disk(ex - er * 0.2, ez + er * 0.24, er)))
+
+
+def paint_fin(c, f, rgb, A, B):
+	"""A dorsal (side 1) or anal (side -1) fin standing on the body outline."""
+	X, Z = c.X, c.Z
+	side = f["side"]
+	base = c.topc if side > 0 else c.botc
+	lean = f.get("lean", 0.4)
+	xs = X - lean * np.maximum(side * (Z - base(X)), 0.0)
+	hg = side * (Z - base(xs))
+	s = (xs - f["x0"]) / (f["x1"] - f["x0"])
+	sc = np.clip(s, 0.0, 1.0)
+	env = Curve(f["env"])(sc)
+	n, s_end, notch = f.get("spines", (0, 0.0, 0.0))
+	spiny = sc < s_end
+	H = env
+	light = np.ones_like(env)
+	if n:
+		fr = (sc / s_end * n) % 1.0
+		H = np.where(spiny, env * (1 - notch * (np.abs(fr - 0.5) * 2) ** 1.5), env)
+		light = np.where(spiny & (np.abs(fr - 0.5) < 0.1), 1.3, light)
+	nr = f.get("rays", 12)
+	fr2 = ((sc - s_end) / max(1e-5, 1 - s_end) * nr) % 1.0
+	H = np.where(spiny, H, H * (1 - 0.05 * (np.abs(fr2 - 0.5) * 2) ** 2))
+	light = np.where(~spiny & (np.abs(fr2 - 0.5) < 0.13), 0.8, light)
+	M = (s >= 0.0) & (s <= 1.0) & (hg > -0.006) & (hg <= H) & ~B
+	v = np.clip(hg / np.maximum(H, 1e-5), 0.0, 1.0)
+	c_ = f["col"](sc, v, X, Z) * light[..., None]
+	rgb[M] = c_[M]
+	A[M] = 1.0
+
+
+def paint_tail(c, cau, cz, hp, rgb, A, B):
+	X, Z = c.X, c.Z
+	xpe, th = c.xpe, cau["h"]
+	r = (X - xpe) / (1 - xpe)
+	hh = hp + (th - hp) * np.clip(r, 0.0, 1.0) ** cau.get("spread", 1.0)
+	q = (Z - cz) / np.maximum(hh, 1e-5)
+	qa = np.clip(np.abs(Z - cz) / th, 0.0, 1.0)
+	rtr = 1 - cau.get("fork", 0.2) * (1 - qa) ** cau.get("fp", 1.4) - cau.get("rnd", 0.08) * qa ** 3
+	M = (r > -0.2) & (r <= rtr) & (np.abs(q) <= 1.0) & ~B
+	v = np.clip(r / np.maximum(rtr, 1e-5), 0.0, 1.0)
+	fr = ((q * 0.5 + 0.5) * cau.get("rays", 17)) % 1.0
+	c_ = cau["col"](q * 0.5 + 0.5, v, X, Z) * np.where((np.abs(fr - 0.5) < 0.13) & (r > 0.12), 0.8, 1.0)[..., None]
+	rgb[M] = c_[M]
+	A[M] = 1.0
+
+
+def paint_fan(img, rect, f):
+	"""A pectoral or pelvic fin in its own cell of the strip: root at the left, rays fanning right."""
+	x0, y0, w, h = rect
+	a = ((np.arange(w) + 0.5) / w)[None, :] * np.ones((h, 1))
+	b = (1 - 2 * (np.arange(h) + 0.5) / h)[:, None] * np.ones((1, w))
+	w0 = f.get("root", 0.22)
+	wf = w0 + (1 - w0) * a ** 0.7
+	bb = b / wf
+	M = (np.abs(bb) <= 1.0) & (a <= 1 - f.get("rnd", 0.25) * bb * bb - f.get("skew", 0.0) * (1 - bb) / 2) & (a > 0.02)
+	fr = ((bb * 0.5 + 0.5) * f.get("rays", 9)) % 1.0
+	c_ = f["col"](bb * 0.5 + 0.5, a, a, b) * np.where((np.abs(fr - 0.5) < 0.14) & (a > 0.15), 0.8, 1.0)[..., None]
+	reg = img[y0:y0 + h, x0:x0 + w]
+	reg[..., :3][M] = c_[M]
+	reg[..., 3][M] = 1.0
+
+
+def dilate(img, rounds=12):
+	"""Spreads colour out under the cut-out edges so they do not pick up a dark fringe."""
+	filled = img[..., 3] > 0
+	for _ in range(rounds):
+		for ax, sh in ((0, 1), (0, -1), (1, 1), (1, -1)):
+			take = np.roll(filled, sh, ax) & ~filled
+			img[..., :3][take] = np.roll(img[..., :3], sh, ax)[take]
+			filled |= take
+
+
+# ------------------------------------------------------------------ one fish
+
+class Mesh:
+	def __init__(self):
+		self.v, self.f = [], []       # f: (indices, uvs, material, smooth)
+
+	def add(self, p):
+		self.v.append((float(p[0]), float(p[1]), float(p[2])))
+		return len(self.v) - 1
+
+	def face(self, idx, uvs, mat=0, smooth=True):
+		self.f.append((tuple(idx), [tuple(u) for u in uvs], mat, smooth))
+
+
+def build_fish(name, sp):
+	top, bot, wid = Curve(sp["top"]), Curve(sp["bot"]), Curve(sp["wid"])
+	xpe = sp["top"][-1][0]
+	cz = float(top(xpe) + bot(xpe)) / 2
+	hp = float(top(xpe) - bot(xpe)) / 2
+	cau = sp["caudal"]
+	xd = np.linspace(0, xpe, 200)
+	ups = [f for f in sp["fins"] if f["side"] > 0]
+	dns = [f for f in sp["fins"] if f["side"] < 0]
+	zhi = max(float(top(xd).max()) + max([max(h for _, h in f["env"]) * 0.75 for f in ups] + [0.0]), cz + cau["h"]) + 0.012
+	zlo = min(float(bot(xd).min()) - max([max(h for _, h in f["env"]) * 0.75 for f in dns] + [0.0]), cz - cau["h"]) - 0.012
+	for f in sp["fins"]:   # a tall fin on a shallow part of the body can reach further
+		xm = np.linspace(f["x0"], f["x1"], 24)
+		e = Curve(f["env"])(np.linspace(0, 1, 24))
+		if f["side"] > 0:
+			zhi = max(zhi, float((top(xm) + e).max()) + 0.012)
+		else:
+			zlo = min(zlo, float((bot(xm) - e).min()) - 0.012)
+	W, Hh = sp.get("tex", (512, 256))
+	Hs = Hh // 5
+	Hm = Hh - Hs
+	w, hm, hs = W * SS, Hm * SS, Hs * SS
+	img = np.zeros((Hh * SS, w, 4))
+	X, Z = np.meshgrid(XL + (np.arange(w) + 0.5) / w * (XR - XL), zhi - (np.arange(hm) + 0.5) / hm * (zhi - zlo))
+
+	# ---- the side view
+	c = Ctx(sp, X, Z, top, bot)
+	B = (Z < c.top) & (Z > c.bot) & (X >= 0.0) & (X <= xpe + 0.012)
+	paint_base(c)
+	if sp.get("pattern"):
+		sp["pattern"](c)
+	if sp.get("marks"):
+		sp["marks"](c)
+	paint_head(c)
+	c.rgb *= (1 + (c.fbm(0.012, 77, 2) - 0.5) * 0.10)[..., None]
+	rgb = img[:hm, :, :3]
+	A = img[:hm, :, 3]
+	paint_tail(c, cau, cz, hp, rgb, A, B)
+	for f in sp["fins"]:
+		paint_fin(c, f, rgb, A, B)
+	rgb[B] = c.rgb[B]
+	A[B] = 1.0
+	# ---- the strip: pectoral, pelvic, a swatch
+	# (kept clear of the side view above it, or small copies of the texture smear the two together)
+	cw = w // 4
+	pad = 5 * SS
+	paint_fan(img, (pad, hm + pad, cw - 2 * pad, hs - 2 * pad), sp["pectoral"])
+	paint_fan(img, (cw + pad, hm + pad, cw - 2 * pad, hs - 2 * pad), sp["pelvic"])
+	if sp.get("barbels"):
+		img[hm + hs // 2:, 2 * cw + cw // 4:3 * cw - cw // 4, :3] = col(sp.get("swatch", (0.1, 0.1, 0.1)))
+		img[hm + hs // 2:, 2 * cw + cw // 4:3 * cw - cw // 4, 3] = 1.0
+	dilate(img)
+	img = np.clip(img.reshape(Hh, SS, W, SS, 4).mean(axis=(1, 3)), 0.0, 1.0)
+
+	def uv(x, z):
+		return ((x - XL) / (XR - XL), (Hs + (z - zlo) / (zhi - zlo) * Hm) / Hh)
+
+	def uv_fan(cell, a, b):
+		a = 0.04 + a * 0.92
+		b = b * 0.92
+		return ((cell + (pad / SS + a * (W / 4 - 2 * pad / SS)) / (W / 4)) / 4, ((b * 0.5 + 0.5) * (Hs - 2 * pad / SS) + pad / SS) / Hh)
+
+	# ---- the body
+	m = Mesh()
+	e = sp.get("sect", 0.9)
+	st = [k * xpe for k in (0.012, 0.04, 0.085, 0.14, 0.2, 0.27, 0.35, 0.43, 0.51, 0.59, 0.67, 0.75, 0.83, 0.91, 0.97, 1.0)]
+	z0 = float(top(0.0) + bot(0.0)) / 2
+	nose = m.add((0.0, 0.0, z0))
+	uvs = {nose: uv(0.004, z0)}
+	rings = []
+	for x in st:
+		t_, b_, w_ = float(top(x)), float(bot(x)), float(wid(x))
+		zc, hh = (t_ + b_) / 2, (t_ - b_) / 2
+		ring = []
+		for k in range(RING):
+			th = 2 * math.pi * k / RING
+			sn, cs = math.sin(th), math.cos(th)
+			y = w_ * math.copysign(abs(sn) ** e, sn) * (1 + sp.get("shoulder", 0.12) * cs)
+			z = zc + hh * math.copysign(abs(cs) ** e, cs)
+			i = m.add((x, y, z))
+			uvs[i] = uv(x, zc + (z - zc) * 0.95)
+			ring.append(i)
+		rings.append(ring)
+	tailv = m.add((xpe + 0.012, 0.0, cz))
+	uvs[tailv] = uv(xpe + 0.008, cz)
+	for k in range(RING):
+		k2 = (k + 1) % RING
+		m.face((nose, rings[0][k], rings[0][k2]), [uvs[nose], uvs[rings[0][k]], uvs[rings[0][k2]]])
+		for a, b in zip(rings, rings[1:]):
+			idx = (a[k], b[k], b[k2], a[k2])
+			m.face(idx, [uvs[i] for i in idx])
+		idx = (rings[-1][k], tailv, rings[-1][k2])
+		m.face(idx, [uvs[i] for i in idx])
+
+	# ---- the fin sheet: a band over the back, one under the belly, the tail
+	def band(fins, edge, sign, zout):
+		if not fins:
+			return
+		xa = max(0.0, min(f["x0"] for f in fins) - 0.012)
+		xb = xpe - 0.02
+		prev = None
+		for x in np.linspace(xa, xb, 9):
+			zin = float(edge(x)) - sign * min(0.02, 0.35 * float(top(x) - bot(x)) / 2)
+			cur = (m.add((x, 0.0, zin)), m.add((x, 0.0, zout)), uv(x, zin), uv(x, zout))
+			if prev:
+				m.face((prev[0], cur[0], cur[1], prev[1]), [prev[2], cur[2], cur[3], prev[3]], 1, False)
+			prev = cur
+
+	band(ups, top, 1.0, zhi - 0.003)
+	band(dns, bot, -1.0, zlo + 0.003)
+	za, zb = max(zlo + 0.003, cz - cau["h"] - 0.008), min(zhi - 0.003, cz + cau["h"] + 0.008)
+	prev = None
+	for x in (xpe - 0.03, xpe + (1 - xpe) * 0.3, xpe + (1 - xpe) * 0.65, 1.008):
+		cur = (m.add((x, 0.0, za)), m.add((x, 0.0, zb)), uv(x, za), uv(x, zb))
+		if prev:
+			m.face((prev[0], cur[0], cur[1], prev[1]), [prev[2], cur[2], cur[3], prev[3]], 1, False)
+		prev = cur
+
+	# ---- paired fins
+	def card(cell, root, D, A0, length, half):
+		D = np.array(D, float)
+		D /= np.linalg.norm(D)
+		Aa = np.array(A0, float)
+		Aa = Aa - D * Aa.dot(D)
+		Aa /= np.linalg.norm(Aa)
+		P = np.array(root, float)
+		pts = [P - Aa * half, P + D * length - Aa * half, P + D * length + Aa * half, P + Aa * half]
+		m.face([m.add(p) for p in pts], [uv_fan(cell, 0, -1), uv_fan(cell, 1, -1), uv_fan(cell, 1, 1), uv_fan(cell, 0, 1)], 1, False)
+
+	pc, pv = sp["pectoral"], sp["pelvic"]
+	for s in (-1.0, 1.0):
+		x, z = pc["at"]
+		out, dn = math.radians(pc.get("out", 32)), math.radians(pc.get("down", 18))
+		card(0, (x, s * float(wid(x)) * pc.get("on", 0.86), z),
+			(-math.cos(out) * math.cos(dn), s * math.sin(out), -math.sin(dn)), (0, 0, 1), pc["len"], pc["len"] * pc.get("wide", 0.42))
+		x = pv["at"]
+		out, dn = math.radians(pv.get("out", 24)), math.radians(pv.get("down", 38))
+		card(1, (x, s * float(wid(x)) * pv.get("on", 0.3), float(bot(x)) + 0.012),
+			(-math.cos(dn), s * math.sin(out) * math.sin(dn), -math.sin(dn) * math.cos(out)), (1, 0, 0), pv["len"], pv["len"] * pv.get("wide", 0.36))
+
+	# ---- whiskers
+	sw = (2.5 / 4, (Hs * 0.2) / Hh)
+	for pts, radii in sp.get("barbels", []):
+		for s in (-1.0, 1.0):
+			P = [np.array((p[0], p[1] * s, p[2]), float) for p in pts]
+			rs = []
+			for i, p in enumerate(P):
+				d = P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]
+				d /= np.linalg.norm(d)
+				u = np.cross(d, (0.3, 0.2, 1.0))
+				u /= np.linalg.norm(u)
+				v = np.cross(d, u)
+				rs.append([m.add(p + (u * math.cos(a) + v * math.sin(a)) * radii[i]) for a in (0.0, 2.094, 4.189)])
+			for a, b in zip(rs, rs[1:]):
+				for k in range(3):
+					m.face((a[k], b[k], b[(k + 1) % 3], a[(k + 1) % 3]), [sw] * 4)
+
+	# centre on the body and turn the nose to +X (everything above counts x back from the nose)
+	zmid = float((top(xd) + bot(xd))[np.argmax(top(xd) - bot(xd))]) / 2
+	m.v = [(0.5 - x, y, z - zmid) for x, y, z in m.v]
+	return m, img
+
+
+# ------------------------------------------------------------------ markings
+
+def lateral_line(c, dip=0.0, k=0.8, hi=0.56):
+	"""The lateral line: a thin row of darker scales from the gill cover to the tail."""
+	x = c.X
+	t = np.clip((x - c.xg) / (c.xpe - c.xg), 0.0, 1.0)
+	zl = c.bot + (c.top - c.bot) * (hi - dip * np.sin(np.pi * t) ** 0.8)
+	c.mul(k, sm(0.004, 0.0015, np.abs(c.Z - zl)) * c.body())
+
+
+def teardrop(c, w=0.009, k=0.85, lean=0.012):
+	"""The dark bar under the eye of pickerel and banded sunfish."""
+	ex, ez, er = c.sp["eye"]
+	c.blend(c.sp["dark"], c.stroke(ex, ez - er, ex - lean, float(c.botc(ex)) + 0.01, w) * k)
+
+
+def largemouth_marks(band=(0.09, 0.12, 0.06), strength=0.88):
+	def fn(c):
+		Xc, Zc = c.cells()
+		Tc = c.t_at(Xc, Zc)
+		n = fbm(Xc, Zc, 0.07, 5, 2)
+		lump = 0.5 + 0.5 * np.sin(Xc * 2 * np.pi / 0.085 + 4.0 * fbm(Xc, Zc * 0.0, 0.11, 3, 1))
+		wb = 0.035 + 0.10 * lump * (0.4 + n) + 0.03 * sm(0.55, 0.85, Xc)
+		on = sm(c.xg - 0.05, c.xg + 0.04, Xc)
+		c.blend(band, (np.abs(Tc - 0.53) < wb) * on * strength)
+		# the stripe carries on through the eye to the snout
+		ex, ez, er = c.sp["eye"]
+		c.blend(band, c.stroke(0.02, ez - er * 0.9, c.xg, float(c.botc(c.xg) + (c.topc(c.xg) - c.botc(c.xg)) * 0.53), 0.011) * (1 - on) * 0.6)
+		# broken dark mottling on the back, rows of dark scales under the stripe
+		c.blend(band, (Tc > 0.66) * (fbm(Xc, Zc, 0.04, 11, 2) < 0.43) * c.body() * 0.42)
+		h = _hash(np.floor(Xc * 900).astype(np.int64), np.floor(Zc * 900).astype(np.int64), 3)
+		c.blend(band, (Tc > 0.17) * (Tc < 0.40) * (h < 0.3) * c.body() * 0.3)
+		lateral_line(c, 0.0, 0.9)
+	return fn
+
+
+def crappie_marks(c):
+	black = (0.05, 0.06, 0.04)
+	Xc, Zc = c.cells()
+	Tc = c.t_at(Xc, Zc)
+	v = fbm(Xc, Zc, 0.036, 3, 2) * 0.65 + _hash(np.floor(Xc * 700).astype(np.int64), np.floor(Zc * 700).astype(np.int64), 9) * 0.35
+	dens = np.interp(Tc, [0.0, 0.07, 0.2, 0.45, 0.75, 1.0], [0.0, 0.0, 0.14, 0.30, 0.42, 0.62])
+	thr = 0.5 + (dens - 0.5) * 0.62
+	on = sm(0.03, 0.09, c.X)
+	c.blend(black, (v < thr) * on * 0.92)
+	# the head is marked finer than the body, the cheek stays pale gold
+	hv = c.fbm(0.02, 21, 3)
+	hd = np.interp(c.T, [0.0, 0.25, 0.6, 1.0], [0.0, 0.12, 0.34, 0.6])
+	c.blend(black, (hv < 0.5 + (hd - 0.5) * 0.5) * (1 - c.body()) * on * 0.8)
+	lateral_line(c, -0.06, 0.85, 0.60)
+
+
+def pickerel_marks(c):
+	d1, d2 = voronoi(c.X / 2.6 + c.fbm(0.05, 2, 2) * 0.01, c.Z, 0.0175, 4)
+	net = sm(0.17, 0.05, d2 - d1)
+	on = sm(c.xg - 0.03, c.xg + 0.03, c.X) * sm(0.14, 0.26, c.T) * sm(0.93, 0.8, c.T)
+	c.blend(c.sp["dark"], net * on * 0.82)
+	c.blend((0.78, 0.80, 0.40), sm(0.25, 0.6, d2 - d1) * on * 0.35)      # brassy links
+	c.blend(c.sp["dark"], (c.fbm(0.03, 8, 2, 2.0) < 0.45) * (1 - c.body()) * sm(0.45, 0.6, c.T) * 0.4)
+	teardrop(c, 0.008, 0.9, 0.004)
+
+
+def perch_marks(c):
+	dark = c.sp["dark"]
+	wob = (c.fbm(0.03, 6, 2) - 0.5) * 0.012
+	M = np.zeros_like(c.X)
+	for i in range(7):
+		xi = 0.255 + i * 0.094
+		reach = 0.20 if i % 2 == 0 else 0.34
+		half = (0.021 - 0.002 * i) * np.clip((c.T - reach) / 0.5, 0.0, 1.0) ** 0.6
+		M = np.maximum(M, sm(half, half * 0.6, np.abs(c.X - xi + wob + (1 - c.T) * 0.012)) * (half > 0.001))
+	c.blend(dark, M * 0.9)
+	lateral_line(c, -0.05, 0.88, 0.62)
+
+
+def bullhead_marks(c):
+	n = c.fbm(0.048, 2, 3, 1.4)
+	up = sm(0.2, 0.45, c.T)
+	c.blend(c.sp["dark"], sm(0.47, 0.40, n) * up * 0.55)
+	c.blend((0.60, 0.50, 0.27), sm(0.58, 0.68, n) * up * sm(0.95, 0.7, c.T) * 0.4)
+	c.mul(0.82, (c.fbm(0.006, 12, 1) < 0.3) * up)
+	lateral_line(c, 0.0, 0.85, 0.55)
+
+
+def sunfish_marks(c):
+	dark = c.sp["dark"]
+	Xc, Zc = c.cells()
+	Tc = c.t_at(Xc, Zc)
+	wob = (fbm(Xc, Zc, 0.04, 6, 2) - 0.5) * 0.02
+	M = np.zeros_like(c.X)
+	for i in range(6):
+		xi = 0.33 + i * 0.088
+		M = np.maximum(M, (np.abs(Xc - xi + wob) < 0.021 - 0.002 * i).astype(float))
+	c.blend(dark, M * sm(0.04, 0.14, Tc) * 0.8)
+	# rows of pale gold-green flecks, one to a scale
+	h = _hash(np.floor(Xc * 800).astype(np.int64), np.floor(Zc * 800).astype(np.int64), 5)
+	fleck = sm(0.0055, 0.003, np.hypot(c.X - Xc, c.Z - Zc)) * (h < 0.42) * c.body() * sm(0.08, 0.2, c.T) * sm(0.95, 0.8, c.T)
+	c.blend((0.80, 0.82, 0.56), fleck * 0.75)
+	c.blend((0.62, 0.50, 0.62), fleck * (h < 0.12) * 0.5)      # a few catch the light purple
+	teardrop(c, 0.011, 0.9)
+	# the ear flap: a black spot with a pale edge
+	ez = c.sp["eye"][1]
+	d = c.disk(c.xg - 0.012, ez - 0.004, 0.02)
+	c.blend((0.78, 0.76, 0.52), sm(1.35, 1.1, d) * 0.7)
+	c.blend((0.04, 0.04, 0.04), sm(1.0, 0.85, d))
+
+
+def smallmouth_marks(c):
+	dark = c.sp["dark"]
+	Xc, Zc = c.cells()
+	Tc = c.t_at(Xc, Zc)
+	wob = (fbm(Xc, Zc, 0.05, 6, 2) - 0.5) * 0.03
+	ph = ((Xc + wob - 0.30) / 0.05) % 1.0
+	c.blend(dark, (np.abs(ph - 0.5) < 0.2) * (Tc > 0.2) * (Tc < 0.9) * c.body() * (0.3 + 0.35 * fbm(Xc, Zc, 0.06, 2, 2)))
+	ex, ez, er = c.sp["eye"]
+	for dz in (0.012, -0.022, -0.055):      # three bars fanning back over the cheek
+		c.blend(dark, c.stroke(ex + er, ez + dz * 0.2, c.xg - 0.02, ez + dz, 0.006) * 0.55)
+	lateral_line(c, 0.0, 0.9)
+
+
+def shiner_marks(c):
+	c.blend((0.36, 0.36, 0.18), sm(0.035, 0.0, np.abs(c.T - 0.6)) * c.body() * 0.25)   # the dusky side stripe of a young one
+	lateral_line(c, 0.24, 0.72, 0.55)
+
+
+def killifish_marks(c):
+	ph = ((c.X - 0.34) / 0.037) % 1.0
+	on = (c.X > 0.34) * (c.X < c.xpe) * sm(0.12, 0.25, c.T) * sm(0.92, 0.75, c.T)
+	c.blend((0.82, 0.84, 0.70), (np.abs(ph - 0.5) < 0.16) * on * 0.6)
+	h = c.fbm(0.012, 4, 1)
+	c.blend((0.86, 0.84, 0.62), (h > 0.72) * sm(0.2, 0.4, c.T) * 0.45)
+
+
+# ------------------------------------------------------------------ species
+
+def fin(side, x0, x1, env, colr, lean=0.4, spines=(0, 0.0, 0.0), rays=12):
+	return {"side": side, "x0": x0, "x1": x1, "env": env, "col": colr, "lean": lean, "spines": spines, "rays": rays}
+
+
+def fan(at, length, colr, **kw):
+	return dict({"at": at, "len": length, "col": colr}, **kw)
+
+
+SPECIES = {}
+
+# Largemouth bass, Micropterus salmoides: jaw runs back past the eye, spiny and soft
+# dorsal nearly separate, ragged dark stripe down an olive side.
+_lm_fin = (0.30, 0.35, 0.17)
+SPECIES["species/largemouth_bass"] = dict(
+	top=[(0, 0.004), (0.03, 0.032), (0.10, 0.072), (0.22, 0.112), (0.36, 0.128), (0.50, 0.118), (0.65, 0.088), (0.76, 0.060), (0.84, 0.050)],
+	bot=[(0, -0.004), (0.02, -0.034), (0.08, -0.072), (0.20, -0.108), (0.36, -0.128), (0.50, -0.122), (0.62, -0.094), (0.74, -0.060), (0.84, -0.048)],
+	wid=[(0, 0.004), (0.03, 0.032), (0.10, 0.056), (0.25, 0.076), (0.40, 0.076), (0.60, 0.054), (0.75, 0.030), (0.84, 0.016)],
+	grad=[(0.0, (0.96, 0.95, 0.88)), (0.16, (0.93, 0.93, 0.82)), (0.34, (0.72, 0.76, 0.46)), (0.52, (0.50, 0.58, 0.26)),
+		(0.74, (0.32, 0.41, 0.16)), (0.9, (0.19, 0.25, 0.10)), (1.0, (0.13, 0.17, 0.08))],
+	scale=(0.0145, 0.14), gill=0.27, eye=(0.108, 0.044, 0.021), iris=(0.74, 0.52, 0.22), mouth=(0.135, -0.052), mouth_w=0.0055,
+	dark=(0.09, 0.12, 0.06), marks=largemouth_marks(),
+	fins=[
+		fin(1, 0.36, 0.555, [(0, 0.012), (0.12, 0.05), (0.32, 0.074), (0.6, 0.058), (0.85, 0.028), (1, 0.014)], plain(_lm_fin, (0.24, 0.28, 0.14)), 0.35, (10, 1.0, 0.3)),
+		fin(1, 0.56, 0.725, [(0, 0.03), (0.2, 0.074), (0.5, 0.088), (0.8, 0.07), (1, 0.03)], plain(_lm_fin, (0.25, 0.30, 0.15), 0.25), 0.45, rays=13),
+		fin(-1, 0.585, 0.715, [(0, 0.016), (0.2, 0.05), (0.5, 0.078), (0.8, 0.064), (1, 0.03)], plain((0.50, 0.54, 0.30), (0.34, 0.38, 0.20)), 0.5, (3, 0.2, 0.2), 11),
+	],
+	caudal=dict(h=0.125, fork=0.2, rnd=0.1, col=plain((0.33, 0.38, 0.19), (0.17, 0.20, 0.10), 0.35)),
+	pectoral=fan((0.285, -0.028), 0.10, plain((0.62, 0.64, 0.36), (0.50, 0.53, 0.30)), rnd=0.3),
+	pelvic=fan(0.335, 0.085, plain((0.86, 0.86, 0.70), (0.66, 0.68, 0.46)), skew=0.25),
+)
+
+# Bampy, the old giant of the Swimming Hole: the same fish grown heavy. Deep belly,
+# thick shoulders, big head, colours gone dark with age.
+_b = dict(SPECIES["species/largemouth_bass"])
+_b.update(
+	top=[(0, 0.004), (0.03, 0.036), (0.10, 0.082), (0.22, 0.128), (0.36, 0.146), (0.50, 0.134), (0.65, 0.098), (0.76, 0.066), (0.84, 0.056)],
+	bot=[(0, -0.004), (0.02, -0.040), (0.08, -0.084), (0.20, -0.132), (0.36, -0.166), (0.48, -0.168), (0.60, -0.130), (0.73, -0.070), (0.84, -0.054)],
+	wid=[(0, 0.005), (0.03, 0.040), (0.10, 0.070), (0.25, 0.098), (0.42, 0.102), (0.60, 0.070), (0.75, 0.036), (0.84, 0.019)],
+	grad=[(0.0, (0.90, 0.89, 0.80)), (0.14, (0.86, 0.86, 0.72)), (0.32, (0.60, 0.64, 0.38)), (0.52, (0.38, 0.45, 0.20)),
+		(0.74, (0.23, 0.30, 0.12)), (0.9, (0.13, 0.18, 0.08)), (1.0, (0.09, 0.12, 0.06))],
+	eye=(0.112, 0.050, 0.019), mouth=(0.150, -0.062), mouth_w=0.0065, gill=0.29, marks=largemouth_marks((0.06, 0.08, 0.04), 0.92),
+	caudal=dict(h=0.135, fork=0.18, rnd=0.12, col=plain((0.24, 0.29, 0.14), (0.11, 0.13, 0.07), 0.4)),
+)
+SPECIES["species/bampy"] = _b
+
+# Smallmouth bass, Micropterus dolomieu (not in Turner Pond; kept for the other map).
+_sm_fin = (0.42, 0.33, 0.16)
+SPECIES["species/smallmouth_bass"] = dict(
+	top=[(0, 0.004), (0.03, 0.030), (0.10, 0.066), (0.22, 0.104), (0.36, 0.118), (0.50, 0.110), (0.65, 0.084), (0.76, 0.058), (0.84, 0.048)],
+	bot=[(0, -0.004), (0.02, -0.030), (0.08, -0.064), (0.20, -0.098), (0.36, -0.116), (0.50, -0.110), (0.62, -0.088), (0.74, -0.058), (0.84, -0.046)],
+	wid=[(0, 0.004), (0.03, 0.030), (0.10, 0.052), (0.25, 0.070), (0.40, 0.070), (0.60, 0.050), (0.75, 0.028), (0.84, 0.015)],
+	grad=[(0.0, (0.93, 0.90, 0.78)), (0.16, (0.88, 0.83, 0.66)), (0.36, (0.70, 0.60, 0.36)), (0.56, (0.56, 0.45, 0.22)),
+		(0.78, (0.38, 0.30, 0.14)), (1.0, (0.20, 0.16, 0.08))],
+	scale=(0.017, 0.16), gill=0.26, eye=(0.10, 0.042, 0.019), iris=(0.80, 0.22, 0.12), mouth=(0.092, -0.040),
+	dark=(0.20, 0.15, 0.07), marks=smallmouth_marks,
+	fins=[
+		fin(1, 0.36, 0.555, [(0, 0.012), (0.15, 0.04), (0.4, 0.056), (0.75, 0.05), (1, 0.04)], plain(_sm_fin, (0.34, 0.26, 0.12)), 0.35, (10, 1.0, 0.25)),
+		fin(1, 0.555, 0.725, [(0, 0.04), (0.2, 0.07), (0.5, 0.082), (0.8, 0.066), (1, 0.03)], plain(_sm_fin, (0.30, 0.23, 0.11), 0.25), 0.45, rays=13),
+		fin(-1, 0.585, 0.715, [(0, 0.016), (0.2, 0.048), (0.5, 0.072), (0.8, 0.06), (1, 0.03)], plain((0.56, 0.45, 0.24), (0.40, 0.31, 0.16)), 0.5, (3, 0.2, 0.2), 11),
+	],
+	caudal=dict(h=0.115, fork=0.22, rnd=0.1, col=plain((0.44, 0.35, 0.17), (0.22, 0.17, 0.08), 0.35)),
+	pectoral=fan((0.275, -0.026), 0.095, plain((0.66, 0.56, 0.32), (0.54, 0.44, 0.24)), rnd=0.3),
+	pelvic=fan(0.33, 0.08, plain((0.84, 0.78, 0.60), (0.62, 0.52, 0.32)), skew=0.25),
+)
+
+# Black crappie, Pomoxis nigromaculatus: deep and thin as a plate, dished forehead,
+# dorsal and anal fins nearly mirror each other. Turner Pond's run green-gold under
+# black mottling, with pale green spots through dark fins.
+_cr_spot = spotted((0.10, 0.12, 0.07), (0.66, 0.72, 0.38), 9, 4.2, 0.36, (0.34, 0.42, 0.30))
+SPECIES["species/black_crappie"] = dict(
+	top=[(0, 0.004), (0.035, 0.026), (0.09, 0.040), (0.15, 0.066), (0.23, 0.136), (0.33, 0.190), (0.45, 0.208), (0.57, 0.186), (0.69, 0.122), (0.77, 0.066), (0.83, 0.050)],
+	bot=[(0, -0.004), (0.03, -0.042), (0.10, -0.092), (0.20, -0.150), (0.32, -0.192), (0.44, -0.202), (0.56, -0.176), (0.68, -0.116), (0.77, -0.060), (0.83, -0.048)],
+	wid=[(0, 0.004), (0.03, 0.022), (0.10, 0.038), (0.25, 0.052), (0.42, 0.054), (0.60, 0.040), (0.75, 0.022), (0.83, 0.013)],
+	grad=[(0.0, (0.92, 0.92, 0.76)), (0.10, (0.88, 0.89, 0.66)), (0.30, (0.78, 0.80, 0.44)), (0.52, (0.66, 0.69, 0.31)),
+		(0.74, (0.47, 0.52, 0.21)), (0.9, (0.26, 0.31, 0.13)), (1.0, (0.12, 0.15, 0.08))],
+	scale=(0.0155, 0.20), gill=0.275, eye=(0.108, 0.036, 0.029), iris=(0.82, 0.68, 0.24), mouth=(0.088, -0.050),
+	dark=(0.05, 0.06, 0.04), marks=crappie_marks, sect=0.95, shoulder=0.06,
+	fins=[
+		fin(1, 0.355, 0.725, [(0, 0.016), (0.12, 0.050), (0.30, 0.096), (0.52, 0.142), (0.72, 0.150), (0.9, 0.11), (1, 0.05)], _cr_spot, 0.32, (8, 0.36, 0.22), 15),
+		fin(-1, 0.385, 0.725, [(0, 0.016), (0.12, 0.052), (0.30, 0.096), (0.52, 0.136), (0.72, 0.142), (0.9, 0.10), (1, 0.05)], _cr_spot, 0.36, (6, 0.30, 0.22), 17),
+	],
+	caudal=dict(h=0.15, fork=0.2, rnd=0.12, col=spotted((0.11, 0.13, 0.08), (0.62, 0.68, 0.36), 9, 3.6, 0.36, (0.20, 0.25, 0.16))),
+	pectoral=fan((0.295, -0.040), 0.125, plain((0.66, 0.68, 0.34), (0.52, 0.56, 0.28)), rnd=0.4, wide=0.34),
+	pelvic=fan(0.315, 0.115, plain((0.86, 0.86, 0.52), (0.62, 0.66, 0.34), 0.3), skew=0.3),
+)
+
+# Chain pickerel, Esox niger: a long duck-billed arrow, fins set far back, dark
+# chain links over brassy green, a black bar straight down from the eye.
+_pk_fin = (0.47, 0.50, 0.25)
+SPECIES["species/chain_pickerel"] = dict(
+	tex=(512, 128),
+	top=[(0, 0.004), (0.03, 0.016), (0.12, 0.035), (0.20, 0.051), (0.30, 0.062), (0.50, 0.069), (0.68, 0.065), (0.78, 0.050), (0.86, 0.030)],
+	bot=[(0, -0.004), (0.03, -0.020), (0.12, -0.040), (0.22, -0.058), (0.40, -0.071), (0.60, -0.070), (0.74, -0.056), (0.86, -0.028)],
+	wid=[(0, 0.004), (0.03, 0.020), (0.12, 0.034), (0.25, 0.044), (0.50, 0.047), (0.70, 0.038), (0.80, 0.024), (0.86, 0.012)],
+	grad=[(0.0, (0.95, 0.94, 0.84)), (0.16, (0.90, 0.90, 0.72)), (0.34, (0.72, 0.74, 0.38)), (0.6, (0.60, 0.64, 0.27)),
+		(0.84, (0.34, 0.40, 0.15)), (1.0, (0.15, 0.20, 0.08))],
+	scale=(0.009, 0.08), gill=0.275, eye=(0.142, 0.031, 0.0135), iris=(0.92, 0.82, 0.30), mouth=(0.125, -0.014), mouth_w=0.0035,
+	dark=(0.11, 0.16, 0.06), marks=pickerel_marks, sect=0.95, shoulder=0.05,
+	fins=[
+		fin(1, 0.665, 0.79, [(0, 0.02), (0.25, 0.062), (0.55, 0.076), (0.85, 0.06), (1, 0.03)], plain(_pk_fin, (0.36, 0.40, 0.19), 0.2), 0.55, rays=14),
+		fin(-1, 0.665, 0.785, [(0, 0.016), (0.25, 0.056), (0.55, 0.07), (0.85, 0.056), (1, 0.03)], plain((0.60, 0.60, 0.32), (0.44, 0.46, 0.22)), 0.55, rays=13),
+	],
+	caudal=dict(h=0.088, fork=0.46, fp=1.1, rnd=0.06, col=plain((0.44, 0.48, 0.22), (0.25, 0.29, 0.12), 0.3), rays=19),
+	pectoral=fan((0.285, -0.046), 0.07, plain((0.70, 0.70, 0.42), (0.58, 0.58, 0.32)), rnd=0.35, down=30, out=22),
+	pelvic=fan(0.49, 0.062, plain((0.74, 0.72, 0.44), (0.58, 0.58, 0.32)), skew=0.2),
+)
+
+# Yellow perch, Perca flavescens: gold sides, olive saddles tapering toward the
+# belly, two separate dorsals with a dark blotch at the back of the first, orange
+# fins underneath.
+_orange = (0.93, 0.46, 0.12)
+
+
+def _perch_dorsal(u, v, X, Z):
+	c_ = plain((0.36, 0.38, 0.17), (0.28, 0.30, 0.13))(u, v, X, Z)
+	k = (sm(0.68, 0.84, u) * sm(0.75, 0.3, v))[..., None]
+	return c_ * (1 - k) + col((0.06, 0.07, 0.04)) * k
+
+
+SPECIES["species/yellow_perch"] = dict(
+	top=[(0, 0.004), (0.04, 0.030), (0.12, 0.064), (0.20, 0.104), (0.30, 0.124), (0.45, 0.114), (0.60, 0.090), (0.75, 0.056), (0.85, 0.036)],
+	bot=[(0, -0.004), (0.03, -0.030), (0.10, -0.068), (0.22, -0.104), (0.36, -0.118), (0.50, -0.108), (0.64, -0.080), (0.76, -0.050), (0.85, -0.034)],
+	wid=[(0, 0.004), (0.03, 0.026), (0.10, 0.044), (0.25, 0.060), (0.40, 0.060), (0.60, 0.044), (0.76, 0.024), (0.85, 0.013)],
+	grad=[(0.0, (0.97, 0.96, 0.90)), (0.14, (0.95, 0.90, 0.66)), (0.32, (0.90, 0.78, 0.30)), (0.58, (0.84, 0.72, 0.21)),
+		(0.8, (0.52, 0.52, 0.17)), (1.0, (0.22, 0.27, 0.10))],
+	scale=(0.014, 0.14), gill=0.25, eye=(0.088, 0.030, 0.019), iris=(0.90, 0.76, 0.26), mouth=(0.078, -0.030),
+	dark=(0.13, 0.16, 0.06), marks=perch_marks,
+	fins=[
+		fin(1, 0.275, 0.525, [(0, 0.02), (0.12, 0.06), (0.3, 0.084), (0.6, 0.07), (0.85, 0.04), (1, 0.016)], _perch_dorsal, 0.3, (13, 1.0, 0.25)),
+		fin(1, 0.555, 0.715, [(0, 0.04), (0.2, 0.07), (0.5, 0.072), (0.8, 0.05), (1, 0.024)], plain((0.50, 0.50, 0.20), (0.38, 0.40, 0.16)), 0.45, rays=13),
+		fin(-1, 0.585, 0.695, [(0, 0.02), (0.25, 0.06), (0.55, 0.07), (0.85, 0.05), (1, 0.024)], plain(_orange, (0.96, 0.62, 0.20)), 0.5, (2, 0.15, 0.2), 8),
+	],
+	caudal=dict(h=0.10, fork=0.3, rnd=0.08, col=plain((0.56, 0.54, 0.22), (0.34, 0.36, 0.15), 0.25)),
+	pectoral=fan((0.27, -0.034), 0.085, plain((0.86, 0.72, 0.36), (0.78, 0.64, 0.30)), rnd=0.35),
+	pelvic=fan(0.315, 0.088, plain(_orange, (0.97, 0.60, 0.18)), skew=0.25),
+)
+
+# Brown bullhead, Ameiurus nebulosus: broad flat head, eight dark whiskers, a spine
+# in the short dorsal, a fleshy adipose fin, long anal fin, square tail, no scales.
+_bh_fin = (0.24, 0.19, 0.11)
+SPECIES["species/brown_bullhead"] = dict(
+	top=[(0, 0.006), (0.015, 0.030), (0.08, 0.054), (0.20, 0.094), (0.30, 0.112), (0.45, 0.106), (0.60, 0.086), (0.75, 0.060), (0.85, 0.045)],
+	bot=[(0, -0.006), (0.015, -0.026), (0.08, -0.050), (0.20, -0.092), (0.35, -0.114), (0.50, -0.108), (0.62, -0.084), (0.75, -0.055), (0.85, -0.042)],
+	wid=[(0, 0.012), (0.02, 0.058), (0.10, 0.086), (0.22, 0.092), (0.40, 0.076), (0.60, 0.046), (0.75, 0.025), (0.85, 0.013)],
+	grad=[(0.0, (0.94, 0.89, 0.70)), (0.16, (0.90, 0.83, 0.58)), (0.34, (0.66, 0.56, 0.32)), (0.56, (0.44, 0.36, 0.19)),
+		(0.8, (0.29, 0.23, 0.12)), (1.0, (0.17, 0.13, 0.07))],
+	gill=0.235, eye=(0.078, 0.036, 0.0105), iris=(0.62, 0.54, 0.30), mouth=(0.045, -0.012),
+	dark=(0.14, 0.10, 0.06), marks=bullhead_marks, sect=0.8, shoulder=0.0, swatch=(0.10, 0.08, 0.05),
+	fins=[
+		fin(1, 0.335, 0.435, [(0, 0.05), (0.2, 0.095), (0.5, 0.10), (0.8, 0.075), (1, 0.03)], plain(_bh_fin, (0.17, 0.13, 0.08), 0.2), 0.3, (1, 0.14, 0.0), 6),
+		fin(1, 0.665, 0.745, [(0, 0.008), (0.3, 0.026), (0.7, 0.034), (1, 0.020)], plain((0.26, 0.20, 0.11)), 1.1, rays=0),
+		fin(-1, 0.545, 0.765, [(0, 0.02), (0.15, 0.056), (0.5, 0.074), (0.85, 0.06), (1, 0.028)], plain((0.36, 0.29, 0.16), (0.20, 0.16, 0.09), 0.2), 0.35, rays=21),
+	],
+	caudal=dict(h=0.098, fork=0.05, fp=1.0, rnd=0.10, spread=0.8, col=plain((0.30, 0.24, 0.13), (0.15, 0.12, 0.07), 0.3), rays=17),
+	pectoral=fan((0.245, -0.048), 0.085, plain((0.34, 0.27, 0.15), (0.22, 0.17, 0.10)), rnd=0.3, out=42, down=14),
+	pelvic=fan(0.475, 0.066, plain((0.56, 0.47, 0.28), (0.36, 0.29, 0.16)), rnd=0.4),
+	barbels=[
+		([(0.030, 0.056, -0.006), (0.062, 0.100, -0.020), (0.130, 0.124, -0.050), (0.190, 0.118, -0.078)], [0.0065, 0.0055, 0.004, 0.0015]),
+		([(0.034, 0.030, 0.030), (0.038, 0.040, 0.064), (0.054, 0.046, 0.086)], [0.0045, 0.0035, 0.0012]),
+		([(0.030, 0.036, -0.028), (0.046, 0.050, -0.074), (0.072, 0.054, -0.100)], [0.0045, 0.0035, 0.0012]),
+		([(0.026, 0.014, -0.030), (0.036, 0.020, -0.068), (0.056, 0.022, -0.088)], [0.004, 0.003, 0.0012]),
+	],
+)
+
+# Banded sunfish, Enneacanthus obesus: a small round sunfish with a rounded tail
+# (the others' are forked), dark bars, pale flecks, a black ear spot and a bar under the eye.
+_bs_spot = spotted((0.15, 0.16, 0.09), (0.66, 0.68, 0.44), 9, 3.2, 0.30)
+SPECIES["species/banded_sunfish"] = dict(
+	top=[(0, 0.004), (0.04, 0.046), (0.12, 0.110), (0.22, 0.170), (0.36, 0.212), (0.50, 0.208), (0.62, 0.168), (0.74, 0.096), (0.82, 0.062)],
+	bot=[(0, -0.004), (0.04, -0.050), (0.12, -0.110), (0.24, -0.178), (0.38, -0.214), (0.50, -0.204), (0.62, -0.158), (0.73, -0.090), (0.82, -0.058)],
+	wid=[(0, 0.005), (0.03, 0.030), (0.10, 0.050), (0.25, 0.066), (0.42, 0.066), (0.60, 0.046), (0.74, 0.026), (0.82, 0.015)],
+	grad=[(0.0, (0.82, 0.76, 0.50)), (0.14, (0.76, 0.72, 0.46)), (0.36, (0.56, 0.56, 0.32)), (0.6, (0.40, 0.42, 0.22)),
+		(0.84, (0.25, 0.28, 0.14)), (1.0, (0.13, 0.15, 0.08))],
+	scale=(0.026, 0.16), gill=0.31, eye=(0.122, 0.040, 0.030), iris=(0.60, 0.38, 0.18), mouth=(0.062, -0.038),
+	dark=(0.08, 0.09, 0.05), marks=sunfish_marks, sect=0.95, shoulder=0.06,
+	fins=[
+		fin(1, 0.335, 0.745, [(0, 0.016), (0.1, 0.05), (0.3, 0.07), (0.52, 0.074), (0.7, 0.108), (0.88, 0.10), (1, 0.05)], _bs_spot, 0.3, (9, 0.55, 0.2), 11),
+		fin(-1, 0.495, 0.745, [(0, 0.016), (0.15, 0.06), (0.45, 0.10), (0.78, 0.10), (1, 0.05)], _bs_spot, 0.35, (3, 0.28, 0.2), 10),
+	],
+	caudal=dict(h=0.135, fork=0.0, rnd=0.30, spread=0.7, col=spotted((0.16, 0.17, 0.10), (0.62, 0.64, 0.42), 8, 3.2, 0.30)),
+	pectoral=fan((0.33, -0.040), 0.105, plain((0.60, 0.60, 0.36), (0.48, 0.50, 0.28)), rnd=0.45),
+	pelvic=fan(0.345, 0.10, plain((0.50, 0.50, 0.30), (0.22, 0.24, 0.14), 0.3), skew=0.25),
+)
+
+# Golden shiner, Notemigonus crysoleucas: deep, thin, small-headed minnow with big
+# brassy scales, a lateral line that sags toward the belly and a long sickle anal fin.
+_gs_fin = (0.80, 0.68, 0.30)
+SPECIES["lures/shiners"] = dict(
+	top=[(0, 0.003), (0.03, 0.024), (0.10, 0.058), (0.22, 0.104), (0.38, 0.128), (0.52, 0.114), (0.66, 0.076), (0.76, 0.046), (0.82, 0.036)],
+	bot=[(0, -0.003), (0.03, -0.026), (0.10, -0.070), (0.22, -0.120), (0.38, -0.150), (0.52, -0.140), (0.64, -0.100), (0.75, -0.050), (0.82, -0.034)],
+	wid=[(0, 0.004), (0.03, 0.018), (0.10, 0.030), (0.25, 0.040), (0.42, 0.040), (0.60, 0.030), (0.75, 0.016), (0.82, 0.010)],
+	grad=[(0.0, (0.97, 0.96, 0.90)), (0.2, (0.94, 0.90, 0.70)), (0.45, (0.88, 0.77, 0.38)), (0.68, (0.76, 0.66, 0.28)),
+		(0.86, (0.46, 0.46, 0.18)), (1.0, (0.24, 0.28, 0.11))],
+	scale=(0.022, 0.20), gill=0.20, eye=(0.068, 0.016, 0.021), iris=(0.92, 0.86, 0.56), mouth=(0.03, -0.016), mouth_w=0.003,
+	dark=(0.30, 0.30, 0.14), marks=shiner_marks, sect=0.95, shoulder=0.05,
+	fins=[
+		fin(1, 0.47, 0.585, [(0, 0.03), (0.2, 0.10), (0.4, 0.105), (0.75, 0.06), (1, 0.03)], plain(_gs_fin, (0.58, 0.52, 0.24), 0.15), 0.5, rays=8),
+		fin(-1, 0.565, 0.745, [(0, 0.03), (0.15, 0.088), (0.4, 0.07), (0.75, 0.04), (1, 0.02)], plain((0.88, 0.72, 0.30), (0.72, 0.56, 0.22)), 0.45, rays=13),
+	],
+	caudal=dict(h=0.12, fork=0.5, fp=1.1, rnd=0.06, col=plain((0.78, 0.68, 0.30), (0.50, 0.46, 0.20), 0.2), rays=19),
+	pectoral=fan((0.21, -0.058), 0.08, plain((0.88, 0.78, 0.40), (0.80, 0.68, 0.32)), rnd=0.3, down=30),
+	pelvic=fan(0.425, 0.07, plain((0.90, 0.74, 0.32), (0.78, 0.60, 0.24)), skew=0.25),
+)
+
+# Killifish ("mumpers"): stout, flat on top of the head, mouth at the top, fins and
+# tail rounded and set well back, thin silver bars down an olive side.
+_kf_fin = (0.58, 0.56, 0.28)
+SPECIES["lures/mumpers"] = dict(
+	top=[(0, 0.004), (0.03, 0.020), (0.12, 0.044), (0.30, 0.084), (0.50, 0.094), (0.65, 0.086), (0.76, 0.070), (0.83, 0.060)],
+	bot=[(0, -0.004), (0.03, -0.026), (0.12, -0.066), (0.30, -0.110), (0.50, -0.114), (0.65, -0.090), (0.76, -0.068), (0.83, -0.058)],
+	wid=[(0, 0.006), (0.03, 0.034), (0.12, 0.056), (0.30, 0.066), (0.50, 0.060), (0.68, 0.040), (0.78, 0.024), (0.83, 0.014)],
+	grad=[(0.0, (0.94, 0.88, 0.58)), (0.18, (0.88, 0.82, 0.52)), (0.4, (0.62, 0.62, 0.36)), (0.66, (0.44, 0.47, 0.24)),
+		(0.86, (0.29, 0.32, 0.15)), (1.0, (0.18, 0.20, 0.10))],
+	scale=(0.02, 0.14), gill=0.24, eye=(0.082, 0.030, 0.018), iris=(0.86, 0.78, 0.42), mouth=(0.032, -0.008), mouth_w=0.003,
+	dark=(0.16, 0.18, 0.09), marks=killifish_marks, sect=0.85, shoulder=0.1,
+	fins=[
+		fin(1, 0.565, 0.705, [(0, 0.03), (0.25, 0.076), (0.6, 0.086), (0.88, 0.064), (1, 0.03)], plain(_kf_fin, (0.40, 0.40, 0.20), 0.2), 0.45, rays=11),
+		fin(-1, 0.60, 0.715, [(0, 0.03), (0.25, 0.076), (0.6, 0.084), (0.88, 0.06), (1, 0.03)], plain((0.84, 0.76, 0.40), (0.66, 0.60, 0.30)), 0.45, rays=10),
+	],
+	caudal=dict(h=0.105, fork=0.0, rnd=0.24, spread=0.7, col=plain((0.60, 0.58, 0.30), (0.38, 0.38, 0.19), 0.25)),
+	pectoral=fan((0.25, -0.040), 0.08, plain((0.78, 0.72, 0.40), (0.66, 0.60, 0.32)), rnd=0.45),
+	pelvic=fan(0.475, 0.05, plain((0.86, 0.78, 0.42), (0.70, 0.62, 0.32)), rnd=0.4),
+)
+
+
+# ------------------------------------------------------------------ crayfish
+
+def build_crayfish():
+	"""A pond crayfish, head at +X, feet on z 0, about one unit from claw tip to tail fan."""
+	m = Mesh()
+	n = 64
+	img = np.zeros((n * SS, n * SS, 4))
+	yy, xx = np.mgrid[0:n * SS, 0:n * SS] / float(n * SS)
+	noise = fbm(xx, yy, 0.12, 4, 3)
+	shell, pale, rust = col((0.34, 0.26, 0.13)), col((0.66, 0.56, 0.34)), col((0.62, 0.30, 0.12))
+	# v (down the image) runs from the dark top of the shell to the pale underside;
+	# the right-hand quarter is the claws, tipped rust
+	base = shell[None, None, :] + (pale - shell)[None, None, :] * sm(0.35, 1.0, yy)[..., None]
+	base *= (0.8 + 0.4 * noise)[..., None]
+	claw = sm(0.74, 0.78, xx)[..., None]
+	tip = (sm(0.45, 0.9, yy) * claw[..., 0])[..., None]
+	img[..., :3] = base * (1 - tip) + (rust * (0.85 + 0.3 * noise[..., None])) * tip
+	img[..., :3] *= (1 - 0.35 * (np.abs(((xx * 9) % 1.0) - 0.5) < 0.06) * (xx < 0.7))[..., None]   # segment joints
+	img[..., 3] = 1.0
+	img = np.clip(img.reshape(n, SS, n, SS, 4).mean(axis=(1, 3)), 0.0, 1.0)
+
+	def loft(rings, uv0=0.0, uv1=0.7, seg=8, shade=(0.05, 0.85)):
+		"""rings: (centre xyz, half width y, half height z). u runs along, v round from top to belly."""
+		rs = []
+		for j, (cpt, ry, rz) in enumerate(rings):
+			ring = []
+			for k in range(seg):
+				th = 2 * math.pi * k / seg
+				ring.append((m.add((cpt[0], cpt[1] + ry * math.sin(th), cpt[2] + rz * math.cos(th))),
+					(uv0 + (uv1 - uv0) * j / (len(rings) - 1), 1 - (shade[0] + (shade[1] - shade[0]) * (0.5 - 0.5 * math.cos(th))))))
+			rs.append(ring)
+		for a, b in zip(rs, rs[1:]):
+			for k in range(seg):
+				k2 = (k + 1) % seg
+				m.face((a[k][0], b[k][0], b[k2][0], a[k2][0]), [a[k][1], b[k][1], b[k2][1], a[k2][1]])
+		for ring, flip in ((rs[0], True), (rs[-1], False)):
+			idx = [r[0] for r in ring]
+			uvs = [r[1] for r in ring]
+			m.face(idx[::-1] if flip else idx, uvs[::-1] if flip else uvs)
+
+	def limb(pts, radii, uv0, uv1, seg=4, shade=(0.3, 0.9)):
+		loft([(p, r, r) for p, r in zip(pts, radii)], uv0, uv1, seg, shade)
+
+	h = 0.085     # the body rides this high on its legs
+	# carapace (head and thorax), pointed rostrum in front
+	loft([((0.30, 0, h + 0.012), 0.004, 0.004), ((0.24, 0, h + 0.008), 0.030, 0.026), ((0.17, 0, h + 0.004), 0.058, 0.046),
+		((0.06, 0, h + 0.004), 0.068, 0.056), ((-0.04, 0, h), 0.062, 0.052), ((-0.08, 0, h - 0.002), 0.054, 0.046)], 0.0, 0.3, 8)
+	# abdomen: five plates stepping down to the tail
+	x, w_, t_ = -0.08, 0.052, 0.040
+	rings = []
+	for i in range(6):
+		rings.append(((x, 0, h - 0.004 - 0.006 * i), w_, t_))
+		x -= 0.052
+		w_ *= 0.93
+		t_ *= 0.88
+	loft(rings, 0.3, 0.7, 8)
+	# tail fan: a flat spread of five plates
+	tx, tz = x + 0.052, h - 0.036
+	fan_pts = [m.add((tx + 0.01, 0.0, tz))]
+	for a in (-60, -30, 0, 30, 60):
+		r = math.radians(a)
+		fan_pts.append(m.add((tx - 0.095 * math.cos(r), 0.095 * math.sin(r) * 1.1, tz - 0.03 * math.cos(r))))
+	for i in range(1, 5):
+		m.face((fan_pts[0], fan_pts[i], fan_pts[i + 1]), [(0.6, 0.6), (0.68, 0.5), (0.68, 0.7)], 0, False)
+	for s in (-1.0, 1.0):
+		# claw arm: two joints out and forward, then the pincer
+		limb([(0.19, s * 0.05, h - 0.01), (0.27, s * 0.12, h - 0.02), (0.36, s * 0.10, h - 0.015)], [0.016, 0.018, 0.02], 0.8, 0.86, 5, (0.1, 0.5))
+		loft([((0.36, s * 0.10, h - 0.015), 0.022, 0.016), ((0.42, s * 0.095, h - 0.012), 0.044, 0.026), ((0.48, s * 0.085, h - 0.01), 0.038, 0.022),
+			((0.56, s * 0.075, h - 0.008), 0.006, 0.005)], 0.8, 0.98, 6, (0.1, 0.95))
+		limb([(0.47, s * 0.050, h - 0.010), (0.52, s * 0.045, h - 0.009), (0.56, s * 0.058, h - 0.008)], [0.010, 0.008, 0.003], 0.9, 0.98, 4, (0.5, 0.95))   # the thumb
+		# four walking legs
+		for i in range(4):
+			lx = 0.13 - i * 0.055
+			limb([(lx, s * 0.05, h - 0.03), (lx + 0.01 - i * 0.012, s * 0.13, h - 0.01), (lx + 0.02 - i * 0.02, s * 0.17, 0.0)], [0.009, 0.007, 0.003], 0.35, 0.5, 3, (0.55, 0.95))
+		# feelers and eyes
+		limb([(0.27, s * 0.02, h + 0.02), (0.38, s * 0.06, h + 0.06), (0.50, s * 0.13, h + 0.05)], [0.004, 0.003, 0.001], 0.05, 0.2, 3, (0.2, 0.4))
+		limb([(0.255, s * 0.03, h + 0.022), (0.265, s * 0.04, h + 0.04)], [0.007, 0.008], 0.0, 0.02, 4, (0.0, 0.05))
+	xs_ = [v[0] for v in m.v]
+	c0 = (max(xs_) + min(xs_)) / 2
+	k = 1.0 / (max(xs_) - min(xs_))
+	m.v = [((x - c0) * k, y * k * 1.35, z * k * 1.35) for x, y, z in m.v]
+	return m, img
+
+
+# ------------------------------------------------------------------ blender
+
+def collection(name):
+	coll = bpy.data.collections.get(name)
+	if coll is None:
+		coll = bpy.data.collections.new(name)
+		bpy.context.scene.collection.children.link(coll)
+	return coll
+
+
+def drop(name):
+	ob = bpy.data.objects.get(name)
+	if ob:
+		me = ob.data
+		bpy.data.objects.remove(ob, do_unlink=True)
+		if me and me.users == 0:
+			bpy.data.meshes.remove(me)
+	for mat in [mt for mt in bpy.data.materials if mt.name in (name + "_body", name + "_fins")]:
+		bpy.data.materials.remove(mat)
+	img = bpy.data.images.get(name + "_tex")
+	if img:
+		bpy.data.images.remove(img)
+
+
+def image(name, a):
+	h, w = a.shape[:2]
+	img = bpy.data.images.new(name, w, h, alpha=True)
+	img.alpha_mode = "STRAIGHT"
+	img.pixels.foreach_set(a[::-1].astype(np.float32).ravel())
+	img.update()
+	img.pack()
+	return img
+
+
+def material(name, img, cut):
+	mat = bpy.data.materials.new(name)
+	try:
+		mat.use_nodes = True
+	except Exception:
+		pass
+	nt = mat.node_tree
+	bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+	bsdf.inputs["Roughness"].default_value = 0.55
+	tex = nt.nodes.new("ShaderNodeTexImage")
+	tex.image = img
+	tex.location = (-500, 200)
+	nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+	if cut:
+		rnd = nt.nodes.new("ShaderNodeMath")     # round(alpha): the glTF exporter reads this as a cut-out
+		rnd.operation = "ROUND"
+		rnd.location = (-220, 0)
+		nt.links.new(tex.outputs["Alpha"], rnd.inputs[0])
+		nt.links.new(rnd.outputs[0], bsdf.inputs["Alpha"])
+		try:
+			mat.surface_render_method = "DITHERED"
+		except Exception:
+			pass
+	return mat
+
+
+def to_object(name, m, img_a, coll, two=True):
+	drop(name)
+	img = image(name + "_tex", img_a)
+	me = bpy.data.meshes.new(name)
+	me.from_pydata(m.v, [], [f[0] for f in m.f])
+	uvl = me.uv_layers.new(name="UVMap")
+	for poly, f in zip(me.polygons, m.f):
+		for li, uvc in zip(poly.loop_indices, f[1]):
+			uvl.data[li].uv = uvc
+		poly.material_index = f[2] if two else 0
+		poly.use_smooth = f[3]
+	me.materials.append(material(name + "_body", img, False))
+	if two:
+		me.materials.append(material(name + "_fins", img, True))
+	bm = bmesh.new()
+	bm.from_mesh(me)
+	bmesh.ops.recalc_face_normals(bm, faces=[f for f in bm.faces if f.material_index == 0])
+	bm.to_mesh(me)
+	bm.free()
+	me.update()
+	ob = bpy.data.objects.new(name, me)
+	coll.objects.link(ob)
+	return ob, img
+
+
+def export(ob, img, path):
+	os.makedirs(os.path.dirname(path), exist_ok=True)
+	keep = img.name
+	img.name = "tex"          # Godot names the extracted picture <file>_<image>.png
+	bpy.ops.object.select_all(action="DESELECT")
+	ob.hide_set(False)
+	ob.select_set(True)
+	bpy.context.view_layer.objects.active = ob
+	bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_animations=False, export_yup=True)
+	img.name = keep
+
+
+def main():
+	if bpy.context.mode != "OBJECT":
+		bpy.ops.object.mode_set(mode="OBJECT")
+	active = bpy.context.view_layer.objects.active
+	active = active.name if active else ""
+	coll = collection("Fish")
+	only = [ONLY] if isinstance(ONLY, str) else ONLY
+	jobs = [(k, None) for k in SPECIES] + [("prey/crayfish", "crayfish")]
+	done = []
+	for i, (key, kind) in enumerate(jobs):
+		name = key.split("/")[1]
+		if only and name not in only:
+			continue
+		m, img_a = build_crayfish() if kind else build_fish(name, SPECIES[key])
+		ob, img = to_object(name, m, img_a, coll, two=kind is None)
+		if DEBUG_DIR:
+			img.filepath_raw = os.path.join(DEBUG_DIR, name + ".png")
+			img.file_format = "PNG"
+			img.save()
+			img.pack()
+		if EXPORT:
+			export(ob, img, os.path.join(OUT, key + ".glb"))
+		ob.location = (-6.0, 0.0, 6.0 - i * 0.6)      # set aside from the trees, stacked to look at
+		done.append((name, len(m.v), sum(len(f[0]) - 2 for f in m.f)))
+	bpy.ops.object.select_all(action="DESELECT")
+	if active in bpy.context.view_layer.objects:
+		bpy.context.view_layer.objects.active = bpy.context.view_layer.objects[active]
+	return done
+
+
+if __name__ == "__main__":
+	RESULT = main()
+	for r in RESULT:
+		print("%-18s %4d verts %4d tris" % r)
