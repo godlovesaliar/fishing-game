@@ -269,7 +269,7 @@ func _build_note() -> void:
 				lab = Paper.text(col, Vector2.ZERO, "Wire leader: %s (%d left)" % ["On" if GameState.use_leader else "Off", int(GameState.gear[&"wire_leader"])], 8, ink, false, w - 16)
 			"bobber":
 				lab = Paper.text(col, Vector2.ZERO, "Bobber depth  %.1f m" % GameState.bobber_depth_m, 8, ink, true, w - 16)
-			"retie":   # (Booker's words from chat, placeholders until the real copy)
+			"retie":
 				lab = Paper.text(col, Vector2.ZERO, "Retie", 8, ink, true, w - 16)
 			"respool":
 				lab = Paper.text(col, Vector2.ZERO, "Respool", 8, ink, true, w - 16)
