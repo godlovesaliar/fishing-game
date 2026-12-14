@@ -79,7 +79,9 @@ func line_capacity(rod_id: StringName = equipped_rod) -> float:
 
 ## Metres of line on the equipped rod's reel.
 func spooled_m() -> float:
-	return float(rod_spooled.get(equipped_rod, line_capacity()))
+	# (never more than the reel holds: saves from before the capacities were cut to pond
+	# scale carry 150+ m, which kept the spool looking full whatever was out)
+	return minf(float(rod_spooled.get(equipped_rod, line_capacity())), line_capacity())
 
 
 ## 0..1: how sound the line is at the knot (1 fresh, after a retie).
