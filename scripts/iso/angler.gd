@@ -68,13 +68,14 @@ const C_CAP := Color(0.85, 0.36, 0.28)
 var rig: Node3D
 var skeleton: Skeleton3D
 var anim: AnimationPlayer
-var rod: MeshInstance3D
+var rod: FishingRod      # the equipped rod and reel (scripts/iso/fishing_rod.gd)
+var pose: AnglerPose     # arms, hands and rod on top of the clips (scripts/iso/angler_pose.gd)
 var model: AnglerModel   # body and clothes; model.wear(slot, variant) swaps an outfit piece
-var rod_tip: Marker3D
 var state := ""
 var _action_t := 0.0
-var grip: Node3D
 var show_rod := true
+var fishing := false     # aimed rod, hands on grip and reel (the side view; holding in the boat)
+var _rod_key := ""
 var headlamp: SpotLight3D
 var lamp_fill: OmniLight3D
 ## Headlamp tuning (world units; a tile is 1 unit, the angler 0.78 tall)
@@ -86,12 +87,18 @@ const LAMP_REACH := 3.2      # where the middle of the beam hits the ground, ahe
 const FILL_ENERGY := 1.6
 const FILL_RANGE := 3.6      # radius of the soft pool around the angler
 var _queue: Array = []   # [clip, speed] to play when the current action ends
-## Rod angle in the hand while fishing: pointing out along the cast.
-const GRIP_FISH := Vector3(80, 0, 0)
 ## Walking or standing, the rod points straight ahead of the body, tip a little up,
 ## whatever the arm is doing (the angler faces +Z).
 const CARRY_DIR := Vector3(0.0, 0.3, 1.0)
 var _hold_top := false
+## Fishing aim (radians) for each moment of the retrieve and the fight.
+const AIM_WAIT := Vector2(deg_to_rad(24.0), deg_to_rad(14.0))      # pitch, yaw: rod out over the water
+const AIM_FIGHT := Vector2(deg_to_rad(52.0), deg_to_rad(10.0))
+const AIM_HOOKSET := Vector2(deg_to_rad(78.0), deg_to_rad(-6.0))
+const AIM_BOW := Vector2(deg_to_rad(-4.0), deg_to_rad(12.0))      # bowing to a jumping fish
+var _hookset_t := 0.0
+var _bow_t := 0.0
+var _pump := 0.0
 
 
 func _ready() -> void:
@@ -212,21 +219,28 @@ func _dress() -> void:
 		model = AnglerModel.new(skeleton)
 	else:
 		_dress_mannequin()
-	var hand := BoneAttachment3D.new()
-	hand.bone_name = "mixamorig_RightHand"
-	skeleton.add_child(hand)
-	grip = Node3D.new()
-	grip.position = Vector3(0, 0.08, 0.03)
-	grip.rotation = Vector3(deg_to_rad(80), 0, 0)   # out past the knuckles, along the cast
-	hand.add_child(grip)
-	var built_rod := AnglerModel.make_rod()
-	if built_rod:
-		grip.add_child(built_rod)
-	else:
-		_plain_rod()
-	rod_tip = Marker3D.new()
-	rod_tip.position = Vector3(0, 2.0, 0)
-	grip.add_child(rod_tip)
+	pose = AnglerPose.new()
+	pose.name = "AnglerPose"
+	skeleton.add_child(pose)
+	refresh_rod()
+
+
+## Builds the rod and reel that are equipped now (call again after changing tackle).
+func refresh_rod() -> void:
+	var rd: RodData = GameState.rod() if GameState else null
+	var reel_d: ReelData = GameState.reel() if GameState else null
+	var line_d: LineData = GameState.line() if GameState else null
+	var key := "%s/%s/%s" % [rd.id if rd else "", reel_d.id if reel_d else "", line_d.id if line_d else ""]
+	if rod and key == _rod_key:
+		return
+	_rod_key = key
+	if rod:
+		rod.queue_free()
+	rod = FishingRod.make(rd, reel_d, line_d)
+	skeleton.add_child(rod)
+	pose.rod = rod
+	pose.softness = lerpf(1.35, 0.7, rd.power if rd else 0.5)   # light rods bend more
+	_set_layer(rod)
 
 
 ## The stand-in look, used only if the built model is missing: the Y Bot painted by
@@ -252,27 +266,6 @@ func _dress_mannequin() -> void:
 	(cap.mesh as CylinderMesh).height = 0.09
 	var brim := _part(head, BoxMesh.new(), Vector3(0, 0.11, 0.12), C_CAP.darkened(0.1))
 	(brim.mesh as BoxMesh).size = Vector3(0.17, 0.015, 0.13)
-
-
-func _plain_rod() -> void:
-	rod = MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.006
-	cm.bottom_radius = 0.016
-	cm.height = 2.1
-	cm.radial_segments = 5
-	cm.rings = 1
-	rod.mesh = cm
-	rod.position = Vector3(0, 0.95, 0)
-	var rm := StandardMaterial3D.new()
-	rm.albedo_color = Color(0.13, 0.12, 0.11)
-	rod.material_override = rm
-	grip.add_child(rod)
-	var reel := _part(grip, CylinderMesh.new(), Vector3(0, 0.12, -0.04), Color(0.55, 0.55, 0.52))
-	(reel.mesh as CylinderMesh).top_radius = 0.035
-	(reel.mesh as CylinderMesh).bottom_radius = 0.035
-	(reel.mesh as CylinderMesh).height = 0.04
-	reel.rotation.z = PI / 2
 
 
 func _set_layer(n: Node) -> void:
@@ -424,12 +417,20 @@ func _process(dt: float) -> void:
 				var nxt: Array = _queue.pop_front()
 				play(nxt[0], 0.3, nxt[1])
 				_action_t = anim.get_animation("a/" + nxt[0]).length / float(nxt[1])
-	var carry := state in ["idle", "walk", "jog"]
-	var target := Quaternion.from_euler(GRIP_FISH * (PI / 180.0))
-	if carry:
-		target = _carry_grip()
-	grip.quaternion = grip.quaternion.slerp(target, clampf(dt * 10.0, 0.0, 1.0))
-	grip.visible = show_rod and not (state in ["dig", "pull", "pick", "land", "plant", "cabinet", "sleep_a", "wake_a", "sleep_b", "wake_b", "drive"])   # rod set down for chores and at the tiller
+	pose.carry = state in ["idle", "walk", "jog"] and not fishing
+	pose.carry_dir = CARRY_DIR
+	pose.two_hands = state == "cast"
+	pose.show_rod = show_rod and not (state in ["dig", "pull", "pick", "land", "plant", "cabinet", "sleep_a", "wake_a", "sleep_b", "wake_b", "drive"])   # rod set down for chores and at the tiller
+	# the aimed fishing pose takes over from the clip while holding the rod (not mid-cast)
+	var aiming := (fishing or state == "hold") and state != "cast"
+	pose.weight_target = 1.0 if aiming else 0.0
+	pose.left_target = 1.0 if aiming else 0.0
+	if not fishing:
+		pose.pitch_target = AIM_WAIT.x
+		pose.yaw_target = AIM_WAIT.y
+		pose.lean_target = 0.0
+		pose.reel_rate = 0.0
+		pose.has_line = false
 	if state == "cast":
 		var t := anim.current_animation_position
 		if _hold_top and t >= CAST_TOP:
@@ -440,13 +441,74 @@ func _process(dt: float) -> void:
 
 
 func rod_tip_position() -> Vector3:
-	return rod_tip.global_position
+	return rod.tip_position() if rod else global_position + Vector3(0, HEIGHT, 0)
 
 
+# ------------------------------------------------------------ fishing
 
-## The grip rotation (in the hand's space) that points the rod along CARRY_DIR.
-func _carry_grip() -> Quaternion:
-	var hand := grip.get_parent() as Node3D
-	var want := Quaternion(Vector3.UP, CARRY_DIR.normalized())   # rod runs along the grip's +Y
-	var body := global_basis.get_rotation_quaternion()
-	return hand.global_basis.get_rotation_quaternion().inverse() * body * want
+## Fishing on (rod aimed, hands on grip and reel) or off (the clips carry the rod).
+func set_fishing(on: bool) -> void:
+	fishing = on
+	_hookset_t = 0.0
+	_bow_t = 0.0
+	if on:
+		refresh_rod()
+		play("hold", 0.2)
+
+
+## Each frame while fishing. `reel` 0..1 how hard the handle is turned, `tension`
+## 0..1 the load on the line, `line_to` where the line goes (global), `fight` true
+## with a fish on, `shaking` while it thrashes.
+func fish_tick(dt: float, reel: float, tension: float, line_to: Vector3, fight: bool, shaking := false) -> void:
+	_hookset_t = maxf(0.0, _hookset_t - dt)
+	_bow_t = maxf(0.0, _bow_t - dt)
+	var aim := AIM_FIGHT if fight else AIM_WAIT
+	var lean := 0.0
+	if fight:
+		# heavier load: rod higher, leaning back; reeling hard on a heavy fish pumps the rod
+		aim.x += tension * deg_to_rad(10.0)
+		lean = deg_to_rad(4.0) + tension * deg_to_rad(12.0)
+		if reel > 0.2 and tension > 0.45:
+			_pump += dt * 1.6
+			aim.x += sin(_pump) * deg_to_rad(9.0)
+		if shaking:
+			aim.y += sin(Time.get_ticks_msec() * 0.03) * deg_to_rad(3.0)
+	else:
+		# point the rod a little toward the lure as it comes in
+		var to := skeleton.global_transform.affine_inverse() * line_to
+		var drop := clampf(-to.y / maxf(1.0, to.length()), 0.0, 1.0)
+		aim.x -= drop * deg_to_rad(10.0)
+	if _hookset_t > 0.0:
+		aim = AIM_HOOKSET
+		lean = deg_to_rad(16.0)
+	elif _bow_t > 0.0:
+		aim = AIM_BOW
+		lean = deg_to_rad(-6.0)
+	pose.pitch_target = aim.x
+	pose.yaw_target = aim.y
+	pose.lean_target = lean
+	# a handle turn is about 1.5 turns a second at full reel
+	pose.reel_rate = reel * 2.2
+	pose.line_load = tension if fight else minf(0.15, tension)
+	pose.line_to = skeleton.global_transform.affine_inverse() * line_to
+	pose.has_line = true
+
+
+## A twitch of the rod tip: `dir` is (toward the water, up). Flicking the right stick
+## twitches that way; RMB / Cross snaps the tip down.
+func twitch(dir: Vector2) -> void:
+	if dir.length() < 0.2:
+		dir = Vector2(0.0, -1.0)
+	pose.kick(dir.normalized(), 1.0)
+
+
+## Setting the hook: a hard sweep up and back, then into the fight pose.
+func hookset() -> void:
+	_hookset_t = 0.38
+	pose._pitch_v += 6.0
+	pose.stiffness = 60.0
+
+
+## Bowing to a jumping fish: rod tip down toward it for a moment.
+func lower_rod() -> void:
+	_bow_t = 0.7

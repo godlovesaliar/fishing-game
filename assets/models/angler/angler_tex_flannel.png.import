@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b4ofuut0il6de"
-path="res://.godot/imported/angler_tex_flannel.png-7027c7aae84286dae1e12f98b1e836c4.ctex"
+path.s3tc="res://.godot/imported/angler_tex_flannel.png-7027c7aae84286dae1e12f98b1e836c4.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "53f8a4ec1d44a9701cf2ec3073e2d214"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/angler/angler_tex_flannel.png"
-dest_files=["res://.godot/imported/angler_tex_flannel.png-7027c7aae84286dae1e12f98b1e836c4.ctex"]
+dest_files=["res://.godot/imported/angler_tex_flannel.png-7027c7aae84286dae1e12f98b1e836c4.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +41,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0
