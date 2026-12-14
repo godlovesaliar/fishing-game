@@ -146,6 +146,7 @@ def spinning(body_c, acc_c):
     steel = material("R_Steel", (0.72, 0.72, 0.70), 0.3, 0.9)
     dark = material("R_Dark", (0.10, 0.10, 0.11), 0.7)
     line = material("R_Line", (0.86, 0.88, 0.80), 0.5)
+    core = material("R_Core", (0.16, 0.12, 0.10), 0.5, 0.2)
     obs = []
     b = Mesh("Body")
     b.box((-0.034, -0.0075, 0.096), (0.048, 0.0075, 0.102), body)        # foot on the rod
@@ -181,7 +182,7 @@ def spinning(body_c, acc_c):
     r.cyl("Y", -0.004, 0.004, (0.052, 0, 0.031), 0.0035, steel, 12)       # line roller
     obs.append(r.build(smooth=True))
     sp = Mesh("Spool")
-    sp.cyl("X", 0.036, 0.068, (0, 0, 0), SPIN_ARBOR, acc, 24)
+    sp.cyl("X", 0.036, 0.068, (0, 0, 0), SPIN_ARBOR, core, 24)   # dark core: shows when the line runs low
     sp.cyl("X", 0.028, 0.040, (0, 0, 0), 0.0265, acc, 32)                 # skirt over the rotor's nose
     sp.cyl("X", 0.039, 0.041, (0, 0, 0), 0.025, steel, 32)
     sp.cyl("X", 0.064, 0.068, (0, 0, 0), SPIN_LIP + 0.0015, steel, 32, r2=SPIN_LIP)
@@ -211,6 +212,7 @@ def baitcaster(body_c, acc_c):
     steel = material("R_Steel", (0.72, 0.72, 0.70), 0.3, 0.9)
     dark = material("R_Dark", (0.10, 0.10, 0.11), 0.7)
     line = material("R_Line", (0.86, 0.88, 0.80), 0.5)
+    core = material("R_Core", (0.16, 0.12, 0.10), 0.5, 0.2)
     obs = []
     b = Mesh("Body")
     for s in (-1, 1):
@@ -224,7 +226,7 @@ def baitcaster(body_c, acc_c):
     b.cyl("Y", 0.034, 0.046, (0, 0, 0), 0.0055, steel, 12)                # handle shaft
     obs.append(b.build(smooth=True))
     sp = Mesh("Spool")
-    sp.cyl("Y", -0.025, 0.025, (0, 0, 0), CAST_ARBOR, acc, 24)
+    sp.cyl("Y", -0.025, 0.025, (0, 0, 0), CAST_ARBOR, core, 24)   # dark core: shows when the line runs low
     for s in (-1, 1):
         sp.cyl("Y", s * 0.022, s * 0.025, (0, 0, 0), CAST_LIP + 0.0015, acc, 28)
     for k in range(5):                                                      # spokes in the flange, so it reads as turning

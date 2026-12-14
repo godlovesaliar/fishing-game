@@ -96,8 +96,8 @@ func _build(reel: ReelData, line: LineData) -> void:
 	_cam.far = 5.0
 	_vp.add_child(_cam)
 	if _spinning:
-		# from the handle side, a little in front and below: the spool's line shows
-		# against its lip
+		# from the handle side, a little in front and below: the line's height shows
+		# against the spool's lip
 		_cam.look_at_from_position(Vector3(0.15, -0.05, 0.34), Vector3(0.014, 0.024, 0.0))
 	else:
 		# from in front and above, looking down past the level wind onto the spool
@@ -117,8 +117,10 @@ func _apply(delta_m: float) -> void:
 	var r_arbor := SPIN_ARBOR if _spinning else CAST_ARBOR
 	var r_lip := SPIN_LIP if _spinning else CAST_LIP
 	var on_reel := clampf(spooled_m - _shown_out, 0.0, capacity_m)
-	# (straight in the radius rather than true to line volume, so a cast reads plainly)
-	var r := lerpf(r_arbor, r_lip, on_reel / maxf(capacity_m, 1.0))
+	# (cubed rather than true to line volume, which hardly moves near full: the first
+	# metres off a full spool take a big, plain bite, so a long cast reads at a glance)
+	var fill := clampf(on_reel / maxf(capacity_m, 1.0), 0.0, 1.0)
+	var r := lerpf(r_arbor, r_lip, fill * fill * fill)
 	if _parts.has("Line"):
 		var ln: MeshInstance3D = _parts["Line"]
 		ln.visible = on_reel > 0.05
