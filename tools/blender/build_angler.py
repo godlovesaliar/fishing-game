@@ -8,14 +8,26 @@ a face, a cap logo), and exports:
     assets/models/angler/angler.glb   every part, skinned to the Mixamo bones
     assets/models/angler/rod.glb      the spinning rod (grip at the origin, tip at +Y 2.0)
 
-Each part is its own mesh named <Slot>_<Variant> (Body_Head, Hair_Short, Top_Flannel,
-Bottom_Waders, Feet_Boots, Hat_Cap, ...) with its own texture, so the game can swap
-one slot at a time. The game keeps using the Y Bot's skeleton and re-binds these
-meshes to it, which is why every Mixamo animation keeps working
-(see scripts/iso/angler_model.gd).
+Each part is its own mesh named <Slot>_<Variant> (Head_Male, Hair_Bun, Top_Flannel,
+Bottom_Waders, Hat_Beanie, Beard_Goatee, ...) with its own texture, so the game can
+swap one slot at a time (the Create an Angler screen, scripts/ui/angler_editor.gd).
+The game keeps using the Y Bot's skeleton and re-binds these meshes to it, which is
+why every Mixamo animation keeps working (see scripts/iso/angler_model.gd).
+
+Body types are shape keys. Every part is built once per body in BODIES (the same
+code with a different torso, limb and head shape, so the vertices line up) and the
+other bodies are stored as shape keys on the m_normal mesh: m_thin, m_heavy,
+f_normal, f_thin, f_heavy. The game sets one of them to 1 on every part, so clothes
+always fit the body under them.
+
+Colours: textures are painted in light neutral tones and the game multiplies them by
+the colour picked in the editor. A texture's alpha says where that applies: 1 takes
+the colour, 0.5 keeps its own (buttons, buckles, the cap logo, eyes). Materials whose
+name ends in "_cut" (beards, stubble) use alpha as a cut-out instead and take the
+hair colour everywhere.
 
 To add a variant: write another build_<thing>() that returns a Part, add it to
-PARTS at the bottom, and run the script again.
+PARTS at the bottom, add it to scripts/iso/angler_look.gd, and run the script again.
 """
 import bpy, bmesh, math, os
 import numpy as np
@@ -37,6 +49,11 @@ BOOT = (0.31, 0.24, 0.17)
 CAP = (0.74, 0.18, 0.15)
 CREAM = (0.92, 0.89, 0.80)
 STEEL = (0.62, 0.62, 0.60)
+
+
+# Alpha of paint that keeps its own colour. Not 0: Godot's importer repaints fully
+# transparent pixels ("fix alpha border"), which would wipe the buttons and buckles.
+FIXED = 0.5
 
 
 def mul(c, k):
@@ -68,6 +85,9 @@ def material(name, rgb=(1, 1, 1), rough=0.9, image=None):
         tex.image = image
         tex.interpolation = "Closest"
         nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+        # the alpha rides along so the exporter keeps it: the game reads it as the
+        # outfit-colour mask (or, for "_cut" materials, as a cut-out)
+        nt.links.new(tex.outputs["Alpha"], bsdf.inputs["Alpha"])
     return mat
 
 
@@ -80,6 +100,7 @@ class Tex:
         self.name, self.n = name, n
         self.a = np.empty((n, n, 3), dtype=np.float64)
         self.a[:] = base
+        self.m = np.ones((n, n), dtype=np.float64)    # alpha: 1 takes the outfit colour, FIXED keeps its own
 
     def strip(self, x0, y0, w, h):
         return Strip(self, x0, y0, w, h)
@@ -94,9 +115,10 @@ class Tex:
             bpy.data.images.remove(img)
             img = None
         if img is None:
-            img = bpy.data.images.new(self.name, self.n, self.n)
+            img = bpy.data.images.new(self.name, self.n, self.n, alpha=True)
         px = np.ones((self.n, self.n, 4), dtype=np.float32)
         px[..., :3] = np.clip(self.a, 0.0, 1.0)
+        px[..., 3] = np.clip(self.m, 0.0, 1.0)
         img.pixels.foreach_set(px.ravel())
         img.update()
         img.pack()
@@ -127,7 +149,7 @@ class Strip:
     def _clip(self, xa, xb, ya, yb):
         xa, xb = max(xa, self.x0), min(xb, self.x0 + self.w)
         ya, yb = max(ya, self.y0), min(yb, self.y0 + self.h)
-        return self.tex.a[ya:yb, xa:xb]
+        return (slice(ya, max(ya, yb)), slice(xa, max(xa, xb)))
 
     def _reg(self, a0, a1, c0, c1):
         c0 = self.keys[0] if c0 is None else c0
@@ -136,34 +158,37 @@ class Strip:
         ya, yb = sorted((int(round(self.Y(c0))), int(round(self.Y(c1)))))
         return self._clip(xa, max(xb, xa + 1), ya, max(yb, ya + 1))
 
-    @staticmethod
-    def _put(reg, col, k):
+    def _put(self, s, col, k, fixed=None):
+        """fixed: True keeps this colour in game, False lets the outfit colour tint it."""
+        reg = self.tex.a[s]
         if col is not None and k is not None:
             reg[:] = reg * (1.0 - k) + np.array(col) * k
         elif col is not None:
             reg[:] = col
         else:
             reg *= k
+        if fixed is not None:
+            self.tex.m[s] = FIXED if fixed else 1.0
 
-    def fill(self, col=None, a0=0.0, a1=1.0, c0=None, c1=None, k=None):
+    def fill(self, col=None, a0=0.0, a1=1.0, c0=None, c1=None, k=None, fixed=None):
         """col alone paints, k alone multiplies, both blend toward col by k."""
-        self._put(self._reg(a0, a1, c0, c1), col, k)
+        self._put(self._reg(a0, a1, c0, c1), col, k, fixed)
 
-    def px(self, a, c, dx, dy, w, h, col=None, k=None):
+    def px(self, a, c, dx, dy, w, h, col=None, k=None, fixed=None):
         x, y = int(round(self.X(a))) + dx, int(round(self.Y(c))) + dy
-        self._put(self._clip(x, x + w, y, y + h), col, k)
+        self._put(self._clip(x, x + w, y, y + h), col, k, fixed)
 
-    def hline(self, c, a0=0.0, a1=1.0, col=None, k=None, w=1):
+    def hline(self, c, a0=0.0, a1=1.0, col=None, k=None, w=1, fixed=None):
         xa, xb = sorted((int(round(self.X(a0))), int(round(self.X(a1)))))
         y = int(round(self.Y(c)))
-        self._put(self._clip(xa, xb, y, y + w), col, k)
+        self._put(self._clip(xa, xb, y, y + w), col, k, fixed)
 
-    def vline(self, a, c0=None, c1=None, col=None, k=None, w=1):
+    def vline(self, a, c0=None, c1=None, col=None, k=None, w=1, fixed=None):
         c0 = self.keys[0] if c0 is None else c0
         c1 = self.keys[-1] if c1 is None else c1
         x = int(round(self.X(a))) - w // 2
         ya, yb = sorted((int(round(self.Y(c0))), int(round(self.Y(c1)))))
-        self._put(self._clip(x, x + w, ya, yb), col, k)
+        self._put(self._clip(x, x + w, ya, yb), col, k, fixed)
 
     def outline(self, a0, a1, c0, c1, k=0.6):
         self.hline(c0, a0, a1, k=k)
@@ -206,14 +231,14 @@ class Strip:
         img = np.where(np.broadcast_to(thread, k.shape)[..., None], np.minimum(1.0, img * 1.22 + 0.05), img)
         self.tex.a[self.y0:self.y0 + self.h, self.x0:self.x0 + self.w] = img
 
-    def bitmap(self, a, c, rows, pal):
+    def bitmap(self, a, c, rows, pal, fixed=None):
         """Pixel art, centred on (a, c). rows run top to bottom; '.' is clear."""
         x0 = int(round(self.X(a))) - len(rows[0]) // 2
         y0 = int(round(self.Y(c))) + len(rows) // 2
         for j, row in enumerate(rows):
             for i, ch in enumerate(row):
                 if ch in pal:
-                    self._clip(x0 + i, x0 + i + 1, y0 - j, y0 - j + 1)[:] = pal[ch]
+                    self._put(self._clip(x0 + i, x0 + i + 1, y0 - j, y0 - j + 1), pal[ch], None, fixed)
 
 
 # ---------------------------------------------------------------- mesh builder
@@ -328,7 +353,8 @@ class Part:
         if mirror:
             self._mirror(v0, f0)
 
-    def build(self, arm, coll):
+    def build(self, arm, coll, keys=None):
+        """keys: shape key name -> the same part's vertices built for another body."""
         me = bpy.data.meshes.new(self.name)
         me.from_pydata([tuple(p) for p in self.v], [], self.f)
         for m in self.mats:
@@ -350,6 +376,13 @@ class Part:
         me.update()
         ob = bpy.data.objects.new(self.name, me)
         coll.objects.link(ob)
+        if keys:
+            ob.shape_key_add(name="Basis", from_mix=False)
+            for kname, verts in keys.items():
+                assert len(verts) == len(self.v), (self.name, kname, len(verts), len(self.v))
+                sk = ob.shape_key_add(name=kname, from_mix=False)
+                for i, p in enumerate(verts):
+                    sk.data[i].co = p
         if arm is not None:
             groups = {}
             for i, w in enumerate(self.w):
@@ -366,6 +399,54 @@ class Part:
             mod = ob.modifiers.new("Armature", "ARMATURE")
             mod.object = arm
         return ob
+
+
+# ---------------------------------------------------------------- bodies
+
+# Torso and limb shapes per body type. m_normal is the mesh; the rest are shape keys.
+#   w, d: torso width / depth   sh: extra shoulder width   arm, leg: limb thickness
+#   chest, belly: forward bulge (m)   waist: pulled in (m)   hips: pushed out (m)
+#   neck: neck thickness   hand: hand width
+BODIES = {
+    "m_normal": dict(sex="m", w=1.00, d=1.00, sh=1.00, arm=1.00, leg=1.00, chest=0.0, belly=0.0, waist=0.0, hips=0.0, neck=1.00, hand=1.00, face=1.00),
+    "m_thin": dict(sex="m", w=0.82, d=0.78, sh=0.98, arm=0.76, leg=0.78, chest=0.0, belly=-0.010, waist=0.010, hips=0.0, neck=0.86, hand=0.92, face=0.96),
+    "m_heavy": dict(sex="m", w=1.24, d=1.30, sh=1.04, arm=1.32, leg=1.28, chest=0.010, belly=0.080, waist=-0.018, hips=0.010, neck=1.28, hand=1.10, face=1.07),
+    "f_normal": dict(sex="f", w=0.92, d=0.92, sh=0.88, arm=0.84, leg=0.97, chest=0.040, belly=0.0, waist=0.026, hips=0.030, neck=0.84, hand=0.86, face=1.00),
+    "f_thin": dict(sex="f", w=0.80, d=0.78, sh=0.90, arm=0.72, leg=0.80, chest=0.028, belly=-0.010, waist=0.022, hips=0.016, neck=0.78, hand=0.82, face=0.96),
+    "f_heavy": dict(sex="f", w=1.14, d=1.22, sh=0.94, arm=1.18, leg=1.24, chest=0.055, belly=0.050, waist=0.004, hips=0.055, neck=1.04, hand=0.96, face=1.06),
+}
+BASE_BODY = "m_normal"
+BODY_ORDER = [b for b in BODIES if b != BASE_BODY] + [BASE_BODY]   # the base is built last (its paint wins)
+BODY = dict(BODIES[BASE_BODY])
+
+NEUTRAL = (0.90, 0.90, 0.88)      # cloth painted light; the game tints it
+HAIR_GREY = (0.78, 0.76, 0.74)
+BRASS = (0.78, 0.62, 0.30)
+STITCH = (0.86, 0.62, 0.30)
+
+
+def clamp01(x):
+    return max(0.0, min(1.0, x))
+
+
+def smooth(a, b, x):
+    """0 at a, 1 at b (either way round), eased."""
+    t = clamp01((x - a) / (b - a))
+    return t * t * (3.0 - 2.0 * t)
+
+
+def bump(z, c, s):
+    return math.exp(-((z - c) / s) ** 2)
+
+
+def A(r):
+    """An arm radius for this body."""
+    return r * BODY["arm"]
+
+
+def L(r):
+    """A leg radius for this body."""
+    return r * BODY["leg"]
 
 
 # ---------------------------------------------------------------- shared shapes
@@ -389,7 +470,16 @@ def _table(tab, z):
 
 
 def prof(z):
-    return _table(TORSO, z)
+    """(centre y, half width, half depth) of the shirt surface at height z, for BODY."""
+    cy, ra, rb = _table(TORSO, z)
+    b = BODY
+    neck = smooth(1.46, 1.51, z)               # the top rings are the base of the neck
+    wk = b["w"] * (1.0 + (b["sh"] - 1.0) * smooth(1.25, 1.43, z))
+    wk = wk * (1.0 - neck) + b["neck"] * neck
+    ra = ra * wk - b["waist"] * bump(z, 1.17, 0.09) + b["hips"] * bump(z, 0.93, 0.07)
+    rb = rb * (b["d"] * (1.0 - neck) + b["neck"] * neck)
+    front = b["chest"] * bump(z, 1.33, 0.055) + b["belly"] * bump(z, 1.08, 0.11)
+    return cy - front * 0.5, ra, rb + front * 0.5
 
 
 def surf(z, x, back=False, m=0.0):
@@ -428,6 +518,66 @@ def torso_ring(z, m=0.0, **kw):
     return R((0, cy, z), ra + m, rb + m, torso_w, **kw)
 
 
+def hip_ring(m=0.0):
+    """The bottom of the seat, where the legs leave the body."""
+    cy, ra, rb = prof(0.90)
+    return R((0, cy, 0.86), ra * 0.73 + m, rb * 0.82 + m, {"Hips": 1})
+
+
+# Arm sections, shoulder to wrist: (x, z, half width, half depth, weights) of a plain
+# shirt sleeve. Everything on the arm is built from this (skin, sleeves, the jacket).
+_FA = {"LeftForeArm": 1}
+SLEEVE = [(0.110, 1.405, 0.074, 0.080, {"Spine2": 0.6, "LeftShoulder": 0.4}),
+          (0.188, 1.428, 0.070, 0.073, {"LeftShoulder": 0.5, "LeftArm": 0.5}),
+          (0.270, 1.436, 0.061, 0.063, {"LeftArm": 1}),
+          (0.400, 1.436, 0.055, 0.055, {"LeftArm": 1}),
+          (0.462, 1.436, 0.054, 0.054, {"LeftArm": 0.5, "LeftForeArm": 0.5}),
+          (0.515, 1.436, 0.053, 0.053, _FA),
+          (0.600, 1.436, 0.048, 0.046, _FA),
+          (0.660, 1.436, 0.044, 0.041, _FA),
+          (0.725, 1.436, 0.038, 0.034, {"LeftForeArm": 0.6, "LeftHand": 0.4})]
+ARM_Y = 0.062
+
+
+def sleeve(end, m=0.0, start=0.0):
+    """Rings along the left arm from `start` to `end` (x), `m` outside a plain sleeve."""
+    rows = [r for r in SLEEVE if start <= r[0] < end - 1e-4]
+    for a, b in zip(SLEEVE, SLEEVE[1:]):
+        if a[0] < end <= b[0]:
+            t = (end - a[0]) / (b[0] - a[0])
+            rows.append((end, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t,
+                         b[4] if t > 0.5 else a[4]))
+    return [R((x, ARM_Y, z), A(ra) + m, A(rb) + m, w) for x, z, ra, rb, w in rows]
+
+
+def arm_ring(x, m=0.0):
+    return sleeve(x + 1e-6, m, start=x)[-1]
+
+
+# Leg sections, ankle to hip: (z, centre y, half width, half depth, weights) of a
+# loose pair of trousers. Skin, shorts, pants and waders are all built from it.
+LEG_X = 0.091
+LEG = [(0.170, 0.040, 0.064, 0.068, {"LeftLeg": 1}),
+       (0.400, 0.022, 0.072, 0.077, {"LeftLeg": 1}),
+       (0.525, 0.004, 0.074, 0.079, {"LeftLeg": 0.5, "LeftUpLeg": 0.5}),
+       (0.660, 0.000, 0.082, 0.092, {"LeftUpLeg": 1}),
+       (0.840, 0.000, 0.088, 0.106, {"LeftUpLeg": 0.75, "Hips": 0.25}),
+       (0.950, 0.004, 0.083, 0.108, {"LeftUpLeg": 0.4, "Hips": 0.6})]
+
+
+def leg(z0, m=0.0):
+    """Rings up the left leg from z0 to the hip, `m` outside loose trousers."""
+    rows = []
+    for a, b in zip(LEG, LEG[1:]):
+        if a[0] <= z0 < b[0]:
+            t = (z0 - a[0]) / (b[0] - a[0])
+            rows.append((z0,) + tuple(a[i] + (b[i] - a[i]) * t for i in (1, 2, 3)) + (a[4] if t < 0.5 else b[4],))
+    rows += [r for r in LEG if r[0] > z0 + 1e-4]
+    if z0 <= LEG[0][0]:
+        rows = [(z0,) + LEG[0][1:]] + [r for r in LEG[1:]]
+    return [R((LEG_X, y, z), L(ra) + m, L(rb) + m, w) for z, y, ra, rb, w in rows]
+
+
 # Head cross-sections: (z, centre y, half width, half depth). Life-size.
 HEAD = [(1.553, -0.040, 0.026, 0.032), (1.575, -0.030, 0.057, 0.068), (1.615, -0.016, 0.073, 0.089),
         (1.665, -0.008, 0.077, 0.099), (1.715, -0.005, 0.080, 0.104), (1.758, -0.004, 0.076, 0.100),
@@ -436,14 +586,32 @@ HEAD_E = 0.92
 HEAD_W = {"Head": 1}
 
 
-def head_ring(z, m=0.0, **kw):
+def head_dims(z):
     cy, ra, rb = _table(HEAD, z)
-    return R((0, cy, z), ra + m, rb + m, HEAD_W, **kw)
+    if BODY["sex"] == "f":                     # a touch smaller, with a narrower jaw
+        jaw = 1.0 - 0.08 * smooth(1.68, 1.585, z)
+        ra *= 0.965 * jaw
+        rb *= 0.97
+    full = (BODY["face"] - 1.0) * smooth(1.70, 1.60, z)   # fuller (or leaner) cheeks and jaw
+    return cy - full * 0.02, ra * (1.0 + full), rb * (1.0 + full * 0.4)
+
+
+def head_ring(z, m=0.0, **kw):
+    cy, ra, rb = head_dims(z)
+    return R((0, cy, z), ra + m, rb + m, kw.pop("w", HEAD_W), **kw)
 
 
 def head_front(z):
-    cy, ra, rb = _table(HEAD, z)
+    cy, ra, rb = head_dims(z)
     return cy - rb
+
+
+def head_pt(a, z, m=0.0):
+    """The point at `a` (0..1 round the head, FRONT is the face) and height z, m out."""
+    cy, ra, rb = head_dims(z)
+    th = 2 * math.pi * a
+    ca, sa = math.cos(th), math.sin(th)
+    return Vector((math.copysign(abs(ca) ** HEAD_E, ca) * (ra + m), cy + math.copysign(abs(sa) ** HEAD_E, sa) * (rb + m), z))
 
 
 def side_shade(depth=0.16, width=0.07):
@@ -454,23 +622,52 @@ def side_shade(depth=0.16, width=0.07):
     return fn
 
 
-# ---------------------------------------------------------------- parts
+def patch(p, a0, a1, zs, m, strip, n=16, w=HEAD_W):
+    """A sheet over part of the head (a0..a1 round it, heights zs), m(a, z) out from it.
+    The strip's u runs a0..a1 and its v runs zs[0]..zs[-1]."""
+    ids = []
+    for z in zs:
+        row = []
+        for i in range(n + 1):
+            a = a0 + (a1 - a0) * i / n
+            row.append(p._add(head_pt(a, z, m(a, z)), w))
+        ids.append(row)
+    N = strip.tex.n
+    uv = lambda i, j: ((strip.x0 + 0.25 + i / n * (strip.w - 0.5)) / N,
+                       (strip.y0 + 0.5 + (zs[j] - zs[0]) / (zs[-1] - zs[0]) * (strip.h - 1)) / N)
+    for j in range(len(zs) - 1):
+        for i in range(n):
+            p._face((ids[j][i], ids[j][i + 1], ids[j + 1][i + 1], ids[j + 1][i]), 0,
+                    [uv(i, j), uv(i + 1, j), uv(i + 1, j + 1), uv(i, j + 1)])
 
-def build_head(M):
-    t = Tex("tex_head", 256, SKIN)
-    p = Part("Body_Head")
-    neck = p.loft([R((0, 0.030, 1.46), 0.052, 0.056, {"Spine2": 1}), R((0, 0.028, 1.50), 0.050, 0.055, {"Neck": 1}),
-                   R((0, 0.010, 1.585), 0.048, 0.053, {"Neck": 0.5, "Head": 0.5}), R((0, 0.002, 1.62), 0.046, 0.050, HEAD_W)],
+
+def grid(strip):
+    """(a, z) numpy grids over a patch strip, for painting masks."""
+    xs = (np.arange(strip.w) + 0.5) / strip.w
+    ys = (np.arange(strip.h) + 0.5) / strip.h
+    return xs[None, :], ys[:, None]
+
+
+# ---------------------------------------------------------------- skin
+
+def build_head(M, female=False):
+    t = Tex("tex_head_f" if female else "tex_head_m", 256, SKIN)
+    p = Part("Head_Female" if female else "Head_Male")
+    nk = BODY["neck"]
+    neck = p.loft([R((0, 0.030, 1.46), 0.052 * nk, 0.056 * nk, {"Spine2": 1}), R((0, 0.028, 1.50), 0.050 * nk, 0.055 * nk, {"Neck": 1}),
+                   R((0, 0.010, 1.585), 0.048 * nk, 0.053 * nk, {"Neck": 0.5, "Head": 0.5}), R((0, 0.002, 1.62), 0.046, 0.050, HEAD_W)],
                   n=10, axis=Z, strip=t.strip(0, 128, 128, 48))
     head = p.loft([head_ring(z) for z, _, _, _ in HEAD], n=12, axis=Z, e=HEAD_E, strip=t.strip(0, 0, 256, 128))
     sw = t.strip(128, 128, 16, 16)
     sw_uv = sw.uv(0.5, 0.5)
     ny = head_front(1.668)
-    nose = p.loft([R((0, ny + 0.008, 1.672), 0.017, 0.026, HEAD_W), R((0, ny - 0.015, 1.661), 0.011, 0.010, HEAD_W)],
+    nose_k = 0.85 if BODY["sex"] == "f" else 1.0
+    nose = p.loft([R((0, ny + 0.008, 1.672), 0.017 * nose_k, 0.026 * nose_k, HEAD_W), R((0, ny - 0.015 * nose_k, 1.661), 0.011 * nose_k, 0.010, HEAD_W)],
                   n=4, axis=(0, -1, 0), phase=math.pi / 4, strip=t.strip(144, 128, 16, 16))
-    p.box((0.079, 0.012, 1.683), (0.014, 0.030, 0.050), HEAD_W, mirror=True, uv=sw_uv)
+    ear_x = head_dims(1.683)[1] + 0.0005
+    p.box((ear_x, 0.012, 1.683), (0.014, 0.030, 0.050), HEAD_W, mirror=True, uv=sw_uv)
 
-    # --- paint
+    # --- paint (skin takes the skin tone; eyes and brows keep their colours)
     neck.fill(k=0.86)
     neck.shade(lambda A, C: 0.9 + 0.1 * np.clip((1.60 - C) / 0.12, 0, 1))
     sw.fill(mul(SKIN, 0.93))
@@ -478,27 +675,35 @@ def build_head(M):
     head.shade(lambda A, C: 1.0 - 0.12 * np.clip((1.60 - C) / 0.04, 0, 1))                 # under the jaw
     head.shade(lambda A, C: 1.0 - 0.07 * np.exp(-((A - 0.5) / 0.05) ** 2) - 0.07 * np.exp(-(A / 0.05) ** 2)
                - 0.07 * np.exp(-((A - 1) / 0.05) ** 2))
-    stubble = (0.50, 0.40, 0.34)
-    for z0, z1, k in ((1.553, 1.60, 0.34), (1.60, 1.622, 0.26), (1.622, 1.640, 0.14)):
-        head.fill(stubble, 0.54, 0.96, z0, z1, k=k)
-    head.fill(stubble, 0.54, 0.585, 1.64, 1.70, k=0.22)                                   # sideburns
-    head.fill(stubble, 0.915, 0.96, 1.64, 1.70, k=0.22)
     head.fill(None, FRONT - 0.085, FRONT + 0.085, 1.688, 1.716, k=0.93)                    # eye sockets
     white, dark, lid = (0.93, 0.92, 0.88), (0.12, 0.09, 0.08), (0.36, 0.24, 0.19)
+    brow = (0.24, 0.17, 0.12)
     for s in (-1, 1):
         cx = s * 13
-        head.px(FRONT, 1.700, cx - 4, -2, 8, 4, white)
-        head.px(FRONT, 1.700, cx - 2 - s, -2, 4, 4, (0.26, 0.34, 0.28))                   # iris
-        head.px(FRONT, 1.700, cx - 1 - s, -1, 2, 2, dark)                                     # pupil
-        head.px(FRONT, 1.700, cx - 5, 2, 10, 1, dark)
+        head.px(FRONT, 1.700, cx - 4, -2, 8, 4, white, fixed=True)
+        head.px(FRONT, 1.700, cx - 2 - s, -2, 4, 4, (0.26, 0.34, 0.28), fixed=True)        # iris
+        head.px(FRONT, 1.700, cx - 1 - s, -1, 2, 2, dark, fixed=True)                        # pupil
         head.px(FRONT, 1.700, cx - 4, -3, 8, 1, None, k=0.82)
-        head.px(FRONT, 1.722, cx - 6, 0, 12, 2, mul(HAIR, 0.8))                                     # brow
-        head.px(FRONT, 1.722, cx + (3 if s > 0 else -6), -1, 3, 1, mul(HAIR, 0.8))
-        head.px(FRONT, 1.652, s * 4 - 1, 0, 2, 1, None, k=0.72)                           # nostril
-    head.px(FRONT, 1.613, -8, 0, 16, 2, (0.45, 0.24, 0.22))                               # mouth
-    head.px(FRONT, 1.613, -6, -2, 12, 2, (0.72, 0.45, 0.40))
+        if female:
+            head.px(FRONT, 1.700, cx - 5, 2, 10, 2, dark, fixed=True)                        # lashes
+            head.px(FRONT, 1.700, cx + (5 if s > 0 else -7), 3, 2, 1, dark, fixed=True)
+            head.px(FRONT, 1.724, cx - 5, 0, 10, 1, brow, fixed=True)                        # a fine brow
+            head.px(FRONT, 1.724, cx + (2 if s > 0 else -5), 1, 3, 1, brow, fixed=True)
+            head.px(FRONT, 1.682, cx - 4, 0, 8, 2, (0.95, 0.62, 0.55), k=0.18)               # a little colour in the cheeks
+        else:
+            head.px(FRONT, 1.700, cx - 5, 2, 10, 1, dark, fixed=True)
+            head.px(FRONT, 1.722, cx - 6, 0, 12, 2, mul(brow, 0.9), fixed=True)              # brow
+            head.px(FRONT, 1.722, cx + (3 if s > 0 else -6), -1, 3, 1, mul(brow, 0.9), fixed=True)
+        head.px(FRONT, 1.652, s * 4 - 1, 0, 2, 1, None, k=0.72)                               # nostril
+    if female:
+        head.px(FRONT, 1.613, -7, 0, 14, 2, (0.62, 0.30, 0.30))                               # mouth
+        head.px(FRONT, 1.613, -6, -3, 12, 3, (0.80, 0.47, 0.44))
+        head.px(FRONT, 1.613, -5, 2, 10, 1, (0.74, 0.42, 0.40))
+    else:
+        head.px(FRONT, 1.613, -8, 0, 16, 2, (0.45, 0.24, 0.22))                               # mouth
+        head.px(FRONT, 1.613, -6, -2, 12, 2, (0.72, 0.45, 0.40))
     head.px(FRONT, 1.613, -5, -4, 10, 1, None, k=0.86)
-    p.mats = [material("angler_head", image=t.image())]
+    p.mats = [material("angler_head_f" if female else "angler_head_m", image=t.image())]
     return p
 
 
@@ -507,56 +712,256 @@ def build_hands(M):
     p = Part("Body_Hands")
     z = 1.436
     fa, hd = {"LeftForeArm": 1}, {"LeftHand": 1}
-    arm = p.loft([R((0.49, 0.062, z), 0.045, 0.043, fa),
-                  R((0.64, 0.062, z), 0.038, 0.034, fa),
-                  R((0.71, 0.062, z), 0.031, 0.025, fa),
-                  R((0.738, 0.063, z), 0.030, 0.021, {"LeftForeArm": 0.5, "LeftHand": 0.5}),
-                  R((0.770, 0.065, z), 0.039, 0.018, hd, e=0.7),
-                  R((0.825, 0.068, z - 0.001), 0.043, 0.016, hd, e=0.7),
-                  R((0.858, 0.069, z - 0.002), 0.042, 0.014, {"LeftHand": 0.5, "LeftHandMiddle1": 0.5}, e=0.7),
-                  R((0.888, 0.070, z - 0.003), 0.040, 0.012, {"LeftHandMiddle1": 0.5, "LeftHandMiddle2": 0.5}, e=0.7),
-                  R((0.912, 0.070, z - 0.004), 0.036, 0.011, {"LeftHandMiddle2": 0.5, "LeftHandMiddle3": 0.5}, e=0.7),
-                  R((0.928, 0.070, z - 0.005), 0.027, 0.008, {"LeftHandMiddle3": 1}, e=0.7)],
+    h = BODY["hand"]
+    arm = p.loft([R((0.49, 0.062, z), A(0.045), A(0.043), fa),
+                  R((0.64, 0.062, z), A(0.038), A(0.034), fa),
+                  R((0.71, 0.062, z), A(0.031), A(0.025), fa),
+                  R((0.738, 0.063, z), 0.030 * h, 0.021 * h, {"LeftForeArm": 0.5, "LeftHand": 0.5}),
+                  R((0.770, 0.065, z), 0.039 * h, 0.018 * h, hd, e=0.7),
+                  R((0.825, 0.068, z - 0.001), 0.043 * h, 0.016 * h, hd, e=0.7),
+                  R((0.858, 0.069, z - 0.002), 0.042 * h, 0.014 * h, {"LeftHand": 0.5, "LeftHandMiddle1": 0.5}, e=0.7),
+                  R((0.888, 0.070, z - 0.003), 0.040 * h, 0.012 * h, {"LeftHandMiddle1": 0.5, "LeftHandMiddle2": 0.5}, e=0.7),
+                  R((0.912, 0.070, z - 0.004), 0.036 * h, 0.011 * h, {"LeftHandMiddle2": 0.5, "LeftHandMiddle3": 0.5}, e=0.7),
+                  R((0.928, 0.070, z - 0.005), 0.027 * h, 0.008 * h, {"LeftHandMiddle3": 1}, e=0.7)],
                  n=10, axis=(1, 0, 0), ref=(0, -1, 0), strip=t.strip(0, 0, 80, 128), mirror=True)
-    thumb = p.loft([R((0.762, 0.040, 1.426), 0.015, w=hd),
-                    R((0.786, 0.024, 1.412), 0.015, w={"LeftHandThumb1": 1}),
-                    R((0.808, 0.010, 1.398), 0.013, w={"LeftHandThumb1": 0.5, "LeftHandThumb2": 0.5}),
-                    R((0.828, -0.002, 1.386), 0.012, w={"LeftHandThumb2": 0.6, "LeftHandThumb3": 0.4}),
-                    R((0.842, -0.011, 1.378), 0.008, w={"LeftHandThumb3": 1})],
-                   n=6, ref=(0, 0, 1), strip=t.strip(80, 0, 32, 64), mirror=True)
-    # around the arm: a 0 = thumb edge, 0.25 = palm, 0.5 = little finger, 0.75 = back of the hand
-    arm.shade(lambda A, C: 1.0 - 0.12 * np.exp(-((A - 0.25) / 0.12) ** 2))
-    for side in (0.25, 0.75):
-        for da in (-0.085, 0.0, 0.085):
-            arm.vline(side + da, 0.868, 0.928, k=0.70)
-    arm.hline(0.858, 0.62, 0.88, k=0.88)
-    arm.fill(None, 0.0, 1.0, 0.49, 0.56, k=0.82)             # in the cuff's shadow
-    thumb.shade(lambda A, C: 0.97 + 0 * A)
+    arm.shade(lambda A, C: 1.0 - 0.10 * np.exp(-((A - 0.25) / 0.12) ** 2))
+    arm.fill(None, 0, 1, 0.858, 0.862, k=0.85)                           # knuckles
     p.mats = [material("angler_hands", image=t.image())]
     return p
 
 
-def build_hair(M):
-    t = Tex("tex_hair", 64, HAIR)
-    p = Part("Hair_Short")
-    m = 0.007
-
-    def hairline(q, a):
-        back = (math.sin(a) + 1.0) / 2.0          # 0 at the forehead, 1 at the nape
-        s = back * back * (3 - 2 * back)
-        return Vector((q.x, q.y, 1.752 - 0.118 * s))
-
-    st = p.loft([head_ring(1.70, m - 0.010, mod=hairline), head_ring(1.70, m, mod=hairline),
-                 head_ring(1.762, m), head_ring(1.793, m), head_ring(1.806, m + 0.004)],
-                n=12, axis=Z, e=HEAD_E, caps=(False, True), strip=t.strip(0, 0, 64, 64))
-    for z in (1.762, 1.793):          # lift the crown a touch so it clears the scalp
-        pass
-    rng = np.random.default_rng(7)
-    for x in range(64):               # strands
-        t.a[:, x] *= 0.86 + 0.28 * rng.random()
-    p.mats = [material("angler_hair", image=t.image())]
+def build_skin_torso(M):
+    t = Tex("tex_skin_torso", 64, SKIN)
+    p = Part("Body_Torso")
+    body = p.loft([torso_ring(z, -0.010) for z, _, _, _ in TORSO], n=12, axis=Z, e=TORSO_E, caps=(True, True),
+                  strip=t.strip(0, 0, 64, 64))
+    body.shade(side_shade(0.12))
+    body.shade(lambda A, C: 1.0 - 0.06 * np.clip((1.40 - C) / 0.3, 0, 1))
+    p.mats = [material("angler_skin_torso", image=t.image())]
     return p
 
+
+def build_skin_arms(M):
+    t = Tex("tex_skin_arms", 64, SKIN)
+    p = Part("Body_Arms")
+    arm = p.loft(sleeve(0.50, -0.013), n=10, axis=(1, 0, 0), ref=(0, -1, 0), caps=(True, False),
+                 strip=t.strip(0, 0, 64, 64), mirror=True)
+    arm.shade(lambda A, C: 1.0 - 0.12 * np.exp(-((A - 0.25) / 0.12) ** 2))
+    p.mats = [material("angler_skin_arms", image=t.image())]
+    return p
+
+
+def build_skin_legs(M):
+    t = Tex("tex_skin_legs", 64, SKIN)
+    p = Part("Body_Legs")
+    lg = p.loft(leg(0.25, -0.022), n=10, axis=Z, e=0.92, caps=(False, True), strip=t.strip(0, 0, 64, 64), mirror=True)
+    lg.shade(lambda A, C: 1.0 - 0.14 * np.exp(-((A - 0.5) / 0.1) ** 2))
+    lg.fill(None, FRONT - 0.08, FRONT + 0.08, 0.50, 0.54, k=0.93)       # knee
+    p.mats = [material("angler_skin_legs", image=t.image())]
+    return p
+
+
+# ---------------------------------------------------------------- hair
+
+def hair_w(p):
+    """Hair on the head moves with it; hair that hangs to the shoulders follows the back."""
+    z = p.z
+    if z >= 1.60:
+        return {"Head": 1.0}
+    if z >= 1.52:
+        t = (1.60 - z) / 0.08
+        return {"Head": 1.0 - t, "Neck": t}
+    t = clamp01((1.52 - z) / 0.08)
+    return {"Neck": 1.0 - t, "Spine2": t}
+
+
+def strands(t, seed=7, lo=0.84, hi=1.14):
+    rng = np.random.default_rng(seed)
+    for x in range(t.n):
+        t.a[:, x] *= lo + (hi - lo) * rng.random()
+
+
+def _hairline(front, side, back):
+    """A hairline that sits at `front` over the face, `side` at the ears and `back` at the nape."""
+    def z_at(a):
+        sa = math.sin(2 * math.pi * a)          # -1 at the face, +1 at the back
+        if sa <= 0:
+            return front + (side - front) * smooth(-1.0, 0.0, sa)
+        return side + (back - side) * smooth(0.0, 1.0, sa)
+    return z_at
+
+
+def scalp(p, strip, m=0.007, line=(1.752, 1.70, 1.634), top=0.004):
+    """The cap of hair every style starts from (the short cut, by default)."""
+    z_at = _hairline(*line)
+
+    def hl(q, a):
+        return Vector((q.x, q.y, z_at(a / (2 * math.pi))))
+
+    return p.loft([head_ring(1.70, m - 0.010, mod=hl), head_ring(1.70, m, mod=hl),
+                   head_ring(1.762, m), head_ring(1.793, m), head_ring(1.806, m + top)],
+                  n=12, axis=Z, e=HEAD_E, caps=(False, True), strip=strip)
+
+
+def build_hair_short(M):
+    t = Tex("tex_hair_short", 64, HAIR_GREY)
+    p = Part("Hair_Short")
+    scalp(p, t.strip(0, 0, 64, 64))
+    strands(t)
+    p.mats = [material("angler_hair_short", image=t.image())]
+    return p
+
+
+def build_hair_medium(M):
+    t = Tex("tex_hair_medium", 64, HAIR_GREY)
+    p = Part("Hair_Medium")
+    z_at = _hairline(1.745, 1.660, 1.600)
+
+    def hl(q, a):
+        z = z_at(a / (2 * math.pi))
+        z += 0.010 * math.sin(a * 9.0) * smooth(1.74, 1.68, z)   # uneven ends
+        k = 1.0 + 0.05 * smooth(1.72, 1.60, z)                  # a little fuller as it falls
+        return Vector((q.x * k, q.y + 0.006 * smooth(1.70, 1.59, z), z))
+
+    m = 0.010
+    sh = p.loft([head_ring(1.70, m - 0.010, mod=hl, w=hair_w), head_ring(1.70, m + 0.004, mod=hl, w=hair_w),
+                 head_ring(1.735, m - 0.002), head_ring(1.765, m - 0.003), head_ring(1.793, m - 0.004), head_ring(1.806, m - 0.002)],
+                n=14, axis=Z, e=HEAD_E, caps=(False, True), strip=t.strip(0, 0, 64, 64))
+    strands(t, 8)
+    t.a[0:3, :] *= 0.8                                          # the ends
+    p.mats = [material("angler_hair_medium", image=t.image())]
+    return p
+
+
+def build_hair_long(M):
+    t = Tex("tex_hair_long", 128, HAIR_GREY)
+    p = Part("Hair_Long")
+    z_at = _hairline(1.745, 1.545, 1.40)
+
+    def hl(q, a):
+        z = z_at(a / (2 * math.pi))
+        z += 0.012 * math.sin(a * 11.0) * smooth(1.70, 1.60, z)   # uneven ends
+        drop = smooth(1.66, 1.40, z)
+        sa = math.sin(a)
+        # falls out over the shoulders and down the back, clear of the neck
+        k = 1.0 + 0.30 * drop
+        return Vector((q.x * k, q.y + max(0.0, sa) * 0.050 * drop + 0.010 * drop, z))
+
+    m = 0.010
+    p.loft([head_ring(1.70, m - 0.010, mod=hl, w=hair_w), head_ring(1.70, m + 0.004, mod=hl, w=hair_w),
+            head_ring(1.735, m - 0.002), head_ring(1.765, m - 0.003), head_ring(1.793, m - 0.004), head_ring(1.806, m - 0.002)],
+           n=16, axis=Z, e=HEAD_E, caps=(False, True), strip=t.strip(0, 0, 128, 128))
+    strands(t, 9)
+    t.a[0:4, :] *= 0.82
+    p.mats = [material("angler_hair_long", image=t.image())]
+    return p
+
+
+def _hair_tie(t, strip, c):
+    strip.hline(c, 0, 1, k=0.45, w=2)
+
+
+def build_hair_ponytail(M):
+    t = Tex("tex_hair_ponytail", 64, HAIR_GREY)
+    p = Part("Hair_Ponytail")
+    scalp(p, t.strip(0, 0, 64, 40), m=0.007, line=(1.752, 1.69, 1.63))
+    cy = head_dims(1.72)[0]
+    rb = head_dims(1.72)[2]
+    y0 = cy + rb
+    tail = p.loft([R((0, y0 - 0.006, 1.726), 0.020, 0.018, hair_w),
+                   R((0, y0 + 0.012, 1.716), 0.024, 0.022, hair_w),
+                   R((0, y0 + 0.030, 1.680), 0.030, 0.026, hair_w),
+                   R((0, y0 + 0.040, 1.620), 0.028, 0.024, hair_w),
+                   R((0, y0 + 0.044, 1.565), 0.020, 0.017, hair_w),
+                   R((0, y0 + 0.042, 1.528), 0.008, 0.007, hair_w)],
+                  n=8, strip=t.strip(0, 40, 64, 24))
+    strands(t, 10)
+    _hair_tie(t, tail, tail.keys[1])
+    p.mats = [material("angler_hair_ponytail", image=t.image())]
+    return p
+
+
+def build_hair_bun(M):
+    t = Tex("tex_hair_bun", 64, HAIR_GREY)
+    p = Part("Hair_Bun")
+    scalp(p, t.strip(0, 0, 64, 40), m=0.007, line=(1.752, 1.69, 1.62))
+    cy, ra, rb = head_dims(1.68)
+    c = Vector((0, cy + rb + 0.018, 1.672))
+    r = 0.034
+    rings = []
+    for i in range(7):
+        u = -1.0 + 2.0 * i / 6
+        s = math.sqrt(max(0.0, 1.0 - u * u)) * r
+        rings.append(R(c + Vector((0, u * r * 0.85, 0)), max(s, 0.004), max(s * 0.9, 0.004), HEAD_W))
+    p.loft(rings, n=10, axis=(0, 1, 0), ref=(1, 0, 0), strip=t.strip(0, 40, 64, 24))
+    strands(t, 11)
+    p.mats = [material("angler_hair_bun", image=t.image())]
+    return p
+
+
+# ---------------------------------------------------------------- facial hair
+
+# Every beard is the same sheet over the lower face (a 0.5..1.0, the front half; z from
+# under the chin to the temples); the texture's alpha cuts its shape out.
+BEARD_A = (0.5, 1.0)
+BEARD_Z = [1.553, 1.562, 1.575, 1.590, 1.605, 1.615, 1.625, 1.635, 1.645, 1.660, 1.680, 1.700, 1.712]
+
+
+def _beard_mask(strip, shape):
+    """Coverage (0..1) of a beard shape over a beard strip: u = a (0.5..1), v = z."""
+    U, V = grid(strip)
+    a = BEARD_A[0] + U * (BEARD_A[1] - BEARD_A[0])
+    z = BEARD_Z[0] + V * (BEARD_Z[-1] - BEARD_Z[0])
+    d = np.abs(a - FRONT)                                   # 0 at the middle of the face, 0.25 at the ears
+    jaw = (z < 1.640 - 0.05 * np.clip((d - 0.12) / 0.12, 0, 1) + 0.03 * np.clip((d - 0.17) / 0.06, 0, 1))
+    burns = (d > 0.165) & (d < 0.215) & (z < 1.700)
+    mouth = (d < 0.042) & (z > 1.603) & (z < 1.622)
+    lip = (d < 0.052) & (z >= 1.618) & (z < 1.642)
+    stache = (d < 0.056) & (z >= 1.617) & (z < 1.641) | ((d >= 0.040) & (d < 0.060) & (z > 1.598) & (z < 1.630))
+    chin = (d < 0.050) & (z < 1.602)
+    goatee = stache | chin | ((d < 0.048) & (z < 1.620) & ~mouth)
+    m = {"full": (jaw | burns) & ~mouth,
+         "stubble": (jaw | burns | lip) & ~mouth,
+         "moustache": stache & ~mouth,
+         "goatee": goatee & ~mouth}[shape]
+    return m.astype(np.float64)
+
+
+def _beard(M, name, shape, depth, density=1.0, seed=3):
+    t = Tex("tex_beard_" + shape, 64, HAIR_GREY)
+    p = Part("Beard_" + name)
+    strip = t.strip(0, 0, 64, 64)
+    patch(p, BEARD_A[0], BEARD_A[1], BEARD_Z, depth, strip, n=20)
+    cover = _beard_mask(strip, shape)
+    rng = np.random.default_rng(seed)
+    if density < 1.0:
+        cover *= rng.random(cover.shape) < density
+    else:                                                  # ragged edges
+        edge = cover - np.minimum.reduce([np.roll(cover, s, ax) for s in (-1, 1) for ax in (0, 1)])
+        cover -= edge * (rng.random(cover.shape) < 0.45)
+    t.m[:] = cover
+    strands(t, seed, 0.80, 1.12)
+    p.mats = [material("angler_beard_%s_cut" % shape, image=t.image())]
+    return p
+
+
+def build_beard_full(M):
+    return _beard(M, "Full", "full", lambda a, z: 0.004 + 0.012 * smooth(1.655, 1.575, z) * (1.0 - 0.6 * clamp01((abs(a - FRONT) - 0.15) / 0.08)))
+
+
+def build_beard_stubble(M):
+    return _beard(M, "Stubble", "stubble", lambda a, z: 0.0012, density=0.28)
+
+
+def build_beard_moustache(M):
+    return _beard(M, "Moustache", "moustache", lambda a, z: 0.003 + 0.002 * bump(z, 1.63, 0.01))
+
+
+def build_beard_goatee(M):
+    return _beard(M, "Goatee", "goatee", lambda a, z: 0.003 + 0.006 * smooth(1.60, 1.56, z))
+
+
+# ---------------------------------------------------------------- hats
 
 FISH = ["......GGGG......",
         "...GGGGGGGGG...G",
@@ -568,9 +973,9 @@ FISH = ["......GGGG......",
         "......GGG......."]
 
 
-def build_cap(M):
-    t = Tex("tex_cap", 128, CAP)
-    p = Part("Hat_Cap")
+def build_cap(M, back=False):
+    t = Tex("tex_cap", 128, NEUTRAL)
+    p = Part("Hat_CapBack" if back else "Hat_Cap")
     m = 0.013
     crown = p.loft([head_ring(1.742, m - 0.012), head_ring(1.742, m), head_ring(1.772, m),
                     head_ring(1.800, m + 0.004), R((0, -0.003, 1.826), 0.040, 0.052, HEAD_W)],
@@ -582,17 +987,21 @@ def build_cap(M):
                    R((0, y0 - 0.078, 1.741), 0.060, 0.005, HEAD_W),
                    R((0, y0 - 0.090, 1.740), 0.032, 0.004, HEAD_W)],
                   n=8, axis=(0, -1, 0), ref=(1, 0, 0), e=0.75, strip=t.strip(0, 64, 128, 32))
+    if back:                             # turned round on the head
+        cy = head_dims(1.75)[0]
+        p.v = [Vector((-v.x, 2 * cy - v.y, v.z)) for v in p.v]
     # --- paint
-    t.strip(96, 96, 8, 8).fill(mul(CAP, 0.8))
+    t.strip(96, 96, 8, 8).fill(mul(NEUTRAL, 0.8))
     for i in range(6):
         crown.vline(i / 6.0 + 1 / 12.0, 1.742, 1.826, k=0.82)
-    crown.fill(CREAM, FRONT - 0.165, FRONT + 0.165, 1.742, 1.808)
+    crown.fill(CREAM, FRONT - 0.165, FRONT + 0.165, 1.742, 1.808, fixed=True)          # the white front panel
     crown.vline(FRONT, 1.742, 1.808, k=0.93)
     crown.hline(1.742, 0, 1, k=0.72, w=3)
-    crown.shade(lambda A, C: 1.0 - 0.10 * np.clip((C - 1.79) / 0.04, 0, 1) * 0 + 0 * A)
-    crown.bitmap(FRONT, 1.776, FISH, {"G": (0.20, 0.36, 0.24), "L": (0.62, 0.70, 0.52), "W": (0.95, 0.95, 0.9)})
-    brim.fill(mul(CAP, 0.86))
-    brim.fill(mul(CAP, 0.55), 0.5, 1.0)                  # underside
+    crown.bitmap(FRONT, 1.776, FISH, {"G": (0.20, 0.36, 0.24), "L": (0.62, 0.70, 0.52), "W": (0.95, 0.95, 0.9)}, fixed=True)
+    crown.fill(None, 0.20, 0.30, 1.742, 1.758, k=0.35)                                   # the snapback opening
+    crown.fill((0.12, 0.12, 0.12), 0.215, 0.285, 1.744, 1.750, fixed=True)
+    brim.fill(mul(NEUTRAL, 0.86))
+    brim.fill(mul(NEUTRAL, 0.55), 0.5, 1.0)              # underside
     for key in (0.03, 0.06):
         brim.hline(brim.keys[0] + key, 0.0, 0.5, k=1.12)
     t.noise(0.05, 3)
@@ -600,60 +1009,188 @@ def build_cap(M):
     return p
 
 
+def build_cap_back(M):
+    return build_cap(M, back=True)
+
+
+def build_bucket(M):
+    t = Tex("tex_bucket", 128, NEUTRAL)
+    p = Part("Hat_Bucket")
+    m = 0.016
+    crown = p.loft([head_ring(1.728, m - 0.012), head_ring(1.728, m), head_ring(1.770, m + 0.002),
+                    head_ring(1.805, m - 0.002), R((0, -0.004, 1.834), 0.052, 0.064, HEAD_W)],
+                   n=14, axis=Z, e=HEAD_E, caps=(False, True), strip=t.strip(0, 0, 128, 72))
+    cy, ra, rb = head_dims(1.73)
+    rim = [(1.733, m), (1.712, m + 0.060), (1.704, m + 0.062), (1.724, m - 0.004)]
+    brim = p.loft([R((0, cy, z), ra + mm, rb + mm, HEAD_W) for z, mm in rim], n=14, axis=Z, e=HEAD_E,
+                  caps=(False, False), strip=t.strip(0, 72, 128, 40))
+    # --- paint
+    crown.shade(side_shade(0.08))
+    crown.fill(None, 0, 1, 1.728, 1.748, k=0.72)                                          # the band
+    crown.hline(1.748, 0, 1, k=0.6)
+    for a in (0.0, 0.5, 0.25):
+        crown.vline(a, 1.75, 1.834, k=0.8)
+    for s in (0.0, 0.5):                                                                  # vents
+        crown.px(s if s else 0.999, 1.785, -2, -2, 4, 4, (0.55, 0.55, 0.52), fixed=True)
+        crown.px(s if s else 0.999, 1.785, -1, -1, 2, 2, (0.22, 0.22, 0.2), fixed=True)
+    for y in range(74, 112, 5):                                                           # brim stitching
+        t.a[y:y + 1, :] *= 0.84
+    t.a[92:112, :] *= 0.8                                                                 # under the brim
+    t.noise(0.05, 4)
+    p.mats = [material("angler_bucket", image=t.image())]
+    return p
+
+
+def build_beanie(M):
+    t = Tex("tex_beanie", 128, NEUTRAL)
+    p = Part("Hat_Beanie")
+    cy, ra, rb = head_dims(1.79)
+    knit = p.loft([head_ring(1.700, 0.006), head_ring(1.700, 0.026), head_ring(1.748, 0.026), head_ring(1.750, 0.017),
+                   head_ring(1.790, 0.017), head_ring(1.816, 0.012), R((0, cy, 1.840), 0.040, 0.050, HEAD_W)],
+                  n=14, axis=Z, e=HEAD_E, caps=(False, True), strip=t.strip(0, 0, 128, 128))
+    # --- paint: ribs, a folded cuff, a small label
+    for x in range(0, 128, 3):
+        t.a[:, x:x + 1] *= 0.80
+    knit.fill(None, 0, 1, 1.700, 1.749, k=1.06)
+    knit.hline(1.749, 0, 1, k=0.6, w=2)
+    knit.px(FRONT, 1.725, -5, -3, 10, 7, (0.30, 0.30, 0.30), fixed=True)
+    knit.px(FRONT, 1.725, -3, -1, 6, 3, (0.85, 0.82, 0.75), fixed=True)
+    t.noise(0.06, 5)
+    p.mats = [material("angler_beanie", image=t.image())]
+    return p
+
+
+# ---------------------------------------------------------------- tops
+
+def _shirt_body(p, t, m=0.0, top=True):
+    zs = (0.96, 1.10, 1.214, 1.347, 1.43, 1.48, 1.51)
+    return p.loft([torso_ring(z, m) for z in zs], n=12, axis=Z, e=TORSO_E, caps=(False, top), strip=t.strip(0, 0, 256, 128))
+
+
+def _crew(p, t, strip):
+    nk = BODY["neck"]
+    w = {"Spine2": 0.7, "Neck": 0.3}
+    return p.loft([R((0, 0.030, 1.492), 0.060 * nk, 0.066 * nk, w), R((0, 0.030, 1.492), 0.066 * nk, 0.072 * nk, w),
+                   R((0, 0.029, 1.516), 0.059 * nk, 0.064 * nk, w), R((0, 0.029, 1.516), 0.054 * nk, 0.059 * nk, w)],
+                  n=10, axis=Z, caps=(False, False), strip=strip)
+
+
+def _cuff(p, x, r_in, r_out, width, strip):
+    """A hem at the end of a sleeve, x on the left arm."""
+    r0, r1 = arm_ring(x), arm_ring(x - width)
+    rings = [R(r1["c"], r1["ra"] + r_in, r1["rb"] + r_in, r1["w"]), R(r1["c"], r1["ra"] + r_out, r1["rb"] + r_out, r1["w"]),
+             R(r0["c"], r0["ra"] + r_out, r0["rb"] + r_out, r0["w"]), R(r0["c"], r0["ra"] + r_in - 0.010, r0["rb"] + r_in - 0.010, r0["w"])]
+    return p.loft(rings, n=10, axis=(1, 0, 0), ref=(0, -1, 0), caps=(False, False), strip=strip, mirror=True)
+
+
+def build_tank(M):
+    t = Tex("tex_tank", 128, NEUTRAL)
+    p = Part("Top_Tank")
+    body = p.loft([torso_ring(z, 0.001) for z in (0.96, 1.10, 1.214, 1.30, 1.355)], n=12, axis=Z, e=TORSO_E,
+                  caps=(False, False), strip=t.strip(0, 0, 128, 96))
+    hem = p.loft([torso_ring(1.355, 0.001), torso_ring(1.355, -0.008)], n=12, axis=Z, e=TORSO_E, caps=(False, False),
+                 strip=t.strip(0, 96, 128, 4))
+    sx, sm = 0.080 * BODY["w"], 0.003
+    path = [(sx, surf(z, sx, m=sm), z) for z in (1.33, 1.40, 1.45, 1.478)]
+    path += [(sx, 0.028, 1.503)]
+    path += [(sx, surf(z, sx, back=True, m=sm), z) for z in (1.478, 1.45, 1.40, 1.33)]
+    strap = p.loft([R(c, 0.022, 0.004, torso_w) for c in path], n=4, ref=(1, 0, 0), phase=math.pi / 4,
+                   strip=t.strip(0, 100, 64, 28), mirror=True)
+    for x in range(0, 128, 2):                                         # rib knit
+        t.a[:, x:x + 1] *= 0.93
+    body.shade(side_shade(0.16))
+    body.hline(0.97, 0, 1, k=0.75, w=2)
+    hem.fill(None, k=0.8)
+    strap.fill(None, k=0.96)
+    t.noise(0.04, 6)
+    p.mats = [material("angler_tank", image=t.image())]
+    return p
+
+
+def build_tee(M, long=False):
+    t = Tex("tex_longsleeve" if long else "tex_tee", 256, NEUTRAL)
+    p = Part("Top_LongSleeve" if long else "Top_Tee")
+    body = _shirt_body(p, t)
+    collar = _crew(p, t, t.strip(0, 128, 128, 16))
+    end = 0.715 if long else 0.31
+    sl = p.loft(sleeve(end, 0.004), n=10, axis=(1, 0, 0), ref=(0, -1, 0), caps=(False, False),
+                strip=t.strip(0, 144, 96, 112), mirror=True)
+    cuff = _cuff(p, end, 0.004, 0.009 if long else 0.007, 0.030 if long else 0.014, t.strip(96, 144, 96, 16))
+    # --- paint
+    body.shade(side_shade(0.18))
+    body.hline(0.975, 0, 1, k=0.78, w=2)                               # hem
+    body.hline(1.44, 0.06, 0.44, k=0.85)
+    for s in (-1, 1):
+        body.stroke(FRONT + s * 0.15, 1.41, FRONT + s * 0.12, 1.30, k=0.8, w=2.0)
+        body.stroke(FRONT + s * 0.09, 1.02, FRONT + s * 0.03, 1.08, k=0.86, w=2.0)
+    sl.shade(lambda A, C: 1.0 - 0.18 * np.exp(-((A - 0.25) / 0.12) ** 2))
+    sl.hline(0.19, 0, 1, k=0.75)
+    if long:
+        for a0, c0, a1, c1 in ((0.05, 0.47, 0.2, 0.45), (0.6, 0.46, 0.8, 0.48), (0.1, 0.60, 0.3, 0.62), (0.55, 0.64, 0.75, 0.62)):
+            sl.stroke(a0, c0, a1, c1, k=0.8, w=1.8)
+        for x in range(96, 192, 2):                                    # ribbed cuff
+            t.a[144:160, x:x + 1] *= 0.88
+    cuff.fill(None, k=0.86)
+    collar.fill(None, k=0.84)
+    for x in range(0, 128, 2):
+        t.a[128:144, x:x + 1] *= 0.9
+    t.noise(0.04, 7)
+    p.mats = [material("angler_longsleeve" if long else "angler_tee", image=t.image())]
+    return p
+
+
+def build_longsleeve(M):
+    return build_tee(M, long=True)
+
+
 def build_flannel(M):
-    t = Tex("tex_flannel", 256, RED)
+    t = Tex("tex_flannel", 256, NEUTRAL)
     p = Part("Top_Flannel")
-    body = p.loft([torso_ring(z) for z in (0.96, 1.10, 1.214, 1.347, 1.43, 1.48, 1.51)],
-                  n=12, axis=Z, e=TORSO_E, caps=(False, True), strip=t.strip(0, 0, 256, 128))
+    body = _shirt_body(p, t)
     nk = {"Spine2": 0.7, "Neck": 0.3}
-    collar = p.loft([R((0, 0.030, 1.497), 0.088, 0.092, nk), R((0, 0.030, 1.497), 0.097, 0.101, nk),
-                     R((0, 0.029, 1.540), 0.069, 0.074, nk), R((0, 0.029, 1.540), 0.061, 0.066, nk),
-                     R((0, 0.030, 1.500), 0.057, 0.061, nk)],
+    k = BODY["neck"]
+    collar = p.loft([R((0, 0.030, 1.497), 0.088 * k, 0.092 * k, nk), R((0, 0.030, 1.497), 0.097 * k, 0.101 * k, nk),
+                     R((0, 0.029, 1.540), 0.069 * k, 0.074 * k, nk), R((0, 0.029, 1.540), 0.061 * k, 0.066 * k, nk),
+                     R((0, 0.030, 1.500), 0.057 * k, 0.061 * k, nk)],
                     n=10, axis=Z, caps=(False, False), strip=t.strip(0, 128, 128, 16))
-    y, z = 0.062, 1.436
-    sleeve = p.loft([R((0.110, y, 1.405), 0.074, 0.080, {"Spine2": 0.6, "LeftShoulder": 0.4}),
-                     R((0.188, y, 1.428), 0.070, 0.073, {"LeftShoulder": 0.5, "LeftArm": 0.5}),
-                     R((0.270, y, z), 0.061, 0.063, {"LeftArm": 1}),
-                     R((0.400, y, z), 0.055, w={"LeftArm": 1}),
-                     R((0.462, y, z), 0.054, w={"LeftArm": 0.5, "LeftForeArm": 0.5}),
-                     R((0.515, y, z), 0.053, w={"LeftForeArm": 1})],
-                    n=10, axis=(1, 0, 0), ref=(0, -1, 0), caps=(False, False), strip=t.strip(0, 144, 96, 112), mirror=True)
-    fw = {"LeftForeArm": 1}
-    cuff = p.loft([R((0.508, y, z), 0.050, w=fw), R((0.508, y, z), 0.061, w=fw),
-                   R((0.556, y, z), 0.060, w=fw), R((0.556, y, z), 0.036, w=fw)],
+    sl = p.loft(sleeve(0.515), n=10, axis=(1, 0, 0), ref=(0, -1, 0), caps=(False, False),
+                strip=t.strip(0, 144, 96, 112), mirror=True)
+    r0, r1 = arm_ring(0.508), arm_ring(0.556)
+    cuff = p.loft([R(r0["c"], r0["ra"] - 0.003, r0["rb"] - 0.003, _FA), R(r0["c"], r0["ra"] + 0.008, r0["rb"] + 0.008, _FA),
+                   R(r1["c"], r1["ra"] + 0.012, r1["rb"] + 0.012, _FA), R(r1["c"], r1["ra"] - 0.012, r1["rb"] - 0.012, _FA)],
                   n=10, axis=(1, 0, 0), ref=(0, -1, 0), caps=(False, False), strip=t.strip(96, 144, 96, 16), mirror=True)
     # --- paint
-    body.plaid(16, RED)
+    body.plaid(16, NEUTRAL)
     body.shade(side_shade(0.20))
     body.fill(None, FRONT - 0.016, FRONT + 0.016, k=0.84)                 # button placket
     body.vline(FRONT - 0.016, k=0.6)
     body.vline(FRONT + 0.016, k=0.6)
     for bz in (1.00, 1.09, 1.18, 1.27, 1.36, 1.44):
-        body.px(FRONT, bz, -1, -1, 3, 3, CREAM)
+        body.px(FRONT, bz, -1, -1, 3, 3, CREAM, fixed=True)
         body.px(FRONT, bz, -1, -2, 3, 1, None, k=0.6)
     for s in (-1, 1):                                                     # chest pockets with flaps
         a = FRONT + s * 0.088
         body.fill(None, a - 0.036, a + 0.036, 1.335, 1.415, k=0.9)
         body.outline(a - 0.036, a + 0.036, 1.335, 1.415, k=0.5)
         body.hline(1.395, a - 0.036, a + 0.036, k=0.5)
-        body.px(a, 1.395, -1, -3, 2, 2, CREAM)
+        body.px(a, 1.395, -1, -3, 2, 2, CREAM, fixed=True)
         body.stroke(FRONT + s * 0.15, 1.41, FRONT + s * 0.12, 1.30, k=0.74, w=2.0)   # pull from the armpit
         body.stroke(0.25 + s * 0.16, 1.40, 0.25 + s * 0.13, 1.28, k=0.78, w=2.0)
     body.hline(1.44, 0.06, 0.44, k=0.55)                                  # back yoke
     body.vline(0.25, 1.20, 1.44, k=0.7)                                   # box pleat
-    sleeve.plaid(16, RED)
-    sleeve.shade(lambda A, C: 1.0 - 0.22 * np.exp(-((A - 0.25) / 0.12) ** 2))
-    sleeve.hline(0.19, 0, 1, k=0.6)                                       # shoulder seam
+    sl.plaid(16, NEUTRAL)
+    sl.shade(lambda A, C: 1.0 - 0.22 * np.exp(-((A - 0.25) / 0.12) ** 2))
+    sl.hline(0.19, 0, 1, k=0.6)                                           # shoulder seam
     for a0, c0, a1, c1 in ((0.02, 0.43, 0.16, 0.47), (0.86, 0.44, 0.99, 0.47), (0.55, 0.42, 0.72, 0.46),
                            (0.34, 0.45, 0.48, 0.42), (0.05, 0.30, 0.2, 0.33), (0.6, 0.24, 0.8, 0.27)):
-        sleeve.stroke(a0, c0, a1, c1, k=0.7, w=1.8)
-    sleeve.fill(None, 0, 1, 0.49, 0.515, k=0.8)
-    cuff.plaid(16, mul(RED, 1.12), dark=0.74)                             # the rolled cuff shows the paler inside
-    cuff.fill((0.86, 0.60, 0.55), k=0.35)
+        sl.stroke(a0, c0, a1, c1, k=0.7, w=1.8)
+    sl.fill(None, 0, 1, 0.49, 0.515, k=0.8)
+    cuff.plaid(16, mul(NEUTRAL, 1.08), dark=0.74)                         # the rolled cuff shows the paler inside
+    cuff.fill((0.98, 0.94, 0.92), k=0.35)
     cuff.shade(lambda A, C: 1.0 - 0.2 * np.exp(-((A - 0.25) / 0.12) ** 2))
-    collar.plaid(16, mul(RED, 0.92))
+    collar.plaid(16, mul(NEUTRAL, 0.92))
     collar.fill(None, k=0.92)
-    collar.px(FRONT, collar.keys[0], -2, 0, 4, 16, mul(RED, 0.35))        # the open collar
+    collar.px(FRONT, collar.keys[0], -2, 0, 4, 16, mul(NEUTRAL, 0.35))   # the open collar
     collar.px(FRONT, collar.keys[0], -3, 0, 1, 16, None, k=0.5)
     collar.px(FRONT, collar.keys[0], 2, 0, 1, 16, None, k=0.5)
     t.noise(0.07, 5)
@@ -661,72 +1198,234 @@ def build_flannel(M):
     return p
 
 
-def build_waders(M):
-    t = Tex("tex_waders", 256, OLIVE)
-    p = Part("Bottom_Waders")
+# ---------------------------------------------------------------- vest and jacket
+
+def build_vest(M):
+    t = Tex("tex_vest", 256, NEUTRAL)
+    p = Part("Vest_Fishing")
+    m = 0.034
+    zs = (1.02, 1.10, 1.214, 1.347, 1.43, 1.47)
+    body = p.loft([torso_ring(zs[0], m - 0.010)] + [torso_ring(z, m) for z in zs], n=12, axis=Z, e=TORSO_E,
+                  caps=(False, False), strip=t.strip(0, 0, 256, 160))
+    nk = BODY["neck"]
+    w = {"Spine2": 0.8, "Neck": 0.2}
+    collar = p.loft([R((0, 0.030, 1.470), 0.110 * nk, 0.098 * nk, w), R((0, 0.030, 1.505), 0.086 * nk, 0.080 * nk, w),
+                     R((0, 0.030, 1.505), 0.078 * nk, 0.072 * nk, w)], n=12, axis=Z, caps=(False, False),
+                    strip=t.strip(0, 160, 128, 16))
+    # --- paint: the zip, rows of pockets, a fly patch and a D-ring
+    body.shade(side_shade(0.18))
+    body.hline(zs[0] + 0.004, 0, 1, k=0.7, w=2)
+    body.vline(FRONT, None, None, (0.16, 0.16, 0.15), w=2, fixed=True)
+    for s in (-1, 1):
+        for i, (a, c0, c1) in enumerate(((0.045, 1.25, 1.34), (0.105, 1.25, 1.34), (0.06, 1.06, 1.20), (0.14, 1.07, 1.20))):
+            ac = FRONT + s * a
+            hw = 0.026 if i < 2 else 0.036
+            body.fill(None, ac - hw, ac + hw, c0, c1, k=0.86)
+            body.outline(ac - hw, ac + hw, c0, c1, k=0.55)
+            body.fill(None, ac - hw, ac + hw, c1 - 0.03, c1, k=0.8)            # flap
+            body.hline(c1 - 0.03, ac - hw, ac + hw, k=0.5)
+            body.px(ac, c1 - 0.016, -1, -1, 3, 2, (0.15, 0.15, 0.14), fixed=True)   # snap
+    patch_a = FRONT + 0.075
+    body.fill((0.86, 0.82, 0.72), patch_a - 0.03, patch_a + 0.03, 1.36, 1.41, fixed=True)  # sheepskin fly patch
+    for y in range(3):
+        body.px(patch_a, 1.385, -4 + y * 3, -1, 1, 3, (0.70, 0.66, 0.56), fixed=True)
+    body.fill(None, 0.12, 0.38, 1.10, 1.30, k=0.88)                         # back pouch
+    body.outline(0.12, 0.38, 1.10, 1.30, k=0.6)
+    body.px(0.25, 1.44, -2, -2, 5, 4, mul(STEEL, 0.9), fixed=True)          # D-ring
+    collar.fill(None, k=0.8)
+    t.noise(0.06, 12)
+    p.mats = [material("angler_vest", image=t.image())]
+    return p
+
+
+def build_jacket(M):
+    t = Tex("tex_jacket", 256, NEUTRAL)
+    p = Part("Jacket_Rain")
+    m = 0.048
+    zs = (0.90, 0.96, 1.10, 1.214, 1.347, 1.43, 1.48, 1.51)
+    body = p.loft([torso_ring(zs[0], m - 0.012)] + [torso_ring(z, m) for z in zs], n=12, axis=Z, e=TORSO_E,
+                  caps=(False, True), strip=t.strip(0, 0, 256, 128))
+    nk = BODY["neck"]
+    w = {"Spine2": 0.6, "Neck": 0.4}
+    collar = p.loft([R((0, 0.028, 1.505), 0.088 * nk, 0.088 * nk, w), R((0, 0.028, 1.575), 0.080 * nk, 0.080 * nk, w),
+                     R((0, 0.028, 1.575), 0.070 * nk, 0.070 * nk, w), R((0, 0.028, 1.52), 0.066 * nk, 0.066 * nk, w)],
+                    n=12, axis=Z, caps=(False, False), strip=t.strip(0, 128, 128, 16))
+    end = 0.715
+    sl = p.loft(sleeve(end, 0.024), n=10, axis=(1, 0, 0), ref=(0, -1, 0), caps=(False, False),
+                strip=t.strip(0, 144, 96, 112), mirror=True)
+    cuff = _cuff(p, end, 0.010, 0.026, 0.030, t.strip(96, 144, 96, 16))
+    # --- paint
+    body.shade(side_shade(0.20))
+    body.vline(FRONT, None, None, (0.14, 0.14, 0.13), w=2, fixed=True)    # zip
+    body.fill(None, 0, 1, zs[0], 0.93, k=0.8)                               # hem band
+    for s in (-1, 1):
+        a = FRONT + s * 0.13
+        body.stroke(a - s * 0.03, 1.04, a + s * 0.01, 1.16, k=0.55, w=1.4)  # hand-warmer pockets
+        body.fill(None, FRONT + s * 0.04, FRONT + s * 0.12, 1.30, 1.36, k=0.85)   # chest pocket flaps
+        body.hline(1.30, FRONT + s * 0.04, FRONT + s * 0.12, k=0.6)
+        body.stroke(FRONT + s * 0.15, 1.42, FRONT + s * 0.11, 1.28, k=0.8, w=2.2)
+    body.hline(1.40, 0, 1, k=0.8)                                           # yoke
+    sl.shade(lambda A, C: 1.0 - 0.22 * np.exp(-((A - 0.25) / 0.12) ** 2))
+    sl.hline(0.19, 0, 1, k=0.7)
+    for a0, c0, a1, c1 in ((0.05, 0.47, 0.2, 0.45), (0.6, 0.46, 0.8, 0.48), (0.1, 0.62, 0.3, 0.64), (0.55, 0.60, 0.75, 0.58)):
+        sl.stroke(a0, c0, a1, c1, k=0.75, w=2.0)
+    cuff.fill(None, k=0.75)
+    collar.fill(None, k=0.9)
+    collar.hline(collar.keys[1] - 0.004, 0, 1, k=0.7)
+    t.noise(0.04, 13)
+    p.mats = [material("angler_jacket", image=t.image())]
+    return p
+
+
+# ---------------------------------------------------------------- bottoms
+
+def build_bib(M, overalls=False):
+    """The waders (and the same cut in denim: the overalls)."""
+    t = Tex("tex_overalls" if overalls else "tex_waders", 256, NEUTRAL)
+    p = Part("Bottom_Overalls" if overalls else "Bottom_Waders")
     m = 0.012
     top = 1.30
-    body = p.loft([R((0, 0.008, 0.86), 0.120, 0.100, {"Hips": 1})] + [torso_ring(z, m) for z in (0.91, 0.96, 1.10, 1.214, top)],
+    body = p.loft([hip_ring(0.002)] + [torso_ring(z, m) for z in (0.91, 0.96, 1.10, 1.214, top)],
                   n=12, axis=Z, e=TORSO_E, caps=(True, False), strip=t.strip(0, 0, 256, 112))
     hem = p.loft([torso_ring(top - 0.004, m), torso_ring(top - 0.004, m + 0.007), torso_ring(top + 0.026, m + 0.007),
                   torso_ring(top + 0.026, m - 0.007)],
                  n=12, axis=Z, e=TORSO_E, caps=(False, False), strip=t.strip(0, 112, 256, 8))
     belt = p.loft([torso_ring(1.058, m), torso_ring(1.058, m + 0.007), torso_ring(1.096, m + 0.007), torso_ring(1.096, m)],
                   n=12, axis=Z, e=TORSO_E, caps=(False, False), strip=t.strip(0, 120, 256, 8))
-    leg = p.loft([R((0.091, 0.035, 0.205), 0.058, 0.060, {"LeftLeg": 1}),
-                  R((0.091, 0.035, 0.205), 0.074, 0.078, {"LeftLeg": 1}),
-                  R((0.093, 0.022, 0.400), 0.079, 0.085, {"LeftLeg": 1}),
-                  R((0.094, 0.004, 0.525), 0.079, 0.084, {"LeftLeg": 0.5, "LeftUpLeg": 0.5}),
-                  R((0.094, 0.000, 0.660), 0.086, 0.097, {"LeftUpLeg": 1}),
-                  R((0.093, 0.000, 0.840), 0.090, 0.110, {"LeftUpLeg": 0.75, "Hips": 0.25}),
-                  R((0.086, 0.004, 0.950), 0.084, 0.110, {"LeftUpLeg": 0.4, "Hips": 0.6})],
-                 n=10, axis=Z, e=0.92, caps=(False, True), strip=t.strip(0, 128, 128, 128), mirror=True)
-    sx, sm = 0.092, 0.019
+    lg = leg(0.205, 0.010)
+    lg = [R(lg[0]["c"], lg[0]["ra"] - 0.016, lg[0]["rb"] - 0.016, lg[0]["w"])] + lg
+    legs = p.loft(lg, n=10, axis=Z, e=0.92, caps=(False, True), strip=t.strip(0, 128, 128, 128), mirror=True)
+    sx, sm = 0.092 * BODY["w"], 0.019
     path = [(sx, surf(z, sx, m=sm), z) for z in (1.300, 1.38, 1.44, 1.478)]
     path += [(sx, 0.028, 1.510)]
     path += [(sx, surf(z, sx, back=True, m=sm), z) for z in (1.478, 1.44, 1.38, 1.300)]
     strap = p.loft([R(c, 0.024, 0.008, torso_w) for c in path], n=4, ref=(1, 0, 0), phase=math.pi / 4,
                    strip=t.strip(128, 128, 32, 128), mirror=True)
+    trim = mul(NEUTRAL, 0.62)
+    metal = BRASS if overalls else STEEL
     # --- paint
     body.shade(side_shade(0.18))
     body.vline(0.0, k=0.72)
     body.vline(0.5, k=0.72)
     body.vline(FRONT, 0.86, 1.14, k=0.78)                                 # centre seam up to the pocket
     body.vline(0.25, 0.86, 1.30, k=0.8)
-    body.fill(TRIM, FRONT - 0.078, FRONT + 0.078, 1.15, 1.268, k=0.45)    # chest pocket
-    body.outline(FRONT - 0.078, FRONT + 0.078, 1.15, 1.268, k=0.55)
-    body.hline(1.242, FRONT - 0.078, FRONT + 0.078, k=0.55)
-    body.hline(1.236, FRONT - 0.066, FRONT + 0.066, col=mul(STEEL, 0.8))  # zip
+    if overalls:
+        body.fill(None, FRONT - 0.07, FRONT + 0.07, 1.15, 1.262, k=0.92)  # bib pocket, double stitched
+        body.outline(FRONT - 0.07, FRONT + 0.07, 1.15, 1.262, k=0.7)
+        for c in (1.152, 1.26):
+            body.hline(c, FRONT - 0.068, FRONT + 0.068, STITCH, fixed=True)
+        body.vline(FRONT - 0.068, 1.152, 1.26, STITCH, fixed=True)
+        body.vline(FRONT + 0.068, 1.152, 1.26, STITCH, fixed=True)
+        body.vline(FRONT, 1.18, 1.26, k=0.7)                              # pencil slot
+        for s in (-1, 1):
+            body.px(FRONT + s * 0.17, 1.02, -2, -2, 4, 4, BRASS, fixed=True)   # side buttons
+            body.stroke(FRONT + s * 0.06, 0.98, FRONT + s * 0.16, 1.05, k=0.6, w=1.2)   # front pockets
+        body.hline(1.012, 0, 1, STITCH, fixed=True)
+    else:
+        body.fill(trim, FRONT - 0.078, FRONT + 0.078, 1.15, 1.268, k=0.45)  # chest pocket
+        body.outline(FRONT - 0.078, FRONT + 0.078, 1.15, 1.268, k=0.55)
+        body.hline(1.242, FRONT - 0.078, FRONT + 0.078, k=0.55)
+        body.hline(1.236, FRONT - 0.066, FRONT + 0.066, col=mul(STEEL, 0.8), fixed=True)   # zip
     for s in (-1, 1):                                                     # creases running to the crotch
         body.stroke(FRONT + s * 0.10, 0.99, FRONT + s * 0.02, 0.90, k=0.72, w=2.2)
         body.stroke(FRONT + s * 0.15, 1.03, FRONT + s * 0.07, 0.95, k=0.8, w=2.0)
         body.stroke(FRONT + s * 0.12, 1.13, FRONT + s * 0.04, 1.11, k=0.82, w=1.6)
         body.stroke(0.25 + s * 0.10, 1.00, 0.25 + s * 0.03, 0.93, k=0.78, w=2.0)
-    hem.fill(TRIM)
-    hem.hline(hem.keys[0], 0, 1, k=1.25, w=2)
-    belt.fill((0.15, 0.16, 0.13))
-    belt.px(FRONT, belt.keys[0], -7, 0, 14, 8, STEEL)
-    belt.px(FRONT, belt.keys[0], -4, 2, 8, 4, (0.2, 0.2, 0.2))
+    if overalls:
+        hem.fill(None, k=0.86)
+        hem.hline(hem.keys[0] + 0.004, 0, 1, STITCH, fixed=True)
+        belt.fill(None, k=0.97)                                           # (no belt on overalls)
+        belt.hline(belt.keys[0] + 0.02, 0, 1, STITCH, fixed=True)
+    else:
+        hem.fill(trim)
+        hem.hline(hem.keys[0], 0, 1, k=1.25, w=2)
+        belt.fill((0.15, 0.16, 0.13), fixed=True)
+        belt.px(FRONT, belt.keys[0], -7, 0, 14, 8, STEEL, fixed=True)
+        belt.px(FRONT, belt.keys[0], -4, 2, 8, 4, (0.2, 0.2, 0.2), fixed=True)
     # legs: a 0 = outer seam, 0.5 = inseam, 0.75 = front
-    leg.shade(lambda A, C: 1.0 - 0.20 * np.exp(-((A - 0.5) / 0.09) ** 2) - 0.06 * np.clip((0.5 - C) / 0.3, 0, 1))
-    leg.vline(0.0, k=0.72)
-    leg.vline(0.5, k=0.72)
-    leg.fill(TRIM, FRONT - 0.13, FRONT + 0.13, 0.40, 0.63, k=0.38)        # knee patch
-    leg.outline(FRONT - 0.13, FRONT + 0.13, 0.40, 0.63, k=0.6)
+    legs.shade(lambda A, C: 1.0 - 0.20 * np.exp(-((A - 0.5) / 0.09) ** 2) - 0.06 * np.clip((0.5 - C) / 0.3, 0, 1))
+    legs.vline(0.0, k=0.72)
+    legs.vline(0.5, k=0.72)
+    if overalls:
+        legs.vline(0.012, None, None, STITCH, fixed=True)
+        legs.fill(None, 0, 1, 0.205, 0.25, k=0.85)                        # turned-up cuff
+        legs.hline(0.25, 0, 1, k=0.6)
+        legs.vline(0.10, 0.70, 0.84, k=0.7)                               # hammer loop
+        legs.vline(0.14, 0.70, 0.84, k=0.7)
+    else:
+        legs.fill(trim, FRONT - 0.13, FRONT + 0.13, 0.40, 0.63, k=0.38)   # knee patch
+        legs.outline(FRONT - 0.13, FRONT + 0.13, 0.40, 0.63, k=0.6)
     for a0, c0, a1, c1, k in ((0.13, 0.50, 0.37, 0.50, 0.7), (0.15, 0.54, 0.35, 0.545, 0.72), (0.16, 0.465, 0.34, 0.46, 0.76),
                               (0.55, 0.245, 0.95, 0.26, 0.72), (0.05, 0.29, 0.45, 0.30, 0.76), (0.6, 0.33, 0.98, 0.345, 0.8),
                               (0.50, 0.90, 0.68, 0.84, 0.72), (0.50, 0.84, 0.64, 0.78, 0.78), (0.52, 0.76, 0.6, 0.70, 0.84),
                               (0.86, 0.66, 0.98, 0.70, 0.84), (0.62, 0.36, 0.9, 0.38, 0.84)):
-        leg.stroke(a0, c0, a1, c1, k=k, w=2.0)
-    leg.fill(None, 0, 1, 0.205, 0.225, k=0.7)
-    strap.fill(TRIM)
-    strap.fill(mul(TRIM, 1.3), 0.0, 0.06)
-    strap.fill(mul(TRIM, 1.3), 0.25, 0.31)
-    strap.fill(STEEL, 0, 1, 0.02, 0.055)                                  # buckles, front and back
-    strap.fill(STEEL, 0, 1, strap.keys[-1] - 0.045, strap.keys[-1] - 0.015)
+        legs.stroke(a0, c0, a1, c1, k=k, w=2.0)
+    legs.fill(None, 0, 1, 0.205, 0.225, k=0.7)
+    strap.fill(None if overalls else trim, k=0.88 if overalls else None)
+    strap.fill(None, 0.0, 0.06, k=1.15)
+    strap.fill(None, 0.25, 0.31, k=1.15)
+    strap.fill(metal, 0, 1, 0.02, 0.055, fixed=True)                      # buckles, front and back
+    strap.fill(metal, 0, 1, strap.keys[-1] - 0.045, strap.keys[-1] - 0.015, fixed=True)
+    if overalls:                                                          # denim twill
+        rng = np.random.default_rng(14)
+        yy, xx = np.mgrid[0:256, 0:256]
+        t.a *= (0.94 + 0.06 * (((xx + yy) % 4) < 2))[..., None]
+        t.a *= (0.95 + 0.1 * rng.random((256, 256)))[..., None]
     t.noise(0.08, 9)
-    p.mats = [material("angler_waders", image=t.image())]
+    p.mats = [material("angler_overalls" if overalls else "angler_waders", image=t.image())]
     return p
+
+
+def build_waders(M):
+    return build_bib(M)
+
+
+def build_overalls(M):
+    return build_bib(M, overalls=True)
+
+
+def build_pants(M, shorts=False):
+    t = Tex("tex_shorts" if shorts else "tex_pants", 256, NEUTRAL)
+    p = Part("Bottom_Shorts" if shorts else "Bottom_Pants")
+    m = -0.004
+    body = p.loft([hip_ring(-0.006)] + [torso_ring(z, m) for z in (0.91, 0.96, 1.005)], n=12, axis=Z, e=TORSO_E,
+                  caps=(True, False), strip=t.strip(0, 0, 256, 64))
+    z0 = 0.50 if shorts else 0.17
+    lg = leg(z0, 0.0 if shorts else -0.004)
+    lg = [R(lg[0]["c"], lg[0]["ra"] - 0.012, lg[0]["rb"] - 0.012, lg[0]["w"])] + lg
+    legs = p.loft(lg, n=10, axis=Z, e=0.92, caps=(False, True), strip=t.strip(0, 64, 256, 192), mirror=True)
+    # --- paint
+    body.shade(side_shade(0.16))
+    body.fill(None, 0, 1, 0.975, None, k=0.82)                            # waistband
+    body.hline(0.975, 0, 1, k=0.7)
+    for a in (FRONT - 0.13, FRONT + 0.13, 0.25 - 0.1, 0.25 + 0.1, 0.0, 0.5):
+        body.vline(a, 0.975, None, k=0.65, w=2)                           # belt loops
+    body.vline(FRONT, 0.88, 0.975, k=0.7)                                 # fly
+    body.vline(FRONT + 0.03, 0.90, 0.975, k=0.8)
+    for s in (-1, 1):
+        body.stroke(FRONT + s * 0.08, 0.975, FRONT + s * 0.16, 0.93, k=0.7, w=1.3)   # front pockets
+        body.outline(0.25 + s * 0.12 - 0.05, 0.25 + s * 0.12 + 0.05, 0.89, 0.95, k=0.8)   # back pockets
+    legs.shade(lambda A, C: 1.0 - 0.18 * np.exp(-((A - 0.5) / 0.09) ** 2))
+    legs.vline(0.0, k=0.72)
+    legs.vline(0.5, k=0.75)
+    legs.fill(None, 0, 1, z0, z0 + 0.025, k=0.82)                         # hem
+    if not shorts:
+        for a0, c0, a1, c1 in ((0.62, 0.50, 0.88, 0.51), (0.64, 0.54, 0.86, 0.545), (0.6, 0.25, 0.9, 0.27),
+                               (0.55, 0.90, 0.68, 0.84), (0.1, 0.52, 0.35, 0.51)):
+            legs.stroke(a0, c0, a1, c1, k=0.78, w=2.0)
+        legs.vline(0.20, 0.62, 0.78, k=0.7)                               # cargo pocket edge
+    else:
+        legs.stroke(0.60, 0.86, 0.70, 0.82, k=0.78, w=2.0)
+    rng = np.random.default_rng(15)
+    yy, xx = np.mgrid[0:256, 0:256]
+    t.a *= (0.95 + 0.05 * (((xx + yy) % 4) < 2))[..., None]               # twill
+    t.a *= (0.96 + 0.08 * rng.random((256, 256)))[..., None]
+    p.mats = [material("angler_shorts" if shorts else "angler_pants", image=t.image())]
+    return p
+
+
+def build_shorts(M):
+    return build_pants(M, shorts=True)
 
 
 def build_boots(M):
@@ -746,12 +1445,12 @@ def build_boots(M):
                   n=10, axis=(0, -1, 0), ref=(1, 0, 0), e=0.75, strip=t.strip(0, 0, 128, 48))
     sole = p.loft([R((x, y, 0.012), ra + 0.006, 0.013, w) for y, z, ra, rb, w in shape],
                   n=10, axis=(0, -1, 0), ref=(1, 0, 0), e=0.75, strip=t.strip(0, 88, 128, 12))
-    shaft = p.loft([R((0.093, 0.040, 0.085), 0.050, 0.056, {"LeftFoot": 0.5, "LeftLeg": 0.5}),
-                    R((0.092, 0.036, 0.200), 0.056, 0.060, {"LeftLeg": 1}),
-                    R((0.092, 0.035, 0.275), 0.056, 0.060, {"LeftLeg": 1})],
+    lk = max(1.0, BODY["leg"])
+    shaft = p.loft([R((0.093, 0.040, 0.085), 0.050 * lk, 0.056 * lk, {"LeftFoot": 0.5, "LeftLeg": 0.5}),
+                    R((0.092, 0.036, 0.200), 0.056 * lk, 0.060 * lk, {"LeftLeg": 1}),
+                    R((0.092, 0.035, 0.275), 0.056 * lk, 0.060 * lk, {"LeftLeg": 1})],
                    n=10, axis=Z, strip=t.strip(0, 48, 128, 40))
     p._mirror(0, 0)
-    # foot: a 0.25 = top, 0.75 = underneath; keys run heel (-0.1) to toe (0.21)
     foot.shade(lambda A, C: 1.0 + 0.16 * np.exp(-((A - 0.25) / 0.07) ** 2) - 0.2 * np.exp(-((A - 0.75) / 0.2) ** 2))
     foot.fill(mul(BOOT, 0.78), 0, 1, 0.135, None)                         # toe cap
     foot.hline(0.135, 0, 1, k=0.6)
@@ -771,6 +1470,8 @@ def build_boots(M):
     p.mats = [material("angler_boots", image=t.image())]
     return p
 
+
+# ---------------------------------------------------------------- rod and scene
 
 def build_rod(M):
     """Along +Z from the grip (z 0) to the tip (z 2.0); the reel hangs on +Y."""
@@ -832,6 +1533,20 @@ def export(objs, path):
                               export_animations=False, export_yup=True)
 
 
+def build_part(f, M, arm, coll):
+    """Builds one part for every body: the base mesh, with the others as shape keys."""
+    verts, part = {}, None
+    for key in BODY_ORDER:
+        BODY.clear()
+        BODY.update(BODIES[key])
+        part = f(M)
+        verts[key] = [v.copy() for v in part.v]
+    base = verts[BASE_BODY]
+    keys = {k: v for k, v in verts.items()
+            if k != BASE_BODY and any((a - b).length > 1e-6 for a, b in zip(v, base))}
+    return part.build(arm, coll, keys)
+
+
 def main(do_export=True):
     if bpy.context.mode != "OBJECT":
         bpy.ops.object.mode_set(mode="OBJECT")
@@ -843,7 +1558,9 @@ def main(do_export=True):
         "reel": material("rod_reel", (0.20, 0.20, 0.22), 0.5),
     }
     coll = collection("Angler")
-    parts = [f(M).build(arm, coll) for f in PARTS]
+    parts = [build_part(f, M, arm, coll) for f in PARTS]
+    BODY.clear()
+    BODY.update(BODIES[BASE_BODY])
     rod = build_rod(M).build(None, collection("Rod"))
     if do_export:
         os.makedirs(OUT, exist_ok=True)
@@ -854,7 +1571,16 @@ def main(do_export=True):
     return arm, parts, rod
 
 
-PARTS = [build_head, build_hands, build_hair, build_cap, build_flannel, build_waders, build_boots]
+PARTS = [
+    lambda M: build_head(M), lambda M: build_head(M, female=True), build_hands, build_skin_torso, build_skin_arms, build_skin_legs,
+    build_hair_short, build_hair_medium, build_hair_long, build_hair_ponytail, build_hair_bun,
+    build_beard_stubble, build_beard_moustache, build_beard_goatee, build_beard_full,
+    build_cap, build_cap_back, build_bucket, build_beanie,
+    build_tank, build_tee, build_longsleeve, build_flannel,
+    build_vest, build_jacket,
+    build_pants, build_shorts, build_waders, build_overalls,
+    build_boots,
+]
 
 if __name__ == "__main__" or globals().get("RUN", False):
     main(globals().get("EXPORT", True))

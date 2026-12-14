@@ -2,24 +2,23 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://clrxtm7gfujbe"
-path.s3tc="res://.godot/imported/angler_tex_head.png-f39fb9d07435ece1c699133cef0bef8c.s3tc.ctex"
+uid="uid://kb0h2wcyog1m"
+path="res://.godot/imported/angler_tex_pants.png-598f7c18de1a712eb3f8078a8b1d0932.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 generator_parameters={
-"md5": "50f8d0bf7f55f0c50ad8a1e1134d6daa"
+"md5": "4d3685767e491833ed5938fe53a3051a"
 }
 
 [deps]
 
-source_file="res://assets/models/angler/angler_tex_head.png"
-dest_files=["res://.godot/imported/angler_tex_head.png-f39fb9d07435ece1c699133cef0bef8c.s3tc.ctex"]
+source_file="res://assets/models/angler/angler_tex_pants.png"
+dest_files=["res://.godot/imported/angler_tex_pants.png-598f7c18de1a712eb3f8078a8b1d0932.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=0
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -41,4 +40,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=0
+detect_3d/compress_to=1

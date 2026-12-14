@@ -61,7 +61,7 @@ func _run() -> void:
 	await _press("ui_down")
 	_expect(_focused() == "Free Fish", "down goes to Free Fish")
 	await _press("ui_down")
-	_expect(_focused() == "Options", "down skips the coming-soon rows (%s)" % _focused())
+	_expect(_focused() == "Create an Angler", "down skips the coming-soon row (%s)" % _focused())
 	await _press("ui_up")
 	await _press("ui_up")
 	await _press("ui_up")

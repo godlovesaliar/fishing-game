@@ -1,0 +1,130 @@
+extends SceneTree
+## Line-ups of anglers in different looks (body types, hair, facial hair, hats and
+## clothes) for checking the Create an Angler meshes.
+##   godot -s tests/angler_look_shots.gd      (saves to tests/screenshots/look_*.png)
+
+var shots_dir := "res://tests/screenshots"
+var world: Node3D
+var cam: Camera3D
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _f(n: int) -> void:
+	for i in n:
+		await process_frame
+
+
+func _shot(n: String) -> void:
+	await _f(6)
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(ProjectSettings.globalize_path(shots_dir.path_join("look_" + n + ".png")))
+
+
+func _lineup(looks: Array, anim := "idle", t := 0.5) -> Array:
+	for c in world.get_children():
+		if c.is_in_group("angler"):
+			c.free()
+	var out := []
+	var gap := 0.62
+	for i in looks.size():
+		var a = load("res://scripts/iso/angler.gd").new()
+		world.add_child(a)
+		a.position = Vector3((i - (looks.size() - 1) * 0.5) * gap, 0, 0)
+		a.restyle(load("res://scripts/iso/angler_look.gd").complete(looks[i]))
+		a.play(anim, 0.0)
+		a.anim.seek(t, true)
+		a.anim.speed_scale = 0.0
+		out.append(a)
+	return out
+
+
+func _run() -> void:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(shots_dir))
+	root.size = Vector2i(1800, 900)
+	world = Node3D.new()
+	root.add_child(world)
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_COLOR
+	env.environment.background_color = Color(0.36, 0.45, 0.38)
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.environment.ambient_light_color = Color(0.75, 0.78, 0.85)
+	env.environment.ambient_light_energy = 0.6
+	world.add_child(env)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-40, 25, 0)
+	world.add_child(sun)
+	cam = Camera3D.new()
+	cam.cull_mask = 0xFFFFF
+	world.add_child(cam)
+	cam.fov = 30.0
+	var only: String = OS.get_environment("LOOK_ONLY")
+
+	if only == "" or only == "bodies":
+		var looks := []
+		for body in ["m", "f"]:
+			for build in ["thin", "normal", "heavy"]:
+				looks.append({"body": body, "build": build, "top": "Tee", "bottom": "Shorts", "hat": "", "beard": "",
+					"hair": "Short" if body == "m" else "Long", "top_color": "Gray", "bottom_color": "Khaki"})
+		_lineup(looks)
+		cam.look_at_from_position(Vector3(0, 0.45, 4.4), Vector3(0, 0.40, 0))
+		await _shot("bodies_front")
+		cam.look_at_from_position(Vector3(2.4, 0.9, 2.4), Vector3(0, 0.38, 0))
+		await _shot("bodies_iso")
+		for l in looks:
+			l.top = "Tank"
+			l.top_color = "White"
+		_lineup(looks)
+		cam.look_at_from_position(Vector3(0, 0.45, 4.4), Vector3(0, 0.40, 0))
+		await _shot("bodies_tank")
+
+	if only == "" or only == "outfits":
+		var looks := [
+			{"top": "Flannel", "bottom": "Waders", "hat": "Cap", "beard": "Stubble"},
+			{"top": "Tee", "bottom": "Overalls", "hat": "CapBack", "hat_color": "Navy", "top_color": "White", "beard": "Full", "build": "heavy"},
+			{"top": "LongSleeve", "top_color": "Navy", "bottom": "Pants", "vest": "Fishing", "hat": "Bucket", "beard": "Goatee"},
+			{"body": "f", "top": "Flannel", "top_color": "Blue", "bottom": "Pants", "bottom_color": "Khaki", "jacket": "Rain", "jacket_color": "Yellow", "hat": "Beanie", "hair": "Ponytail", "hair_color": "Blonde"},
+			{"body": "f", "build": "heavy", "top": "Tank", "top_color": "Red", "bottom": "Shorts", "bottom_color": "Jeans", "hat": "Cap", "hat_color": "Green", "hair": "Bun", "hair_color": "Black", "skin": "Brown"},
+			{"body": "m", "build": "thin", "top": "Tee", "top_color": "Green", "bottom": "Waders", "vest": "Fishing", "vest_color": "Blaze", "hat": "Beanie", "hat_color": "Blaze", "beard": "Moustache", "hair": "Medium", "hair_color": "Gray", "skin": "Dark"},
+		]
+		_lineup(looks)
+		cam.look_at_from_position(Vector3(0, 0.45, 4.4), Vector3(0, 0.40, 0))
+		await _shot("outfits_front")
+		cam.look_at_from_position(Vector3(0, 0.6, -3.2), Vector3(0, 0.40, 0))
+		await _shot("outfits_back")
+		cam.look_at_from_position(Vector3(2.4, 1.9, 2.4), Vector3(0, 0.3, 0))
+		await _shot("outfits_iso")
+		_lineup(looks, "hold", 1.0)
+		cam.look_at_from_position(Vector3(2.4, 1.9, 2.4), Vector3(0, 0.3, 0))
+		await _shot("outfits_hold")
+
+	if only == "" or only == "heads":
+		var looks := []
+		for h in ["", "Short", "Medium", "Long", "Ponytail", "Bun"]:
+			looks.append({"hair": h, "hat": "", "beard": "", "body": "f" if h in ["Long", "Ponytail", "Bun"] else "m"})
+		_lineup(looks)
+		cam.fov = 22.0
+		cam.look_at_from_position(Vector3(0, 0.78, 2.6), Vector3(0, 0.70, 0))
+		await _shot("hair_front")
+		cam.look_at_from_position(Vector3(2.0, 0.95, -1.6), Vector3(0, 0.66, 0))
+		await _shot("hair_back")
+		looks = []
+		for b in ["", "Stubble", "Moustache", "Goatee", "Full"]:
+			looks.append({"beard": b, "hat": "", "hair": "Short", "hair_color": "Brown"})
+		looks.append({"beard": "Full", "hat": "", "hair": "Short", "hair_color": "Red", "build": "heavy"})
+		_lineup(looks)
+		cam.look_at_from_position(Vector3(0, 0.74, 2.6), Vector3(0, 0.69, 0))
+		await _shot("beards_front")
+		looks = []
+		for h in ["", "Cap", "CapBack", "Bucket", "Beanie"]:
+			looks.append({"hat": h, "hair": "Long" if h == "Beanie" else "Short", "body": "f" if h == "Beanie" else "m"})
+		looks.append({"hat": "Cap", "hair": "Ponytail", "body": "f"})
+		_lineup(looks)
+		cam.look_at_from_position(Vector3(0, 0.82, 2.6), Vector3(0, 0.70, 0))
+		await _shot("hats_front")
+		cam.look_at_from_position(Vector3(1.8, 1.1, 1.8), Vector3(0, 0.68, 0))
+		await _shot("hats_iso")
+	quit()
