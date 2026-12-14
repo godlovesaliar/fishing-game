@@ -882,18 +882,46 @@ const BOAT_MODEL := "res://assets/models/boat/boat.glb"
 const BOAT_SCALE := Angler.HEIGHT / Angler.RIG_HEIGHT
 const BOAT_STAND := Vector3(-0.45, 0.11, 0.0)   # standing to cast, between the benches
 const BOAT_SEAT := Vector3(-0.93, 0.11, 0.3)    # on the stern bench, left hand on the tiller
+## The canoe (tools/blender/build_canoe.py), where the map's boat is one: same scale
+## and axes, with its paddle (scripts/iso/canoe_paddle.gd has the spots aboard).
+const CANOE_MODEL := "res://assets/models/boat/canoe.glb"
 var _boat_spot := BOAT_SEAT
 var _boat_prop: Node3D
+var _boat_built := false
+var _paddle: CanoePaddle       # the canoe's paddle (null in the jon boat)
+
+
+func is_canoe() -> bool:
+	return ow != null and ow.boat.kind == &"canoe" and ResourceLoader.exists(CANOE_MODEL)
+
+
+## Where the angler stands to fish and sits to drive, in boat metres.
+func boat_stand() -> Vector3:
+	return CanoePaddle.STAND if is_canoe() else BOAT_STAND
+
+
+func boat_seat() -> Vector3:
+	return CanoePaddle.SEAT if is_canoe() else BOAT_SEAT
 var _wake: BoatWake            # prop wash, wake and bow spray
 
 
 func _make_boat() -> Node3D:
 	var root := Node3D.new()
-	if ResourceLoader.exists(BOAT_MODEL):
-		var m := (load(BOAT_MODEL) as PackedScene).instantiate() as Node3D
+	var canoe := is_canoe()
+	var path := CANOE_MODEL if canoe else BOAT_MODEL
+	if ResourceLoader.exists(path):
+		var m := (load(path) as PackedScene).instantiate() as Node3D
 		m.scale = Vector3.ONE * BOAT_SCALE
 		root.add_child(m)
-		_boat_prop = m.find_child("Prop", true, false) as Node3D
+		_boat_built = true
+		# (the side view makes a second boat for itself: the first one is the world's)
+		if canoe:
+			var pd := CanoePaddle.new()
+			m.add_child(pd)
+			if _paddle == null:
+				_paddle = pd
+		elif _boat_prop == null:
+			_boat_prop = m.find_child("Prop", true, false) as Node3D
 		return root
 	_box(root, Vector3(1.5, 0.22, 0.62), Vector3(0, 0.05, 0), Color(0.42, 0.48, 0.43))
 	_box(root, Vector3(1.36, 0.06, 0.5), Vector3(0, 0.14, 0), Color(0.3, 0.34, 0.31))
@@ -961,15 +989,21 @@ func _process(dt: float) -> void:
 	var b := ow.boat
 	# boat
 	var bpos := to3(b.position)
-	if _boat_prop:
+	if _boat_built:
 		# The built boat rocks gently and rides a touch high: its deck (0.11 m up) has to
 		# clear the water's ripples (0.03 either way) at the low end of every bob and pitch.
 		bpos.y = sin(_t * 1.7) * 0.012 + 0.02
 		boat_model.position = bpos
-		boat_model.rotation = Vector3(sin(_t * 1.3) * 0.012, -b.heading, sin(_t * 1.1) * 0.015)
+		var roll := sin(_t * 1.3) * 0.012
+		if _paddle:
+			# the canoe is tippier, and heels toward the paddle on each pull
+			roll = sin(_t * 1.3) * 0.016 + b.paddle_side * b.stroke_power * 0.03 * maxf(0.0, sin(b.stroke * TAU))
+		boat_model.rotation = Vector3(roll, -b.heading, sin(_t * 1.1) * 0.015)
 		if _wake == null:
 			_wake = BoatWake.new()
 			add_child(_wake)
+			if _paddle:
+				_wake.set_hull(0.86, 0.05, false)
 		_wake.position = Vector3(bpos.x, 0.04, bpos.z)
 		_wake.rotation.y = -b.heading
 		_wake.drive(absf(b.speed) / maxf(b.max_speed, 1.0), dt)
@@ -982,9 +1016,9 @@ func _process(dt: float) -> void:
 	var driving: bool = p.in_boat and p.state == Player.State.BOAT
 	if _boat_prop:
 		_boat_prop.rotate_x(dt * b.speed * 0.6)
-	if p.in_boat and _boat_prop:
-		# seated at the tiller while under way, on his feet amidships to fish
-		_boat_spot = _boat_spot.lerp(BOAT_SEAT if driving else BOAT_STAND, clampf(dt * 6.0, 0.0, 1.0))
+	if p.in_boat and _boat_built:
+		# seated (at the tiller, or with the paddle) while under way, on his feet amidships to fish
+		_boat_spot = _boat_spot.lerp(boat_seat() if driving else boat_stand(), clampf(dt * 6.0, 0.0, 1.0))
 		ppos = boat_model.transform * (_boat_spot * BOAT_SCALE)
 	elif p.in_boat:
 		ppos = bpos + Vector3(0, 0.12, 0)
@@ -1008,11 +1042,17 @@ func _process(dt: float) -> void:
 		_:
 			if player_model.state == "cast" and player_model._hold_top:
 				player_model.play("idle", 0.3)   # aim cancelled: lower the rod
-			if driving and _boat_prop and player_model.anim.has_animation("a/drive"):
+			var seated := "paddle" if _paddle else "drive"
+			if driving and _boat_built and player_model.anim.has_animation("a/" + seated):
 				if not player_model.busy():
-					player_model.play("drive", 0.3)
+					player_model.play(seated, 0.3)
 			elif player_model.state != "cast":
 				player_model.locomote(0.0 if p.in_boat else pace, p.in_boat, p.jogging)
+	if _paddle:
+		var paddling: bool = driving and player_model.state == "paddle"
+		_paddle.tick(dt, b, paddling)
+		player_model.pose.paddle = _paddle
+		player_model.pose.paddle_target = 1.0 if paddling else 0.0
 	_last_state = p.state
 	# camera
 	_cam_target = _cam_target.lerp(ppos, clampf(dt * 4.0, 0.0, 1.0))

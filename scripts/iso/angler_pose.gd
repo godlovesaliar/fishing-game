@@ -81,6 +81,12 @@ var _carry_w := 0.0
 ## the left hand up through the right
 var two_hands := false
 var _two_w := 0.0
+## paddling the canoe: both hands on the paddle, wherever it is (scripts/iso/canoe_paddle.gd)
+var paddle: CanoePaddle
+var paddle_target := 0.0
+var paddle_weight := 0.0
+var _hold_at := {"Right": 0.0, "Left": 0.0}     # how far down the shaft each hand holds
+const POLE_PADDLE := Vector3(0.6, 0.25, -0.25)  # elbows low and out (mirrored for the right)
 
 var _bones := {}
 
@@ -185,6 +191,51 @@ func _process_modification_with_delta(dt: float) -> void:
 		rod.visible = show_rod
 		rod.transform = rod_xf
 		_flex(rod_xf, dt)
+	var has_paddle := paddle != null and is_instance_valid(paddle)
+	paddle_weight = move_toward(paddle_weight, paddle_target if has_paddle else 0.0, dt / 0.3)
+	if has_paddle and paddle_weight > 0.0:
+		_paddle_arms(sk, dt)
+
+
+## Both hands on the canoe paddle: the hand on the paddle's side holds the shaft, the
+## other caps the grip, and the torso leans and turns into the stroke. Changing sides,
+## the hands trade places, each letting go for a moment on its way along the shaft.
+func _paddle_arms(sk: Skeleton3D, dt: float) -> void:
+	var w := smoothstep(0.0, 1.0, paddle_weight)
+	_add_rot(sk, "Spine", Vector3.RIGHT, paddle.lean * 0.5 * w)
+	_add_rot(sk, "Spine1", Vector3.RIGHT, paddle.lean * 0.5 * w)
+	_add_rot(sk, "Spine1", Vector3.UP, -paddle.twist * 0.5 * w)
+	_add_rot(sk, "Spine2", Vector3.UP, -paddle.twist * 0.5 * w)
+	var xf: Transform3D = sk.global_transform.affine_inverse() * paddle.paddle.global_transform
+	xf.basis = xf.basis.orthonormalized()
+	var down := -xf.basis.y                  # along the shaft, grip to blade
+	for hand in ["Right", "Left"]:
+		var right: bool = hand == "Right"
+		var lower: bool = (paddle.hand_side > 0.0) == right
+		_hold_at[hand] = move_toward(_hold_at[hand], CanoePaddle.LOWER if lower else 0.0, dt * CanoePaddle.LOWER / 0.3)
+		var d: float = _hold_at[hand]
+		var k := d / CanoePaddle.LOWER
+		var sh := sk.get_bone_global_pose(_bone(hand + "Arm")).origin
+		# round the shaft: thumb toward the grip, palm turned to the shaft from the shoulder's side
+		var pt := xf.origin + down * d
+		var x := -down if right else down
+		var z := pt - sh
+		z = (z - down * z.dot(down)).normalized()
+		var y := z.cross(x)
+		var on_shaft := Transform3D(Basis(x, y, z), pt - y * 0.085 - z * 0.03)
+		# over the grip: palm down on its top, fingers folded over the far side
+		var gx := xf.basis.x
+		var gy := down.cross(gx)
+		if gy.z < 0.0:
+			gx = -gx
+			gy = -gy
+		var on_grip := Transform3D(Basis(gx, gy, down), xf.origin - down * 0.035 - gy * 0.07)
+		var target := on_grip.interpolate_with(on_shaft, k)
+		target.origin += (sh - target.origin).normalized() * 0.10 * sin(PI * k)
+		var cur := sk.get_bone_global_pose(_bone(hand + "Hand"))
+		var pole := POLE_PADDLE * Vector3(-1.0 if right else 1.0, 1, 1)
+		_reach(sk, hand + "Arm", hand + "ForeArm", hand + "Hand", cur.interpolate_with(target, w), pole)
+		_curl(sk, hand, w)
 
 
 ## The fishing rod frame from the aim angles.

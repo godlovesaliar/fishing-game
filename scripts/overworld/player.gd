@@ -73,7 +73,7 @@ func _physics_process(dt: float) -> void:
 		State.BOAT:
 			var bi := GameInput.boat_input()
 			boat.drive_tank(dt, Vector2(bi.x, -bi.y))
-			PadFX.boat_feedback(bi.y, absf(boat.speed) / boat.max_speed)
+			PadFX.boat_feedback(bi.y, absf(boat.speed) / boat.max_speed, boat.motor)
 			if bi.length() > 0.2:
 				Camp.drain(Camp.DRAIN_BOAT * dt)
 			position = boat.position

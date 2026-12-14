@@ -16,6 +16,9 @@ extends Resource
 @export var clarity: float = 0.75
 @export var base_water_temp_f: PackedFloat32Array = PackedFloat32Array([58.0, 72.0, 60.0, 40.0])
 
+## The boat waiting at this map's landing: a key of Boat.KINDS ("jon", "canoe").
+@export var boat_kind: StringName = &"jon"
+
 @export_group("Bait")
 ## What a minnow trap and a seine net bring up here (lure ids). Mumpers on brackish
 ## water; golden shiners in a freshwater pond.

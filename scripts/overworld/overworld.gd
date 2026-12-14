@@ -33,6 +33,7 @@ func setup(data: MapData) -> void:
 	add_child(cues)
 
 	boat = Boat.new()
+	boat.setup(data.boat_kind)
 	boat.map = map
 	boat.position = LakeMap.tile_center(map.boat_start)
 	add_child(boat)
@@ -87,7 +88,7 @@ func prompts() -> Array:
 		Player.State.FLIGHT:
 			return []
 		Player.State.BOAT:
-			var p := [["steer", "Steer"], ["throttle", "Throttle"], ["cast", "Cast"]]
+			var p := [["steer", "Steer"], ["throttle", "Throttle" if boat.motor else "Paddle"], ["cast", "Cast"]]
 			if player.near_shore_from_boat():
 				p.append(["interact", "Step ashore"])
 			p.append(["tackle", "Tackle"])

@@ -19,6 +19,7 @@ spawn_weights = PackedFloat32Array(0.55, 0.3, 0.4, 0.35, 0.3, 0.6)
 weather_table = {"sunny": 3.0, "overcast": 2.0, "rain": 1.0, "cold_front": 0.7, "foggy": 0.8}
 clarity = 0.35
 base_water_temp_f = PackedFloat32Array(56.0, 74.0, 60.0, 38.0)
+boat_kind = &"canoe"
 trap_bait = &"shiners"
 seine_bait = &"shiners"
 water_shallow = Color(0.44, 0.39, 0.27, 1)

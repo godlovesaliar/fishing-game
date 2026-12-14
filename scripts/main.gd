@@ -310,7 +310,7 @@ func _depth_readout() -> String:
 ## fish (the motor's cut) and when you step ashore.
 func _motor_sound(dt: float) -> void:
 	var p := overworld.player
-	var aboard: bool = p.in_boat
+	var aboard: bool = p.in_boat and overworld.boat.motor   # a paddled canoe has no motor to hear
 	if aboard and not _motor_on:
 		_motor_on = true
 		_motor_warmup = 1.1

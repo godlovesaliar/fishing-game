@@ -28,7 +28,8 @@ const ANIMS := {
 }
 ## Still poses authored in Blender (tools/blender/pose_*.py): name -> file under BASE.
 ## They are plain .json, so an exported build needs *.json in its export filter.
-const POSES := {"drive": "poses/boat_drive.json"}   # seated at the tiller
+const POSES := {"drive": "poses/boat_drive.json",   # seated at the tiller
+	"paddle": "poses/canoe_sit.json"}             # seated in the canoe (AnglerPose works the arms and paddle)
 ## Clips whose hips sit too high in the source (Mixamo's face-up sleep floats a meter
 ## up): how far to lower them, in rig meters.
 const HIPS_DROP := {"sleep_a": 0.95}
@@ -420,7 +421,7 @@ func _process(dt: float) -> void:
 	pose.carry = state in ["idle", "walk", "jog"] and not fishing
 	pose.carry_dir = CARRY_DIR
 	pose.two_hands = state == "cast"
-	pose.show_rod = show_rod and not (state in ["dig", "pull", "pick", "land", "plant", "cabinet", "sleep_a", "wake_a", "sleep_b", "wake_b", "drive"])   # rod set down for chores and at the tiller
+	pose.show_rod = show_rod and not (state in ["dig", "pull", "pick", "land", "plant", "cabinet", "sleep_a", "wake_a", "sleep_b", "wake_b", "drive", "paddle"])   # rod set down for chores, at the tiller and paddling
 	# the aimed fishing pose takes over from the clip while holding the rod (not mid-cast)
 	var aiming := (fishing or state == "hold") and state != "cast"
 	pose.weight_target = 1.0 if aiming else 0.0

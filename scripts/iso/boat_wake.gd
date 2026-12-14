@@ -13,11 +13,12 @@ var _wash: CPUParticles3D
 var _arms: Array[CPUParticles3D] = []
 var _spray: Array[CPUParticles3D] = []
 var _ratio := 0.0
+var _prop := true     # false: a paddled hull, which leaves only a faint V
 
 
 func _init() -> void:
-	var foam := _material(false)
-	var drops := _material(true)
+	var foam := dab(false)
+	var drops := dab(true)
 	_wash = _emitter(Vector3(-HALF_LEN - 0.08, 0, 0), Vector3(-1, 0, 0), 34.0, 56, 1.6, foam, 0.16, true)
 	_wash.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	_wash.emission_box_extents = Vector3(0.03, 0.0, 0.07)
@@ -29,7 +30,19 @@ func _init() -> void:
 		_spray.append(sp)
 
 
-func _material(billboard: bool) -> StandardMaterial3D:
+## Fits the wake to another hull (world units): half its length, the half beam where
+## the V starts, and whether a propeller drives it.
+func set_hull(half_len: float, half_beam: float, prop: bool) -> void:
+	_prop = prop
+	_wash.position.x = -half_len - 0.08
+	for i in 2:
+		var s := -1.0 if i == 0 else 1.0
+		_arms[i].position = Vector3(-half_len * 0.92, 0, s * half_beam)
+		_spray[i].position = Vector3(half_len * 0.7, 0.02, s * half_beam * 0.8)
+
+
+## A soft white dab for foam (flat on the water) or droplets (billboard).
+static func dab(billboard: bool) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -95,6 +108,17 @@ func _emitter(at: Vector3, dir: Vector3, spread: float, amount: int, life: float
 func drive(ratio: float, dt: float) -> void:
 	_ratio = lerpf(_ratio, clampf(ratio, 0.0, 1.0), clampf(dt * 4.0, 0.0, 1.0))
 	var r := _ratio
+	if not _prop:
+		_wash.emitting = false
+		for a in _arms:
+			a.emitting = r > 0.3
+			a.initial_velocity_min = 0.05 * r
+			a.initial_velocity_max = 0.16 * r
+			a.scale_amount_min = 0.35 + 0.3 * r
+			a.scale_amount_max = 0.5 + 0.4 * r
+		for s in _spray:
+			s.emitting = false
+		return
 	_wash.emitting = r > 0.1
 	_wash.initial_velocity_min = 0.25 * r
 	_wash.initial_velocity_max = 0.65 * r
