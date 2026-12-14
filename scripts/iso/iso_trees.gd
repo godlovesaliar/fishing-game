@@ -41,12 +41,12 @@ var lod := -1
 var _fade_from := -1      # the level fading out while `lod` fades in, or -1
 var _fade := 0.0
 const FADE_TIME := 0.45
-## See-through around the angler: how much of the trees around him thin away at
+## See-through around the angler: how much of the trees in front of him thin away at
 ## the middle of the circle (all of it at the middle, thinning to none at the rim), and the
 ## circle's radius in tiles, growing a little as the camera zooms out.
 const SEE_AMOUNT := 1.0
-const SEE_RADIUS := 2.3
-const SEE_RADIUS_PER_ZOOM := 0.05
+const SEE_RADIUS := 1.2
+const SEE_RADIUS_PER_ZOOM := 0.04
 const SEE_LIFT := 0.45        # circle centers on his chest, not his feet
 var _see := 0.0           # eases on and off with the overworld
 var _meshes := {}        # "RedMapleA_full" -> [Mesh, Mesh, Mesh]

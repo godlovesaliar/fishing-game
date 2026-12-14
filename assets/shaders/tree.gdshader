@@ -15,8 +15,8 @@ uniform float dither_from = 0.0;
 uniform float dither_to = 2.0;
 
 // See-through around the angler (set each frame by IsoTrees): tree pixels that sit
-// in front of the angler or just behind him, inside a soft circle around him on screen,
-// thin out through the same dither so you can see him and the ground around him.
+// between the camera and the angler, inside a soft circle around him on screen,
+// thin out through the same dither so nothing hides him.
 // Off (see_amount 0) for every other user of this shader.
 uniform vec3 see_center = vec3(0.0);      // world position the circle centers on
 uniform float see_radius = 2.0;           // world units across the view (ortho: same as screen)
@@ -48,10 +48,9 @@ void fragment() {
 	if (see_amount > 0.0) {
 		vec3 c = (VIEW_MATRIX * vec4(see_center, 1.0)).xyz;
 		float across = length(VERTEX.xy - c.xy);
-		// what stands nearer the camera than the angler, and the nearer trees behind him so the
-		// ground just past him (where he is walking) opens up too
-		float front = smoothstep(-3.0, -1.6, VERTEX.z - c.z);
-		float cut = see_amount * front * (1.0 - smoothstep(see_radius * 0.45, see_radius, across));
+		// only what stands between the camera and the angler (nearer the camera than he is)
+		float front = smoothstep(-0.1, 0.5, VERTEX.z - c.z);
+		float cut = see_amount * front * (1.0 - smoothstep(see_radius * 0.5, see_radius, across));
 		if (d < cut) {
 			discard;
 		}
