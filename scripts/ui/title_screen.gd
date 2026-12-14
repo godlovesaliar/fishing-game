@@ -1,0 +1,339 @@
+class_name TitleScreen
+extends Control
+## The main menu, over the live pond: the logo up top, and under it a ruled card,
+## taped down, with the choices written on it in Booker's hand. The camera pulls back
+## and drifts slowly around the angler while it's up.
+##
+## Pages (all on the same card): the main list, "I'm goin' fishin'" (Continue / New
+## game), Free Fish (pick a lake), Options, Extras and Credits. Cross / Enter picks,
+## Circle / Esc goes back a page, Left / Right changes an option's value.
+##
+## main.gd shows it at start-up and acts on `chosen`.
+
+## what: "continue", "new" (erase the save and start over), "free" (arg: map id), "quit"
+signal chosen(what: String, arg: String)
+
+## The logo (a draft: the Summer tackle decal; assets/art/logo_lake_blue.png is the
+## Lake blue one). Any PNG with a transparent background works; it's fitted into
+## LOGO_RECT keeping its shape. Without one, the name is written out instead.
+const LOGO_PATH := "res://assets/art/logo.png"
+const LOGO_RECT := Rect2(30, 6, 112, 102)
+const CARD := Rect2(26, 114, 176, 128)
+const RULE0 := 18.0          # first rule, from the card's top
+const STEP := Paper.STEP
+const CAM_ZOOM := 15.0       # pulled back while the menu's up
+const CAM_DRIFT := 0.035     # radians a second around the angler
+
+var has_save := false
+var save_summary := ""       # e.g. "Day 3 · $120", set by main
+var lakes: Array = []        # [map id, display name] the player has unlocked
+
+var page := "main"
+var _card: Control
+var _history: Array = []
+var _focus_memory := {}      # page -> index of the button last picked there
+var _leaving := false
+
+
+func _ready() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_build_logo()
+	_card = Control.new()
+	_card.position = CARD.position
+	_card.size = CARD.size
+	_card.pivot_offset = CARD.size * 0.5
+	_card.rotation = -0.018      # taped on a little crooked
+	add_child(_card)
+	GameInput.device_changed.connect(func(_p): queue_redraw())
+	show_page("main")
+
+
+# ------------------------------------------------------------ logo
+
+func _build_logo() -> void:
+	if ResourceLoader.exists(LOGO_PATH):
+		var tr := TextureRect.new()
+		tr.texture = load(LOGO_PATH)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.position = LOGO_RECT.position
+		tr.size = LOGO_RECT.size
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR   # (drawn smooth, not pixel-snapped)
+		tr.pivot_offset = LOGO_RECT.size * 0.5
+		tr.rotation = -0.03
+		add_child(tr)
+		return
+	# placeholder until the logo is drawn: the name in Booker's hand
+	var l := Label.new()
+	l.text = "Mass Bass"
+	l.position = LOGO_RECT.position + Vector2(6, 4)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.add_theme_font_override("font", UiTheme.title_font())
+	l.add_theme_font_size_override("font_size", 34)
+	l.add_theme_color_override("font_color", Paper.PAPER_HI)
+	l.add_theme_color_override("font_outline_color", Color(0.12, 0.09, 0.06, 0.9))
+	l.add_theme_constant_override("outline_size", 6)
+	add_child(l)
+
+
+# ------------------------------------------------------------ pages
+
+func show_page(p: String, remember := true) -> void:
+	if remember and page != p and p != "main":
+		_history.append(page)
+	if p == "main":
+		_history.clear()
+	page = p
+	for c in _card.get_children():
+		_card.remove_child(c)
+		c.queue_free()
+	var rows: Array = []   # [label, callable or null (coming soon), value text, opt key]
+	var heading := ""
+	match p:
+		"main":
+			rows = [
+				["I'm goin' fishin'", func(): _pick_fishin()],
+				["Free Fish", func(): show_page("free")],
+				["Create a Spot", null],
+				["Create an Angler", null],
+				["Options", func(): show_page("options")],
+				["Extras", func(): show_page("extras")],
+				["Exit", func(): _choose("quit")],
+			]
+		"fishin":
+			heading = "I'm goin' fishin'"
+			rows = [
+				["Continue", func(): _choose("continue"), save_summary],
+				["New game", func(): show_page("confirm_new")],
+				["Back", func(): back()],
+			]
+		"confirm_new":
+			heading = "Start over?"
+			rows = [
+				["Keep save", func(): back()],
+				["Erase save", func(): _choose("new")],
+			]
+		"free":
+			heading = "Free Fish"
+			for lk in lakes:
+				var id: String = lk[0]
+				rows.append([lk[1], func(): _choose("free", id)])
+			rows.append(["Back", func(): back()])
+		"options":
+			heading = "Options"
+			rows = [
+				["Volume", func(): _change("volume", 1), "%d%%" % roundi(Settings.volume * 100.0), "volume"],
+				["Fullscreen", func(): _change("fullscreen", 1), "on" if Settings.fullscreen else "off", "fullscreen"],
+				["Rumble", func(): _change("rumble", 1), "on" if Settings.rumble else "off", "rumble"],
+				["Back", func(): back()],
+			]
+		"extras":
+			heading = "Extras"
+			rows = [
+				["Credits", func(): show_page("credits")],
+				["Cheats", null],
+				["Back", func(): back()],
+			]
+		"credits":
+			rows = [["Back", func(): back()]]
+	var first := 0
+	if heading != "":
+		first = 1
+	if p == "credits":
+		first = 6
+	# the card is cut to fit its lines
+	_card.size.y = RULE0 + (first + rows.size() - 1) * STEP + 12.0
+	_card.pivot_offset = _card.size * 0.5
+	_draw_card()
+	if heading != "":
+		_write(0, heading, 13, Paper.INK, true)
+	if p == "credits":
+		_credits()
+	var buttons: Array = []
+	for i in rows.size():
+		var r: Array = rows[i]
+		var b := _row(first + i, r)
+		if b.focus_mode != Control.FOCUS_NONE:
+			buttons.append(b)
+	_link(buttons)
+	if not buttons.is_empty():
+		var at: int = clampi(_focus_memory.get(p, 0), 0, buttons.size() - 1)
+		_grab.call_deferred(buttons[at])
+	queue_redraw()
+
+
+func _grab(b: Button) -> void:
+	if is_instance_valid(b) and b.is_inside_tree():
+		b.grab_focus()
+
+
+func back() -> void:
+	if _history.is_empty():
+		return
+	show_page(_history.pop_back(), false)
+
+
+func _pick_fishin() -> void:
+	if has_save:
+		show_page("fishin")
+	else:
+		_choose("new")
+
+
+func _choose(what: String, arg := "") -> void:
+	if _leaving:
+		return
+	_leaving = true
+	Sfx.play("rod_bail_close_01", 0.5)
+	chosen.emit(what, arg)
+
+
+## Fades the menu away (main zooms the camera back in at the same time).
+func leave() -> void:
+	_leaving = true
+	var tw := create_tween()
+	tw.tween_property(self, "modulate:a", 0.0, 0.5)
+	tw.tween_callback(queue_free)
+
+
+# ------------------------------------------------------------ the card
+
+func _draw_card() -> void:
+	var r := Rect2(Vector2.ZERO, _card.size)
+	Paper.panel(_card, r, Paper.box(Paper.PAGE, Color("b9ad8f"), 1, 2, true))
+	Paper.ruled(_card, r, RULE0, STEP)
+	for tp in [Vector2(-8, -5), Vector2(r.size.x - 16, -5)]:
+		var tape := ColorRect.new()
+		tape.color = Color(0.95, 0.9, 0.7, 0.75)
+		tape.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tape.position = tp
+		tape.size = Vector2(24, 9)
+		tape.rotation = 0.35 if tp.x < 0 else -0.35
+		_card.add_child(tape)
+
+
+## The card as a journal "page" for Paper's helpers: rule i is RULE0 + i * STEP down.
+func _page() -> Rect2:
+	return Rect2(0, RULE0 - Paper.LINE0 - STEP, CARD.size.x, CARD.size.y)
+
+
+func _write(line: int, s: String, size := 9, color := Paper.INK, bold := false, width := 0.0) -> Label:
+	return Paper.on_line(_card, _page(), line, 24, s, size, color, bold, width)
+
+
+func _row(line: int, r: Array) -> Button:
+	var enabled: bool = r[1] != null
+	var b := Paper.journal_button(_card, _page(), line, 22, CARD.size.x - 30, r[0], enabled)
+	if not enabled:
+		b.focus_mode = Control.FOCUS_NONE
+		b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var soon := Paper.text(b, Vector2(0, 0), "coming soon", 7, Paper.RED)
+		soon.position = Vector2(b.size.x - 4 - soon.get_minimum_size().x, 3)
+		return b
+	b.pressed.connect(func():
+		_focus_memory[page] = _index_of(b)
+		Sfx.play("rod_bail_close_01", 0.35)
+		r[1].call())
+	if r.size() > 2 and String(r[2]) != "":
+		var v := Paper.text(b, Vector2.ZERO, String(r[2]), 8, Paper.INK_SOFT)
+		v.position = Vector2(b.size.x - 4 - v.get_minimum_size().x, 3)
+	if r.size() > 3:
+		b.set_meta("opt", r[3])
+	return b
+
+
+func _index_of(b: Button) -> int:
+	var i := 0
+	for c in _card.get_children():
+		if c is Button and c.focus_mode != Control.FOCUS_NONE:
+			if c == b:
+				return i
+			i += 1
+	return 0
+
+
+## Up / down between the rows (skipping the coming-soon ones), wrapping at the ends.
+func _link(buttons: Array) -> void:
+	for i in buttons.size():
+		var b: Button = buttons[i]
+		var up: Button = buttons[(i - 1 + buttons.size()) % buttons.size()]
+		var dn: Button = buttons[(i + 1) % buttons.size()]
+		b.focus_neighbor_top = b.get_path_to(up)
+		b.focus_neighbor_bottom = b.get_path_to(dn)
+		b.focus_neighbor_left = b.get_path()
+		b.focus_neighbor_right = b.get_path()
+		b.focus_previous = b.get_path_to(up)
+		b.focus_next = b.get_path_to(dn)
+
+
+func _credits() -> void:
+	_write(0, "Credits", 13, Paper.INK, true)
+	# TODO(Booker): who made the game, thanks, etc. (left for Booker to write)
+	_write(1, "[Booker's credits go here]", 8, Paper.RED)
+	_write(2, "Fonts: Nunito, Barlow Condensed,", 8, Paper.INK_SOFT)
+	_write(3, "Zilla Slab (SIL OFL)", 8, Paper.INK_SOFT)
+	_write(4, "Animations: Mixamo", 8, Paper.INK_SOFT)
+	_write(5, "Made with the Godot Engine", 8, Paper.INK_SOFT)
+
+
+# ------------------------------------------------------------ options
+
+func _change(key: String, dir: int) -> void:
+	match key:
+		"volume":
+			var v := Settings.volume + 0.1 * dir
+			if dir > 0 and v > 1.001:
+				v = 0.0   # (Cross steps up and wraps; Left / Right move either way)
+			Settings.volume = clampf(snappedf(v, 0.1), 0.0, 1.0)
+		"fullscreen":
+			Settings.fullscreen = not Settings.fullscreen
+		"rumble":
+			Settings.rumble = not Settings.rumble
+			if Settings.rumble:
+				PadFX.rumble(0.3, 0.2, 0.15)
+	Settings.apply()
+	Settings.save_settings()
+	var f := get_viewport().gui_get_focus_owner()
+	_focus_memory[page] = _index_of(f) if f is Button else 0
+	show_page(page, false)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _leaving or not is_visible_in_tree():
+		return
+	if event.is_action_pressed("cancel") or event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		back()
+
+
+## Left / Right on an option row change its value (read here, before the GUI uses
+## them to move focus).
+func _input(event: InputEvent) -> void:
+	if _leaving or not is_visible_in_tree():
+		return
+	var f := get_viewport().gui_get_focus_owner()
+	if f is Button and f.has_meta("opt"):
+		var dir := 0
+		if event.is_action_pressed("ui_left"):
+			dir = -1
+		elif event.is_action_pressed("ui_right"):
+			dir = 1
+		if dir != 0:
+			get_viewport().set_input_as_handled()
+			var key: String = f.get_meta("opt")
+			if key == "volume":
+				_change(key, dir)
+			else:
+				_change(key, 1)
+
+
+func _draw() -> void:
+	if _leaving:
+		return
+	var pairs := [["accept", "Select"]]
+	if page != "main":
+		pairs.append(["cancel", "Back"])
+	Gauges.prompt_row(self, Vector2(CARD.position.x + 4, 258), pairs)

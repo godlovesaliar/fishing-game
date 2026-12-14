@@ -31,6 +31,8 @@ func has_dualsense() -> bool:
 
 ## Rumble on whatever pad is in use. weak = small fast motor, strong = big slow one.
 func rumble(weak: float, strong: float, duration: float) -> void:
+	if not Settings.rumble:   # switched off in Options
+		return
 	if has_dualsense():
 		_rumble_weak = weak
 		_rumble_strong = strong

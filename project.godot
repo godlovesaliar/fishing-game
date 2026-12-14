@@ -17,6 +17,7 @@ config/features=PackedStringArray("4.7")
 
 [autoload]
 
+Settings="*res://autoload/settings.gd"
 GameInput="*res://autoload/game_input.gd"
 PadFX="*res://autoload/pad_fx.gd"
 Sfx="*res://autoload/sfx.gd"

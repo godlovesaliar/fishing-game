@@ -4,7 +4,7 @@ extends MenuBase
 ## fish log, energy and hunger, the view and the look, save and quit) and a few
 ## fishing tips; on the right the controls for whichever device you're using.
 
-signal request(what: String)   # "fish_log", "view", "look", "quit"
+signal request(what: String)   # "fish_log", "view", "look", "menu", "quit"
 
 var view_text := ""   # e.g. "3D, painterly": set by main before opening
 
@@ -28,8 +28,11 @@ func build() -> void:
 		["Energy and hunger:  %s" % ("on" if Camp.enabled else "off"), func(): Camp.set_enabled(not Camp.enabled); refresh()],
 		["View:  %s" % view_text, func(): request.emit("view")],
 		["Change the look", func(): request.emit("look")],
+		["Main menu", func(): request.emit("menu")],
 		["Save and quit", func(): request.emit("quit")],
 	]
+	if GameState.free_fish:
+		opts.remove_at(2)   # Free Fish has no energy or hunger
 	for i in opts.size():
 		var b := Paper.journal_button(canvas, left, i, 22, 188, opts[i][0])
 		b.pressed.connect(opts[i][1])

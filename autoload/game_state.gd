@@ -10,6 +10,16 @@ const SAVE_PATH := "user://save.json"
 ## Tests run with their own save so they never touch the player's.
 var save_path := "user://test_save.json" if OS.get_cmdline_args().has("-s") or OS.get_cmdline_args().has("--script") else SAVE_PATH
 const START_CASH := 40
+## The main menu shows when the game starts (and after "Main menu" in the pause
+## menu); never in the headless tests.
+var _is_test: bool = OS.get_cmdline_args().has("-s") or OS.get_cmdline_args().has("--script")
+var show_title := not _is_test
+## Free Fish: the same save (gear, cash, fish log), with energy and hunger off. The
+## career's own energy and hunger setting is what goes in the save.
+var free_fish := false
+var career_camp_enabled := true
+## Lakes the player can pick in Free Fish.
+var unlocked_maps: Array[StringName] = [&"turner_pond"]
 const CREEL_LIMIT := 8
 
 var cash: int = START_CASH
@@ -353,6 +363,8 @@ func save_game() -> void:
 		"line_rolls": _keys_to_str(line_rolls),
 		"camp": Camp.to_dict(),
 	}
+	if free_fish:
+		data.camp["enabled"] = career_camp_enabled
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(data, "  "))
@@ -408,6 +420,18 @@ func load_game() -> bool:
 func new_game() -> void:
 	if FileAccess.file_exists(save_path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
+
+
+## Back to a fresh start in memory (after new_game() removes the file): every
+## script variable of these autoloads goes back to its starting value.
+func reset_progress() -> void:
+	for n in [self, Camp, FishLog, WorldClock]:
+		var fresh: Object = n.get_script().new()
+		for p in n.get_script().get_script_property_list():
+			if p.usage & PROPERTY_USAGE_SCRIPT_VARIABLE:
+				var v = fresh.get(p.name)
+				n.set(p.name, v.duplicate(true) if (v is Array or v is Dictionary) else v)
+		fresh.free()
 
 
 func _keys_to_str(d: Dictionary) -> Dictionary:
