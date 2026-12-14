@@ -22,7 +22,9 @@ const BINDINGS := {
 	"drag_up": [[KEY_E], [], [JOY_BUTTON_RIGHT_SHOULDER], []],
 	"interact": [[KEY_F], [], [JOY_BUTTON_X], []],
 	"tackle": [[KEY_TAB], [], [JOY_BUTTON_Y], []],
-	"fish_log": [[KEY_L], [], [JOY_BUTTON_BACK], []],
+	"fish_log": [[KEY_L], [], [], []],   # on a pad the journal is in the pause menu
+	# The paper map (Create on a pad). Inside it, the map reads the stick and buttons itself.
+	"map": [[KEY_M], [], [JOY_BUTTON_BACK], []],
 	"cancel": [[KEY_ESCAPE], [], [JOY_BUTTON_B], []],
 	"help": [[KEY_F1, KEY_H], [], [JOY_BUTTON_START], []],
 	# Prototype comparison keys: 2D/3D view, the 3D look, and skipping ahead in time.
@@ -44,13 +46,13 @@ const BINDINGS := {
 # Circle is B, Square is X, Triangle is Y, Create is BACK and Options is START.
 const PAD_NAMES := {
 	"cast": "Cross", "reel": "R2", "rod": "R-Stick", "drag_down": "L1", "drag_up": "R1",
-	"interact": "Square", "tackle": "Triangle", "fish_log": "Create", "cancel": "Circle", "help": "Options",
+	"interact": "Square", "tackle": "Triangle", "fish_log": "Options", "map": "Create", "cancel": "Circle", "help": "Options",
 	"move": "L-Stick", "aim": "L-Stick", "hookset": "Cross / R-Stick", "accept": "Cross",
 	"toggle_view": "L3", "cycle_look": "R3", "time_skip": "T", "camp": "Touchpad", "throttle": "R2", "reverse": "L2", "steer": "L-Stick", "jog": "R2", "cam_left": "R-Stick",
 }
 const KBM_NAMES := {
 	"cast": "Hold LMB", "reel": "LMB", "rod": "RMB", "drag_down": "Q", "drag_up": "E",
-	"interact": "F", "tackle": "Tab", "fish_log": "L", "cancel": "Esc", "help": "F1",
+	"interact": "F", "tackle": "Tab", "fish_log": "L", "map": "M", "cancel": "Esc", "help": "F1",
 	"move": "WASD", "aim": "Mouse", "hookset": "RMB", "accept": "Enter",
 	"toggle_view": "V", "cycle_look": "C", "time_skip": "T", "camp": "K", "throttle": "W / S", "reverse": "S", "steer": "A / D", "jog": "Shift", "cam_left": "Wheel, Z / X",
 }
