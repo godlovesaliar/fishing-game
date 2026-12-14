@@ -60,6 +60,7 @@ func _ready() -> void:
 	# the home base loop: what lies about to gather, the island's fire ring, the water's health
 	HomeBase.setup(overworld.map)
 	HomeBase.apply_water(map_data)
+	Ambience.setup(overworld.map)
 	overworld.player.world_action = func() -> Dictionary: return HomeBase.nearest(overworld.player.position / LakeMap.TILE)
 	overworld.player.world_do = func(t: Dictionary) -> void:
 		var said := HomeBase.act(t)
@@ -177,6 +178,7 @@ func _ready() -> void:
 func _process(dt: float) -> void:
 	_grace = maxf(0.0, _grace - dt)
 	_motor_sound(dt)
+	_ambience()
 	if mode != Mode.MENU:
 		if Input.is_action_just_pressed("toggle_view") and mode == Mode.OVERWORLD:
 			set_view_3d(not view_3d)
@@ -336,6 +338,20 @@ func _motor_sound(dt: float) -> void:
 	Sfx.loop("motor_small_run_loop", k * 0.4 if running else 0.0, 0.85 + 0.35 * k)   # open throttle no louder than idle
 
 
+## The pond's ambience (autoload Ambience): off on the title, softer while fishing or
+## in a menu, and told where the angler is so the riffle, frogs and fire carry.
+func _ambience() -> void:
+	var m := "game"
+	if GameState.show_title:
+		m = "off"
+	elif mode == Mode.UNDERWATER:
+		m = "fishing"
+	elif mode == Mode.MENU:
+		m = "menu"
+	Ambience.set_mode(m)
+	Ambience.update(overworld.player.position / LakeMap.TILE, overworld.player.in_boat)
+
+
 ## Sleeping: fade to night and back, then say how long and what time it is.
 func _on_slept(hours: float) -> void:
 	fade.color.a = 1.0
@@ -405,6 +421,7 @@ func _on_underwater_finished(r: Dictionary) -> void:
 	elif r.has("message"):
 		hud.toast(String(r.message))
 	if r.result == "junk" and r.has("id"):
+		Ambience.play("fish_jump", 0.8)   # it comes up out of the water
 		# reeled-in junk goes in your haul for the dumpster (or onto the bank if the haul's full)
 		if not HomeBase.pulled_from_water(String(r.id), String(r.junk), overworld.player.position / LakeMap.TILE):
 			hud.toast("Haul full", 3.0)

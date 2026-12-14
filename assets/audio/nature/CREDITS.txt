@@ -1,0 +1,4 @@
+Nature recordings: "Nature Sounds" by Free To Use Sounds, released free by 99Sounds
+(https://99sounds.org/). Royalty-free for games; credit not required but given here.
+Trimmed, filtered and looped by tools/audio/build_nature_sounds.py. amb_fire.ogg is
+synthesised by the same script (the pack has no campfire).
