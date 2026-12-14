@@ -195,7 +195,7 @@ func _process(dt: float) -> void:
 					_open_menu(tackle)
 				elif Input.is_action_just_pressed("map"):
 					_open_menu(map_menu)
-				elif Input.is_action_just_pressed("fish_log"):
+				elif Input.is_action_just_pressed("fish_log") or (Input.is_action_just_pressed("cancel") and overworld.player.state == Player.State.WALK):   # (Circle on foot: nothing else uses it there)
 					_open_menu(fish_log)
 				elif Input.is_action_just_pressed("help"):
 					_open_menu(help)

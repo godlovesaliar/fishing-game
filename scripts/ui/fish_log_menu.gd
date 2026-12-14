@@ -3,10 +3,15 @@ extends MenuBase
 ## The fish log as a journal: the right page is the pond's checklist, the left page the
 ## picked species, with a taped-in picture once you've caught one (a dark shape if only
 ## seen) and your notes: best catch, how many, the lure, the day you first caught one.
+## The journal is a 3D book (BookView) that opens on your lap; its pages are drawn live
+## in a SubViewport, which gets the D-pad and buttons passed on to it.
 
 var map_data: MapData
+var book: BookView
 var _left: Rect2
 var _detail: Control
+var _pages_vp: SubViewport
+var _root: Control   # the spread, where the pages are written
 
 
 func title() -> String:
@@ -14,32 +19,71 @@ func title() -> String:
 
 
 func page_size() -> Vector2:
-	return Vector2(452, 240)
+	return Vector2(480, 270)
+
+
+func _layout() -> void:
+	reset_size()
+	size = page_size()
+	position = Vector2.ZERO
+	_add_backdrop()
 
 
 func build() -> void:
-	var pages := Paper.journal(canvas)
+	_pages_vp = SubViewport.new()
+	_pages_vp.size = Vector2i(BookView.SPREAD * 3.0)
+	_pages_vp.size_2d_override = Vector2i(BookView.SPREAD)
+	_pages_vp.size_2d_override_stretch = true
+	_pages_vp.transparent_bg = false
+	_pages_vp.gui_disable_input = false
+	_pages_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	canvas.add_child(_pages_vp)
+	_root = Control.new()
+	_root.size = BookView.SPREAD
+	_root.theme = UiTheme.make()
+	_pages_vp.add_child(_root)
+	_build_pages(_root)
+	book = BookView.new()
+	book.setup(page_size(), _pages_vp.get_texture())
+	book.open_t = 0.0
+	book.target = 1.0
+	canvas.add_child(book)
+
+
+## D-pad, stick and Cross go to the pages (their own viewport); Circle closes as usual.
+func _input(event: InputEvent) -> void:
+	if not visible or _pages_vp == null:
+		return
+	if event.is_action("ui_cancel") or event.is_action("cancel"):
+		return
+	if event is InputEventKey or event is InputEventJoypadButton or event is InputEventJoypadMotion:
+		_pages_vp.push_input(event)
+		get_viewport().set_input_as_handled()
+
+
+func _build_pages(root: Control) -> void:
+	var pages := Paper.journal(root)
 	_left = pages[0]
 	var right: Rect2 = pages[1]
-	Paper.page_title(canvas, right, map_data.display_name)
+	Paper.page_title(root, right, map_data.display_name)
 	var i := 0
 	for sp in map_data.species:
 		var caught := FishLog.caught_count(sp.id)
 		var seen := FishLog.is_seen(sp.id)
 		var y := Paper.rule_y(right, i)
-		Paper.panel(canvas, Rect2(right.position.x + 8, y - 10, 9, 9), Paper.outline(Paper.INK, 1, 1))
+		Paper.panel(root, Rect2(right.position.x + 8, y - 10, 9, 9), Paper.outline(Paper.INK, 1, 1))
 		if caught > 0:
-			Paper.on_line(canvas, right, i, 8, "x", 11, Paper.RED, true)
+			Paper.on_line(root, right, i, 8, "x", 11, Paper.RED, true)
 		var name: String = sp.display_name if (caught > 0 or seen) else "???"
-		var b := Paper.journal_button(canvas, right, i, 22, 188, name, true, 9, Paper.INK if caught > 0 else Paper.INK_SOFT)
+		var b := Paper.journal_button(root, right, i, 22, 188, name, true, 9, Paper.INK if caught > 0 else Paper.INK_SOFT)
 		if caught > 0:
 			var e: Dictionary = FishLog.entries[sp.id]
 			var w := Paper.text(b, Vector2(120, 0), _lb_oz(float(e.best_weight)), 8, Paper.INK_SOFT)
 			Paper._seat(w, Paper.STEP - 2, 8, false)
 		b.focus_entered.connect(func(): _show(sp))
 		i += 1
-	Paper.on_line(canvas, right, 10, 26, "%d%% of the pond logged." % int(round(FishLog.completion(map_data) * 100)), 8, Paper.RED)
-	Paper.on_line(canvas, right, 11, 26, "%s pick   ·   %s close" % [GameInput.name_of("move"), GameInput.name_of("cancel")], 7, Paper.INK_SOFT)
+	Paper.on_line(root, right, 10, 26, "%d%% of the pond logged." % int(round(FishLog.completion(map_data) * 100)), 8, Paper.RED)
+	Paper.on_line(root, right, 11, 26, "%s pick   ·   %s close" % [GameInput.name_of("move"), GameInput.name_of("cancel")], 7, Paper.INK_SOFT)
 
 
 func _show(sp: FishSpecies) -> void:
@@ -47,7 +91,7 @@ func _show(sp: FishSpecies) -> void:
 		_detail.queue_free()
 	_detail = Control.new()
 	_detail.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	canvas.add_child(_detail)
+	_root.add_child(_detail)
 	var caught := FishLog.caught_count(sp.id)
 	var seen := FishLog.is_seen(sp.id)
 	Paper.page_title(_detail, _left, sp.display_name if (caught > 0 or seen) else "???")

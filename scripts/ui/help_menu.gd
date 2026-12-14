@@ -1,12 +1,20 @@
 class_name HelpMenu
 extends MenuBase
-## The pause menu, written in the journal: on the left what you can do (resume, the
-## fish log, energy and hunger, the view and the look, save and quit) and a few
-## fishing tips; on the right the controls for whichever device you're using.
+## The pause menu, in the same look as the main menu (TitleScreen): a small ruled card
+## taped down on the left over the paused pond, with the choices written on it. Nothing
+## else shows until you pick something: Controls turns the card to the button list,
+## Circle / Esc turns it back.
 
 signal request(what: String)   # "fish_log", "view", "look", "menu", "quit"
 
+const CARD := Vector2(26, 100)  # where the card sits (as the title screen's)
+const W := 176.0
+const RULE0 := 18.0
+const STEP := Paper.STEP
+
 var view_text := ""   # e.g. "3D, painterly": set by main before opening
+var page := "main"
+var _focus_memory := {}
 
 
 func title() -> String:
@@ -14,54 +22,124 @@ func title() -> String:
 
 
 func page_size() -> Vector2:
-	return Vector2(452, 240)
+	return Vector2(W, RULE0 + (_rows().size() + (1 if page == "controls" else 0) - 1) * STEP + 12.0)
 
 
-func build() -> void:
-	var pages := Paper.journal(canvas)
-	var left: Rect2 = pages[0]
-	var right: Rect2 = pages[1]
-	Paper.page_title(canvas, left, "Paused")
+func open() -> void:
+	page = "main"
+	await super.open()
+
+
+func _layout() -> void:
+	reset_size()
+	size = get_combined_minimum_size()
+	position = Vector2(CARD.x, clampf(CARD.y, 10.0, 262.0 - size.y))   # (the long controls card moves up to fit)
+	_add_backdrop()
+
+
+func _rows() -> Array:
+	if page == "controls":
+		var out: Array = []
+		var rows := [
+			["Walk / jog", ["move", "jog"]],
+			["Camera", ["cam_left"]],
+			["Cast", ["cast"]],
+			["Reel", ["reel"]],
+			["Set the hook", ["hookset"]],
+			["Drag - / +", ["drag_down", "drag_up"]],
+			["Boat, shop", ["interact"]],
+			["Tackle box", ["tackle"]],
+			["Fish log", ["cancel"]],
+			["Map", ["map"]],
+			["Camp", ["camp"]],
+			["Pause", ["help"]],
+		]
+		for r in rows:
+			var names: PackedStringArray = []
+			for a in r[1]:
+				names.append(GameInput.name_of(a))
+			out.append([r[0], null, " / ".join(names)])
+		out.append(["Back", func(): _turn("main")])
+		return out
 	var opts := [
 		["Back to fishing", func(): close()],
 		["Fish log", func(): request.emit("fish_log")],
-		["Energy and hunger:  %s" % ("on" if Camp.enabled else "off"), func(): Camp.set_enabled(not Camp.enabled); refresh()],
-		["View:  %s" % view_text, func(): request.emit("view")],
+		["Controls", func(): _turn("controls")],
+		["Energy and hunger", func(): Camp.set_enabled(not Camp.enabled); _turn("main"), "on" if Camp.enabled else "off"],
+		["View", func(): request.emit("view"), view_text],
 		["Change the look", func(): request.emit("look")],
 		["Main menu", func(): request.emit("menu")],
 		["Save and quit", func(): request.emit("quit")],
 	]
 	if GameState.free_fish:
-		opts.remove_at(2)   # Free Fish has no energy or hunger
-	for i in opts.size():
-		var b := Paper.journal_button(canvas, left, i, 22, 188, opts[i][0])
-		b.pressed.connect(opts[i][1])
-	Paper.on_line(canvas, left, 7, 26, "Tips", 9, Paper.INK, true)
-	Paper.on_line(canvas, left, 8, 26,
-		"Bass hang in weeds, pads and fallen trees; crappie school around wood. Dawn and dusk are best. Keep the tension out of the red and let the drag work.",
-		8, Paper.INK_SOFT, false, 184)
+		opts.remove_at(3)   # Free Fish has no energy or hunger
+	return opts
 
-	Paper.page_title(canvas, right, "Controls")
-	var pad := GameInput.using_pad
-	var rows := [
-		["Walk / jog (hold)", ["move", "jog"]],
-		["Camera: zoom, turn", ["cam_left"]],
-		["Cast (hold, let go)", ["cast"]],
-		["Reel", ["reel"]],
-		["Twitch, set the hook", ["hookset"]],
-		["Drag  - / +", ["drag_down", "drag_up"]],
-		["Boat, shop, ashore", ["interact"]],
-		["Tackle box", ["tackle"]],
-		["Fish log", ["fish_log"]],
-		["Camp and bait", ["camp"]],
-		["Back, cut line", ["cancel"]],
-		["Pause", ["help"]],
-	]
+
+func build() -> void:
+	var c := canvas
+	var r := Rect2(Vector2.ZERO, page_size())
+	Paper.panel(c, r, Paper.box(Paper.PAGE, Color("b9ad8f"), 1, 2, true))
+	Paper.ruled(c, r, RULE0, STEP)
+	for tp in [Vector2(-8, -5), Vector2(r.size.x - 16, -5)]:
+		var tape := ColorRect.new()
+		tape.color = Color(0.95, 0.9, 0.7, 0.75)
+		tape.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tape.position = tp
+		tape.size = Vector2(24, 9)
+		tape.rotation = 0.35 if tp.x < 0 else -0.35
+		c.add_child(tape)
+	var pg := Rect2(0, RULE0 - Paper.LINE0 - STEP, W, r.size.y)
+	var first := 0
+	if page == "controls":
+		Paper.on_line(c, pg, 0, 24, "Controls", 13, Paper.INK, true)
+		first = 1
+	var buttons: Array = []
+	var rows := _rows()
 	for i in rows.size():
-		var r: Array = rows[i]
-		Paper.on_line(canvas, right, i, 26, r[0], 8, Paper.INK)
-		var names: PackedStringArray = []
-		for a in r[1]:
-			names.append((GameInput.PAD_NAMES if pad else GameInput.KBM_NAMES).get(a, a))
-		Paper.on_line(canvas, right, i, 122, " / ".join(names), 8, Paper.INK, true)
+		var row: Array = rows[i]
+		if row[1] == null:   # a line of the controls list: the action, then its button
+			Paper.on_line(c, pg, first + i, 24, row[0], 8, Paper.INK)
+			var k := Paper.on_line(c, pg, first + i, 0, row[2], 8, Paper.INK, true)
+			k.add_theme_font_override("font", UiTheme.stamp_font())
+			k.position.x = W - 10 - k.get_minimum_size().x
+			continue
+		var b := Paper.journal_button(c, pg, first + i, 22, W - 30, row[0])
+		if row.size() > 2 and String(row[2]) != "":
+			var v := Paper.text(b, Vector2.ZERO, String(row[2]), 8, Paper.INK_SOFT)
+			v.position = Vector2(b.size.x - 4 - v.get_minimum_size().x, 3)
+		var cb: Callable = row[1]
+		b.pressed.connect(func():
+			_focus_memory[page] = buttons.find(b)
+			Sfx.play("rod_bail_close_01", 0.35)
+			cb.call())
+		buttons.append(b)
+	for i in buttons.size():   # up / down wrap round the card
+		var b: Button = buttons[i]
+		b.focus_neighbor_top = b.get_path_to(buttons[(i - 1 + buttons.size()) % buttons.size()])
+		b.focus_neighbor_bottom = b.get_path_to(buttons[(i + 1) % buttons.size()])
+		b.focus_neighbor_left = b.get_path()
+		b.focus_neighbor_right = b.get_path()
 
+
+func focus_first() -> void:
+	var b := _buttons()
+	if not b.is_empty():
+		b[clampi(_focus_memory.get(page, 0), 0, b.size() - 1)].grab_focus()
+
+
+func _turn(p: String) -> void:
+	page = p
+	await super.open()
+
+
+func refresh() -> void:
+	await super.open()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if visible and page != "main" and (event.is_action_pressed("cancel") or event.is_action_pressed("ui_cancel")):
+		get_viewport().set_input_as_handled()
+		_turn("main")
+		return
+	super._unhandled_input(event)
