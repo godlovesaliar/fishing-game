@@ -104,6 +104,7 @@ var _pump := 0.0
 
 
 func _ready() -> void:
+	add_to_group("angler")   # (restyle() is called on the group when the look changes)
 	rig = (load(RIG) as PackedScene).instantiate()
 	rig.scale = Vector3.ONE * (HEIGHT / RIG_HEIGHT)
 	add_child(rig)
@@ -227,6 +228,12 @@ func _dress() -> void:
 	pose.name = "AnglerPose"
 	skeleton.add_child(pose)
 	refresh_rod()
+
+
+## Dresses the angler as `look` (AnglerLook), or as the saved angler.
+func restyle(look: Dictionary = {}) -> void:
+	if model:
+		model.apply(AnglerLook.current() if look.is_empty() else look)
 
 
 ## Builds the rod and reel that are equipped now (call again after changing tackle).

@@ -98,7 +98,7 @@ func show_page(p: String, remember := true) -> void:
 				["I'm goin' fishin'", func(): _pick_fishin()],
 				["Free Fish", func(): show_page("free")],
 				["Create a Spot", null],
-				["Create an Angler", null],
+				["Create an Angler", func(): _open_angler()],
 				["Options", func(): show_page("options")],
 				["Extras", func(): show_page("extras")],
 				["Exit", func(): _choose("quit")],
@@ -174,6 +174,17 @@ func back() -> void:
 	if _history.is_empty():
 		return
 	show_page(_history.pop_back(), false)
+
+
+## Create an Angler: the editor takes the screen; the menu comes back when it closes.
+func _open_angler() -> void:
+	var ed := AnglerEditor.new()
+	ed.name = "AnglerEditor"
+	visible = false
+	ed.closed.connect(func():
+		visible = true
+		show_page(page, false))
+	get_parent().add_child(ed)
 
 
 func _pick_fishin() -> void:

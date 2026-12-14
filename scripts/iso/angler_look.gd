@@ -1,0 +1,182 @@
+class_name AnglerLook
+extends RefCounted
+## What your angler looks like: body, build, skin, hair, facial hair and clothes.
+## Picked on the Create an Angler screen (scripts/ui/angler_editor.gd), worn by the
+## angler model (scripts/iso/angler_model.gd), and kept in user://angler.json, apart
+## from the career save, so a New game keeps the angler you made.
+##
+## A look is a plain Dictionary, e.g.
+##   {"body": "m", "build": "normal", "skin": "Fair", "hair": "Short", "hair_color": "Brown",
+##    "beard": "Stubble", "hat": "Cap", "hat_color": "Red", "top": "Flannel", "top_color": "Red",
+##    "vest": "", "vest_color": "Khaki", "jacket": "", "jacket_color": "Green",
+##    "bottom": "Waders", "bottom_color": "Olive"}
+## Styles are the model's mesh variants (Hat_CapBack -> "CapBack"), "" for none.
+
+const SAVE_PATH := "user://angler.json"
+## (tests use their own file so they never touch the player's angler)
+const TEST_PATH := "user://test_angler.json"
+
+## The editor's rows, top to bottom. "options" are [value, label]; "color" names the
+## look key the row's colour is kept in (Square / the swatch cycles it).
+const ROWS := [
+	{"key": "body", "label": "Body", "options": [["m", "Male"], ["f", "Female"]]},
+	{"key": "build", "label": "Build", "options": [["thin", "Thin"], ["normal", "Normal"], ["heavy", "Heavy"]]},
+	{"key": "skin", "label": "Skin", "options": [["Light", "Light"], ["Fair", "Fair"], ["Tan", "Tan"], ["Brown", "Brown"], ["Dark", "Dark"]]},
+	{"key": "hair", "label": "Hair", "color": "hair_color", "options": [["", "Bald"], ["Short", "Short"], ["Medium", "Medium"], ["Long", "Long"], ["Ponytail", "Ponytail"], ["Bun", "Bun"]]},
+	{"key": "beard", "label": "Facial hair", "color": "hair_color", "options": [["", "None"], ["Stubble", "Stubble"], ["Moustache", "Moustache"], ["Goatee", "Goatee"], ["Full", "Full beard"]]},
+	{"key": "hat", "label": "Hat", "color": "hat_color", "options": [["", "None"], ["Cap", "Ball cap"], ["CapBack", "Backward cap"], ["Bucket", "Fisherman's"], ["Beanie", "Beanie"]]},
+	{"key": "top", "label": "Shirt", "color": "top_color", "options": [["Tank", "Tank top"], ["Tee", "T-shirt"], ["Flannel", "Flannel"], ["LongSleeve", "Long sleeve"]]},
+	{"key": "vest", "label": "Vest", "color": "vest_color", "options": [["", "None"], ["Fishing", "Fishing vest"]]},
+	{"key": "jacket", "label": "Jacket", "color": "jacket_color", "options": [["", "None"], ["Rain", "Rain jacket"]]},
+	{"key": "bottom", "label": "Bottoms", "color": "bottom_color", "options": [["Pants", "Pants"], ["Shorts", "Shorts"], ["Waders", "Waders"], ["Overalls", "Overalls"]]},
+]
+
+## Colours multiply the model's light neutral textures (1, 1, 1 leaves a texture as painted).
+const SKIN := {"Light": Color(1.06, 1.0, 0.97), "Fair": Color(1.0, 1.0, 1.0), "Tan": Color(0.88, 0.76, 0.66),
+	"Brown": Color(0.66, 0.52, 0.42), "Dark": Color(0.44, 0.34, 0.28)}
+const HAIR := [["Brown", Color(0.47, 0.32, 0.21)], ["Black", Color(0.17, 0.14, 0.13)], ["Blonde", Color(1.0, 0.86, 0.58)],
+	["Red", Color(0.80, 0.38, 0.20)], ["Gray", Color(0.84, 0.83, 0.82)]]
+const _BRIGHT := [["White", Color(1.0, 1.0, 1.0)], ["Gray", Color(0.55, 0.56, 0.57)], ["Navy", Color(0.20, 0.25, 0.42)],
+	["Red", Color(0.80, 0.20, 0.17)], ["Green", Color(0.27, 0.45, 0.28)], ["Tan", Color(0.80, 0.70, 0.52)], ["Black", Color(0.18, 0.18, 0.19)]]
+## style -> [colour name, colour]; the first is the default
+const CLOTH := {
+	"Cap": [["Red", Color(0.82, 0.21, 0.17)], ["Navy", Color(0.20, 0.25, 0.42)], ["Green", Color(0.27, 0.45, 0.28)],
+		["Khaki", Color(0.80, 0.72, 0.54)], ["Blaze", Color(1.0, 0.42, 0.10)], ["Black", Color(0.18, 0.18, 0.19)]],
+	"Bucket": [["Khaki", Color(0.82, 0.75, 0.58)], ["Olive", Color(0.50, 0.53, 0.36)], ["Tan", Color(0.70, 0.58, 0.42)], ["Navy", Color(0.22, 0.27, 0.42)]],
+	"Beanie": [["Blaze", Color(1.0, 0.42, 0.10)], ["Gray", Color(0.55, 0.56, 0.57)], ["Red", Color(0.78, 0.18, 0.16)],
+		["Navy", Color(0.20, 0.25, 0.42)], ["Green", Color(0.27, 0.45, 0.28)]],
+	"Tank": _BRIGHT, "Tee": _BRIGHT, "LongSleeve": _BRIGHT,
+	"Flannel": [["Red", Color(0.86, 0.22, 0.18)], ["Green", Color(0.33, 0.52, 0.33)], ["Blue", Color(0.30, 0.42, 0.70)],
+		["Brown", Color(0.62, 0.42, 0.26)], ["Gray", Color(0.60, 0.61, 0.62)], ["Gold", Color(0.90, 0.70, 0.30)]],
+	"Fishing": [["Khaki", Color(0.82, 0.75, 0.58)], ["Olive", Color(0.50, 0.53, 0.36)], ["Tan", Color(0.70, 0.58, 0.42)], ["Blaze", Color(1.0, 0.42, 0.10)]],
+	"Rain": [["Green", Color(0.28, 0.45, 0.30)], ["Navy", Color(0.20, 0.26, 0.44)], ["Yellow", Color(0.98, 0.80, 0.22)],
+		["Red", Color(0.78, 0.18, 0.16)], ["Gray", Color(0.50, 0.51, 0.52)]],
+	"Pants": [["Jeans", Color(0.36, 0.45, 0.62)], ["Khaki", Color(0.80, 0.72, 0.54)], ["Olive", Color(0.48, 0.51, 0.35)],
+		["Brown", Color(0.50, 0.38, 0.27)], ["Black", Color(0.22, 0.22, 0.23)]],
+	"Shorts": [["Khaki", Color(0.80, 0.72, 0.54)], ["Jeans", Color(0.36, 0.45, 0.62)], ["Olive", Color(0.48, 0.51, 0.35)], ["Navy", Color(0.22, 0.27, 0.42)]],
+	"Waders": [["Olive", Color(0.46, 0.49, 0.33)], ["Tan", Color(0.66, 0.58, 0.44)], ["Brown", Color(0.45, 0.36, 0.26)], ["Gray", Color(0.47, 0.48, 0.47)]],
+	"Overalls": [["Denim", Color(0.38, 0.48, 0.66)], ["Dark", Color(0.22, 0.28, 0.42)], ["Duck", Color(0.70, 0.52, 0.32)]],
+}
+
+const DEFAULT := {"body": "m", "build": "normal", "skin": "Fair", "hair": "Short", "hair_color": "Brown",
+	"beard": "Stubble", "hat": "Cap", "hat_color": "Red", "top": "Flannel", "top_color": "Red",
+	"vest": "", "vest_color": "Khaki", "jacket": "", "jacket_color": "Green",
+	"bottom": "Waders", "bottom_color": "Olive"}
+
+static var _current := {}
+
+
+static func _path() -> String:
+	var args := OS.get_cmdline_args()
+	return TEST_PATH if args.has("-s") or args.has("--script") else SAVE_PATH
+
+
+## The angler as saved (or the default one).
+static func current() -> Dictionary:
+	if _current.is_empty():
+		_current = complete(_read())
+	return _current.duplicate()
+
+
+static func _read() -> Dictionary:
+	if not FileAccess.file_exists(_path()):
+		return {}
+	var f := FileAccess.open(_path(), FileAccess.READ)
+	var d = JSON.parse_string(f.get_as_text()) if f else null
+	return d if d is Dictionary else {}
+
+
+static func save(look: Dictionary) -> void:
+	_current = complete(look)
+	var f := FileAccess.open(_path(), FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(_current, "\t"))
+
+
+## Fills in anything missing and drops anything the model doesn't have.
+static func complete(look: Dictionary) -> Dictionary:
+	var out := DEFAULT.duplicate()
+	for row in ROWS:
+		var k: String = row.key
+		if look.has(k) and _values(row).has(String(look[k])):
+			out[k] = String(look[k])
+	for k in ["hair_color", "hat_color", "top_color", "vest_color", "jacket_color", "bottom_color"]:
+		if look.has(k):
+			out[k] = String(look[k])
+	for row in ROWS:
+		if row.has("color"):
+			var names := color_names(row.color, out)
+			if not names.is_empty() and not names.has(out[row.color]):
+				out[row.color] = names[0]
+	return out
+
+
+static func _values(row: Dictionary) -> Array:
+	return row.options.map(func(o): return String(o[0]))
+
+
+static func row(key: String) -> Dictionary:
+	for r in ROWS:
+		if r.key == key:
+			return r
+	return {}
+
+
+## The palette a colour key offers for the style worn now: [[name, Color], ...].
+static func palette(color_key: String, look: Dictionary) -> Array:
+	if color_key == "hair_color":
+		return HAIR
+	var style: String = look.get(color_key.trim_suffix("_color"), "")
+	if style == "CapBack":
+		style = "Cap"
+	return CLOTH.get(style, [])
+
+
+static func color_names(color_key: String, look: Dictionary) -> Array:
+	return palette(color_key, look).map(func(p): return String(p[0]))
+
+
+static func color_of(color_key: String, look: Dictionary) -> Color:
+	var pal := palette(color_key, look)
+	for p in pal:
+		if p[0] == look.get(color_key, ""):
+			return p[1]
+	return pal[0][1] if not pal.is_empty() else Color.WHITE
+
+
+static func skin_color(look: Dictionary) -> Color:
+	return SKIN.get(look.get("skin", "Fair"), Color.WHITE)
+
+
+## Moves `key` (a row's style, or a colour key) `dir` steps through its choices, wrapping.
+static func step(look: Dictionary, key: String, dir: int) -> Dictionary:
+	var out := look.duplicate()
+	var r := row(key)
+	var vals: Array = _values(r) if not r.is_empty() else color_names(key, look)
+	if vals.is_empty():
+		return out
+	var i := vals.find(String(out.get(key, vals[0])))
+	out[key] = vals[(i + dir + vals.size()) % vals.size()]
+	if key == "body" and out.body == "f" and look.body == "m":
+		out.beard = ""          # (switching to a female body starts clean-shaven; facial hair is still on offer)
+	return complete(out)
+
+
+## A random angler (Triangle on the editor).
+static func random(rng: RandomNumberGenerator) -> Dictionary:
+	var out := {}
+	for r in ROWS:
+		out[r.key] = r.options[rng.randi() % r.options.size()][0]
+	if out.body == "f" and rng.randf() < 0.9:
+		out.beard = ""
+	if rng.randf() < 0.6:
+		out.jacket = ""
+	if rng.randf() < 0.5:
+		out.vest = ""
+	out = complete(out)
+	for r in ROWS:
+		if r.has("color"):
+			var names := color_names(r.color, out)
+			if not names.is_empty():
+				out[r.color] = names[rng.randi() % names.size()]
+	return out
