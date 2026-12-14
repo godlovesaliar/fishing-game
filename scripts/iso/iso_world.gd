@@ -58,6 +58,7 @@ var _t := 0.0
 var pal: Dictionary = SeasonLook.palette(1)   # this season's colors (season_look.gd)
 var fog_fx: WeatherFog
 var trees: IsoTrees
+var content: PondContent
 
 ## yaw 45°, pitch 30° (2:1 dimetric). Far enough back that, zoomed all the way out, the
 ## bottom edge of the orthographic view still starts above the ground and trees.
@@ -87,6 +88,9 @@ func build(overworld: Overworld) -> void:
 	_build_props()
 	_occlude_children(n0)
 	_build_lines()
+	content = PondContent.new()   # trails' props, jeeps, dam spillway, vernal pools, junk, shore plants
+	add_child(content)
+	content.build(self)
 	boat_model = _make_boat()
 	add_child(boat_model)
 	player_model = Angler.new()
@@ -1311,6 +1315,10 @@ const LINE_LOOK := {
 	"road": [Color(0.31, 0.31, 0.3), 0.06],    # old asphalt
 	"dirt": [Color(0.46, 0.39, 0.29), 0.05],   # fire lane
 	"trail": [Color(0.5, 0.43, 0.32), 0.04],   # worn foot path
+	"foot": [Color(0.47, 0.39, 0.28), 0.05],   # trails through the woods (Turner Pond)
+	"overgrown": [Color(0.42, 0.42, 0.26), 0.06],   # faint side paths, grassed over
+	"gravel": [Color(0.38, 0.35, 0.3), 0.1],  # roadside pull-off
+	"deer": [Color(0.36, 0.33, 0.22), 0.08],  # a deer trail: trodden ferns and swamp floor
 }
 
 
@@ -1392,8 +1400,9 @@ func _build_lines() -> void:
 						continue
 					var post := Vector3(sp.x, _line_h(sp, true), sp.y)
 					if last_post[sgn] == Vector3.INF or (last_post[sgn] as Vector3).distance_to(post) > 0.8:
+						var rusty := _near_dam(Vector2i(floori(sp.x), floori(sp.y)))   # Old Fall River Rd: rusted brown rail
 						xp.append(Transform3D(Basis.IDENTITY, post + Vector3(0, 0.15, 0)))
-						cp.append(Color(0.5, 0.51, 0.5))
+						cp.append(Color(0.33, 0.2, 0.12) if rusty else Color(0.5, 0.51, 0.5))
 						if last_post[sgn] != Vector3.INF:
 							var a3: Vector3 = last_post[sgn]
 							var dd := post - a3
@@ -1402,7 +1411,7 @@ func _build_lines() -> void:
 								var fwd := dd / len
 								var sd := fwd.cross(Vector3.UP).normalized()
 								xr.append(Transform3D(Basis(fwd * len, Vector3.UP, sd), (a3 + post) * 0.5 + Vector3(0, 0.26, 0)))
-								cr.append(Color(0.6, 0.62, 0.62))
+								cr.append(Color(0.42, 0.2, 0.1) if rusty else Color(0.6, 0.62, 0.62))
 						last_post[sgn] = post
 			elif ln.kind == "trail" and i % 1 == 0:
 				var sp2 := p + side * randf_range(-0.15, 0.15)
@@ -1432,6 +1441,15 @@ func _build_lines() -> void:
 	for pair in [[rail, xr, cr], [postm, xp, cp], [stone, xs, cs]]:
 		if not (pair[1] as Array).is_empty():
 			_multimesh(pair[0], pair[1], pair[2])
+
+
+## Near the dam (Old Fall River Rd), where the guardrail is old rusted steel.
+func _near_dam(t: Vector2i) -> bool:
+	for dy in range(-6, 7):
+		for dx in range(-16, 17):
+			if map.char_at(t + Vector2i(dx, dy)) == "Z":
+				return true
+	return false
 
 
 func _line_h(p: Vector2, road: bool) -> float:

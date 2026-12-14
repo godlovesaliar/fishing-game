@@ -154,6 +154,7 @@ func _ready() -> void:
 	set_look(1)
 	WorldClock.day_changed.connect(func(_d): GameState.save_game())
 	_loaded = loaded
+	Music.set_mode("menu" if GameState.show_title else "game")
 	if GameState.show_title:
 		_show_title()
 	elif GameState.free_fish:
@@ -516,6 +517,7 @@ func _leave_title() -> void:
 	GameState.show_title = false
 	title.leave()
 	title = null
+	Music.set_mode("game")
 	mode = Mode.OVERWORLD
 	hud.visible = true
 	WorldClock.paused = false

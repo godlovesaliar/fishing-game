@@ -47,12 +47,14 @@ var bobber_model: Node3D
 var bait_model: Node3D
 var fish_models := {}        # FishActor -> Node3D
 var prey_models := {}        # PreyField item id -> Node3D
+var junk_models := {}        # junk id -> Node3D (junk on the bottom you can snag and reel in)
 var weeds: Array[Node3D] = []
 var _glow_mats: Array[StandardMaterial3D] = []   # unshaded water layers, dimmed at night
 var _intro := 0.0
 var _t := 0.0
 var _rng := RandomNumberGenerator.new()
 var _built_lure := ""
+var _tree_mat: ShaderMaterial
 
 
 func build(world: IsoWorld) -> void:
@@ -136,7 +138,7 @@ func _build_bed() -> void:
 		var y2 := _bed_top(x2)
 		var land := uw.depth_at_x(x) <= 0.05
 		var d := uw.depth_at_x(x) / 7.5
-		var top_col: Color = IsoWorld.C_GRASS if land else Color(0.38, 0.35, 0.26).lerp(Color(0.16, 0.19, 0.17), clampf(d, 0.0, 1.0))
+		var top_col: Color = iso.pal["grass"] if land else Color(0.38, 0.35, 0.26).lerp(Color(0.16, 0.19, 0.17), clampf(d, 0.0, 1.0))
 		var face_col: Color = Color(0.36, 0.28, 0.2) if land else top_col.darkened(0.25)
 		var n := _rng.randf_range(-0.015, 0.015)
 		top_col = Color(top_col.r + n, top_col.g + n, top_col.b + n)
@@ -252,10 +254,34 @@ func _build_cover() -> void:
 	blade.size = Vector3(0.018, 1.0, 0.018)
 	var x := 0.0
 	var i := 0
+	var jeep_done := false
+	junk_models.clear()
+	for j in uw.junk:
+		var jm := PondContent.junk_model(String(j.kind))
+		var mj := 2.3   # meters per map unit for these small models
+		jm.scale = Vector3(mj * uw.hppm * S, mj * uw.vppm * S, mj * uw.hppm * S)
+		jm.position = px(Vector2(float(j.x), uw.bottom_y(float(j.x))), -0.2)
+		jm.rotation.y = float(hash(String(j.id)) % 628) / 100.0
+		scene.add_child(jm)
+		junk_models[String(j.id)] = jm
 	while x <= uw.world_w:
 		var cv := uw.cover_at_x(x)
 		var by := uw.bottom_y(x)
 		match cv:
+			"jeep":   # Bampy's lair: the rusted jeep on the bottom, drawn once where the line first crosses it
+				if not jeep_done:
+					jeep_done = true
+					var run := x
+					while run + STEP <= uw.world_w and uw.cover_at_x(run + STEP) == "jeep":
+						run += STEP
+					var mid := (x + run) * 0.5
+					var jeep := PondContent.jeep_model(true)
+					if jeep:
+						var m := 2.1   # meters per model unit (a CJ is about 3.4 m long)
+						jeep.scale = Vector3(m * uw.hppm * S, m * uw.vppm * S, m * uw.hppm * S)
+						jeep.position = px(Vector2(mid, uw.bottom_y(mid)), -0.5)
+						jeep.rotation.y = 0.35
+						scene.add_child(jeep)
 			"weeds":
 				for k in 2:
 					var top := UnderwaterView.SURF_Y + 6.0 + _rng.randf() * 14.0
@@ -304,26 +330,113 @@ func _build_cover() -> void:
 		i += 1
 
 
+## The bank behind the cast, read off the map: for every tile's width along the cast line
+## the view looks straight back across the water to the first land, and draws that
+## ground and what grows on it (the overworld's own trees, in this season's colors).
+## A bank close behind stands tall and near; one far across the pond sits back and small.
 func _build_far_shore() -> void:
-	# a band of shore and woods across the lake, behind the water
+	var map: LakeMap = iso.map
+	var pal: Dictionary = iso.pal
 	var z0 := Z_BACK - 3.0
-	var shore := _box(scene, Vector3((uw.world_w + 200.0) * S, 0.1, 2.4), Vector3(uw.world_w * 0.5 * S, 0.0, z0 - 1.2), IsoWorld.C_GRASS.darkened(0.15))
-	shore.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_box(scene, Vector3((uw.world_w + 200.0) * S, 0.05, 0.4), Vector3(uw.world_w * 0.5 * S, 0.0, z0 - 0.1), IsoWorld.C_SAND)
-	var x := -1.5
-	while x < uw.world_w * S + 1.5:
-		var p := Vector3(x + _rng.randf_range(-0.1, 0.1), 0.05, z0 - _rng.randf_range(0.35, 2.2))
-		var s := _rng.randf_range(0.2, 0.34)
-		if _rng.randf() < 0.6:
-			var g := Color(0.17, 0.29, 0.21).lightened(_rng.randf_range(0.0, 0.12))
-			_cyl(scene, 0.05 * s / 0.35, 0.6 * s, p + Vector3(0, 0.3 * s, 0), Color(0.33, 0.25, 0.18))
-			_cone(scene, 0.5 * s, 0.9 * s, p + Vector3(0, 0.75 * s, 0), g)
-			_cone(scene, 0.36 * s, 0.75 * s, p + Vector3(0, 1.25 * s, 0), g.lightened(0.05))
-		else:
-			var g2 := Color(0.33, 0.41, 0.22).lerp(Color(0.42, 0.45, 0.24), _rng.randf())
-			_cyl(scene, 0.05 * s / 0.35, 0.6 * s, p + Vector3(0, 0.3 * s, 0), Color(0.33, 0.25, 0.18))
-			_sphere(scene, 0.48 * s, p + Vector3(0, 0.85 * s, 0), g2, Vector3(1, 0.9, 1))
-		x += _rng.randf_range(0.12, 0.26)
+	var col_px: float = LakeMap.TILE_METERS * uw.hppm            # one map tile along the cast
+	var px_to_map: float = float(LakeMap.TILE) / (LakeMap.TILE_METERS * uw.hppm)
+	var back: Vector2 = Vector2(-uw._line_dir.y, uw._line_dir.x) * uw.dir   # the side fish "behind" the line are on
+	var ground := SurfaceTool.new()
+	ground.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var batches := {}        # [mesh key, level] -> {"x": [], "c": []}
+	var first := -2
+	var count := int(ceil(uw.world_w / col_px)) + 4
+	# straight back from the cast line to the first dry tile, for each column
+	var banks: Array[Vector2] = []
+	var fars: Array[float] = []
+	for i in count:
+		var mid_px := (first + i + 0.5) * col_px
+		var on_line: Vector2 = uw._origin + uw._line_dir * ((mid_px - uw.angler_x) * uw.dir * px_to_map)
+		var steps := 0
+		while steps < 96 and map.is_water(LakeMap.to_tile(on_line + back * (steps * LakeMap.TILE * 0.5))):
+			steps += 1
+		banks.append(on_line + back * (steps * LakeMap.TILE * 0.5))
+		fars.append(clampf(steps * 0.5 * LakeMap.TILE_METERS / 70.0, 0.0, 1.0))
+	for i in count:
+		var x := (first + i) * col_px
+		# the water's edge runs smoothly from one column to the next
+		var far := fars[i]
+		var far0 := (fars[maxi(i - 1, 0)] + far) * 0.5
+		var far1 := (fars[mini(i + 1, count - 1)] + far) * 0.5
+		var size := lerpf(0.46, 0.24, far) * PEOPLE_SCALE
+		var bank := banks[i]
+		var x0 := x * S
+		var x1 := (x + col_px) * S
+		var wide := col_px * S
+		for row in 5:
+			var tile := LakeMap.to_tile(bank + back * ((row + 0.5) * LakeMap.TILE))
+			var za0 := z0 - 0.15 - far0 * 1.6 - row * 0.55
+			var zb0 := z0 - 0.15 - far1 * 1.6 - row * 0.55
+			var zr0 := z0 - 0.15 - far * 1.6 - row * 0.55
+			var gc := _ground_color(map.char_at(tile), pal)
+			var n := _rng.randf_range(-0.012, 0.012)
+			gc = Color(gc.r + n, gc.g + n, gc.b + n)
+			_quad(ground, Vector3(x0, 0.03, za0 - 0.56), Vector3(x1, 0.03, zb0 - 0.56), Vector3(x1, 0.03, zb0), Vector3(x0, 0.03, za0), gc)
+			if map.is_water(tile):
+				continue
+			for tree in iso.trees.sample_tile(tile):
+				var at: Transform3D = tree[1]
+				var level := 0 if size > 0.4 else 1
+				var key := [tree[0], level]
+				if not batches.has(key):
+					batches[key] = {"x": [], "c": []}
+				var spot := Vector3(x0 + at.origin.x * wide, 0.03, zr0 - at.origin.z * 0.55)
+				batches[key]["x"].append(Transform3D(at.basis.scaled(Vector3.ONE * size), spot))
+				batches[key]["c"].append(tree[2])
+	ground.generate_normals()
+	var gm := MeshInstance3D.new()
+	gm.mesh = ground.commit()
+	gm.material_override = iso._vc_material()
+	gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	scene.add_child(gm)
+	# open water from the back of the slice out to the bank
+	var lake := _box(scene, Vector3((uw.world_w + 400.0) * S, 0.04, 2.4), Vector3(uw.world_w * 0.5 * S, -0.03, z0 - 1.15), uw.map_data.water_shallow.darkened(0.15).lerp(uw.map_data.water_deep, 0.35))
+	lake.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if _tree_mat == null:
+		_tree_mat = ShaderMaterial.new()
+		_tree_mat.shader = load("res://assets/shaders/tree.gdshader")
+	_tree_mat.set_shader_parameter("snow", float(pal["snow"]))
+	for key in batches:
+		var xs: Array = batches[key]["x"]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true          # see IsoTrees._spawn
+		mm.use_custom_data = true
+		mm.mesh = iso.trees.mesh(key[0], key[1])
+		mm.instance_count = xs.size()
+		for i in xs.size():
+			mm.set_instance_transform(i, xs[i])
+			mm.set_instance_color(i, Color.WHITE)
+			mm.set_instance_custom_data(i, batches[key]["c"][i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.material_override = _tree_mat
+		# seen side-on and close together, the trees would bury each other in shadow
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		scene.add_child(mmi)
+
+
+## The overworld's color for a map tile's ground.
+func _ground_color(ch: String, pal: Dictionary) -> Color:
+	match ch:
+		"s", "K", "@":
+			return pal["sand"]
+		"p":
+			return pal["path"]
+		"=", "U", "Z", "R":
+			return IsoWorld.C_RAMP
+		"M":
+			return pal["fen"]
+		"C":
+			return pal["moss"]
+		"T":
+			return (pal["grass"] as Color).darkened(0.12)
+	return pal["grass"]
 
 
 func _place_angler() -> void:
@@ -478,6 +591,8 @@ func _update(dt: float) -> void:
 	else:
 		lure_model.position = px(uw.lure_pos, 0.0)
 		lure_model.rotation.y = face
+		if not uw.snag_junk.is_empty() and junk_models.has(String(uw.snag_junk.id)):
+			(junk_models[String(uw.snag_junk.id)] as Node3D).position = px(uw.lure_pos + Vector2(0, 4), 0.0)
 	# the angler works the rod; the 2D line leaves from its tip
 	_drive_angler(dt)
 	# fish
