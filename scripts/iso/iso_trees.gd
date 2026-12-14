@@ -41,6 +41,14 @@ var lod := -1
 var _fade_from := -1      # the level fading out while `lod` fades in, or -1
 var _fade := 0.0
 const FADE_TIME := 0.45
+## See-through around the angler: how much of the trees in front of him thin away at
+## the middle of the circle (all of it at the middle, thinning to none at the rim), and the
+## circle's radius in tiles, growing a little as the camera zooms out.
+const SEE_AMOUNT := 1.0
+const SEE_RADIUS := 1.2
+const SEE_RADIUS_PER_ZOOM := 0.04
+const SEE_LIFT := 0.45        # circle centers on his chest, not his feet
+var _see := 0.0           # eases on and off with the overworld
 var _meshes := {}        # "RedMapleA_full" -> [Mesh, Mesh, Mesh]
 var _batches := {}       # mesh key -> {"x": [Transform3D], "c": [Color]}
 var _levels: Array = [[], []]   # the MultiMeshInstance3Ds of each level of detail
@@ -91,6 +99,7 @@ func _add_shadows() -> void:
 func _process(dt: float) -> void:
 	if world == null or world.camera == null:
 		return
+	_update_see_through(dt)
 	if _fade_from >= 0:
 		# One level dissolves into the other through a dither pattern, each drawing the
 		# pixels the other leaves out, so a tree never pops or goes see-through.
@@ -109,6 +118,20 @@ func _process(dt: float) -> void:
 		_mats[lod].set_shader_parameter("dither_from", 1.0)
 		for n: MultiMeshInstance3D in _levels[lod]:
 			n.visible = true
+
+
+## Keeps the see-through circle on the angler, whatever the camera's turn and zoom
+## (the shader works it out in the camera's own view, so both come for free).
+func _update_see_through(dt: float) -> void:
+	var who := world.player_model
+	var on := who != null and is_instance_valid(who) and who.is_visible_in_tree()
+	_see = move_toward(_see, SEE_AMOUNT if on else 0.0, dt * 3.0)
+	var center := (who.global_position if on else Vector3.ZERO) + Vector3(0, SEE_LIFT, 0)
+	var radius := SEE_RADIUS + world.camera.size * SEE_RADIUS_PER_ZOOM
+	for m in _mats:
+		m.set_shader_parameter("see_center", center)
+		m.set_shader_parameter("see_radius", radius)
+		m.set_shader_parameter("see_amount", _see)
 
 
 func _show(level: int) -> void:
