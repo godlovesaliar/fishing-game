@@ -22,6 +22,9 @@ How a fish is made
     no triangles). Pectoral and pelvic fins are small angled cards painted in a
     strip under the side view.
 
+    A second picture, a normal map made from the same painting, raises each scale,
+    fin ray and gill plate so they catch the light. The eyes are small domes.
+
     Two materials share the texture: "<id>_body" is solid, "<id>_fins" is cut out.
     The game bends the mesh along X in a shader to swim it, so there are no bones;
     keep the nose at +X and the length at one unit.
@@ -37,7 +40,8 @@ ONLY = globals().get("ONLY", None)
 EXPORT = globals().get("EXPORT", True)
 DEBUG_DIR = globals().get("DEBUG_DIR", None)
 SS = 2            # the texture is painted this many times larger, then averaged down
-RING = 14         # points round the body
+RING = 16         # points round the body
+BUMP = 9.0        # how deep the normal map cuts (scales, fin rays, gill plates)
 XL, XR = -0.012, 1.012
 
 
@@ -133,6 +137,38 @@ class Ctx:
 		self.xpe = sp["top"][-1][0]
 		self.xg = sp["gill"]
 		self.rgb = None
+		self.h = np.zeros_like(X)       # height, for the normal map
+		if sp.get("scale"):
+			self._scales(sp["scale"][0])
+
+	def _scales(self, s):
+		"""Lays overlapping round scales over the fish like shingles: each pixel belongs
+		to the scale nearest the head that covers it, so only a scale's rear edge shows."""
+		X, Z = self.X, self.Z
+		r = 0.62 * s
+		j0 = np.floor(Z / (0.5 * s))
+		bx = np.full(X.shape, 1e9)
+		bz = np.zeros(X.shape)
+		for dj in (-2, -1, 0, 1, 2):
+			j = j0 + dj
+			off = np.mod(j, 2) * 0.5
+			i0 = np.floor(X / s - off)
+			pz = j * 0.5 * s
+			for di in (-1, 0, 1):
+				px = (i0 + di + off) * s
+				hit = ((X - px) ** 2 + (Z - pz) ** 2 < r * r) & (px < bx)
+				bx = np.where(hit, px, bx)
+				bz = np.where(hit, pz, bz)
+		self.sx, self.sz = bx, bz
+		self.sd = np.clip(np.hypot(X - bx, Z - bz) / r, 0.0, 1.0)     # 0 at the scale's middle, 1 at its rim
+		self.su = np.clip((X - bx) / r, -1.0, 1.0)                    # 1 at its rear edge
+
+	def scaled(self):
+		"""Where scales show: the body, and fainter on the gill cover."""
+		mid, half = (self.top + self.bot) / 2, np.maximum((self.top - self.bot) / 2, 1e-5)
+		zn = (self.Z - mid) / half
+		cheek = sm(self.xg * 0.68, self.xg * 0.78, self.X) * sm(0.75, 0.5, np.abs(zn + 0.1))
+		return np.maximum(self.body(), 0.5 * cheek)
 
 	def t_at(self, X, Z):
 		t, b = self.topc(X), self.botc(X)
@@ -150,10 +186,7 @@ class Ctx:
 
 	def cells(self):
 		"""Centre of the scale each pixel is on, so a marking can colour whole scales."""
-		s = self.sp["scale"][0]
-		a = np.floor((self.X + self.Z) / s) + 0.5
-		b = np.floor((self.X - self.Z) / s) + 0.5
-		return (a + b) * s / 2, (a - b) * s / 2
+		return self.sx, self.sz
 
 	def body(self, lo=0.0):
 		"""1 behind the gill cover, 0 on the head."""
@@ -203,12 +236,19 @@ def paint_base(c):
 	st = sp["grad"]
 	ts = [s[0] for s in st]
 	c.rgb = np.stack([np.interp(T, ts, [s[1][i] for s in st]) for i in range(3)], -1)
+	# a soft sheen along the upper side and a darker ridge down the back
+	c.rgb += (0.07 * np.exp(-((T - 0.66) / 0.09) ** 2))[..., None] * (1 - c.rgb)
+	c.rgb *= (1 - 0.18 * sm(0.93, 1.0, T))[..., None]
 	if sp.get("scale"):
-		size, k = sp["scale"]
-		e = np.abs(np.sin(np.pi * (X + Z) / size) * np.sin(np.pi * (X - Z) / size))
-		on = c.body() * sm(0.05, 0.25, T)
-		c.rgb *= (1 - k * sm(0.30, 0.0, e) * on)[..., None]
-		c.rgb += (k * 0.30 * sm(0.55, 1.0, e) * on * sm(0.95, 0.5, T))[..., None] * (1 - c.rgb)
+		k = sp["scale"][1]
+		on = c.scaled() * sm(0.04, 0.22, T)
+		rim = sm(0.70, 1.0, c.sd)
+		c.rgb *= (1 - 1.5 * k * rim * on)[..., None]
+		glint = sm(-0.3, 0.7, c.su) * (1 - rim) * sm(0.97, 0.5, T)
+		c.rgb += (0.45 * k * glint * on)[..., None] * (1 - c.rgb)
+		c.h += on * (0.5 + 0.5 * c.su) * (1 - rim) * 0.6
+	else:
+		c.h += 0.3 * c.fbm(0.012, 41, 2)       # bare skin, a little wrinkled
 
 
 def paint_head(c):
@@ -217,29 +257,70 @@ def paint_head(c):
 	ex, ez, er = sp["eye"]
 	mid, half = (c.top + c.bot) / 2, np.maximum((c.top - c.bot) / 2, 1e-5)
 	zn = (Z - mid) / half
-	# gill cover: a dark edge bowed backwards, a soft shadow behind it, a second faint plate edge
+	# gill cover: a raised plate with a dark edge bowed backwards, lit along its rim,
+	# a shadow on the body behind it, and the cheek plate's fainter edge in front
 	xarc = xg - 0.24 * xg * zn * zn
 	on = sm(0.92, 0.7, np.abs(zn))
-	c.mul(0.5, sm(0.0045, 0.0015, np.abs(X - xarc)) * on)
-	c.mul(0.86, sm(0.03, 0.0, X - xarc) * (X > xarc) * on)
+	dx = X - xarc
+	c.mul(0.45, sm(0.004, 0.0012, np.abs(dx)) * on)
+	c.mul(0.80, sm(0.035, 0.0, dx) * (dx > 0) * on)
+	c.rgb += (0.10 * sm(-0.03, -0.004, dx) * (dx < 0) * on)[..., None] * (1 - c.rgb)
+	c.h += 0.9 * sm(0.006, -0.002, dx) * sm(-0.09, -0.04, dx) * on
 	xpre = xg * 0.72 - 0.2 * xg * (zn + 0.2) ** 2
-	c.mul(0.8, sm(0.003, 0.001, np.abs(X - xpre)) * sm(0.75, 0.5, np.abs(zn + 0.15)))
-	# mouth
+	pre = sm(0.003, 0.001, np.abs(X - xpre)) * sm(0.75, 0.5, np.abs(zn + 0.15))
+	c.mul(0.78, pre)
+	c.h -= 0.4 * pre
+	# mouth: the gape, a lip above it, the upper jaw bone, the line of the lower jaw
 	mx, mz = sp["mouth"]
-	c.mul(0.38, c.stroke(0.004, float(c.topc(0.0) + c.botc(0.0)) / 2 - 0.002, mx, mz, sp.get("mouth_w", 0.0045)))
-	c.mul(0.8, c.stroke(mx * 0.45, mz * 0.45 + 0.012, mx * 1.02, mz + 0.009, 0.004))   # the upper jaw bone
-	# eye
+	mw = sp.get("mouth_w", 0.0045)
+	z0 = float(c.topc(0.0) + c.botc(0.0)) / 2
+	gape = c.stroke(0.004, z0 - 0.002, mx, mz, mw)
+	c.rgb += (0.14 * c.stroke(0.006, z0 + mw * 1.7, mx, mz + mw * 1.9, mw * 1.2))[..., None] * (1 - c.rgb)
+	c.mul(0.30, gape)
+	c.h -= 0.9 * gape
+	c.mul(0.88, c.stroke(mx * 0.45, mz * 0.45 + 0.012, mx * 1.02, mz + 0.009, 0.004))
+	jx = xg * 0.72
+	c.mul(0.88, c.stroke(mx * 0.5, mz * 0.5 - 0.014, jx, float(c.botc(jx)) + 0.02, 0.003))
+	# nostril
+	nx = ex * 0.5
+	nz = min(ez + er * 0.4, float(c.topc(nx)) - 0.008)
+	c.mul(0.4, sm(1.0, 0.55, c.disk(nx, nz, 0.0036)))
+	# eye: a dark socket, a streaked iris with a bright ring round the pupil
 	d = c.disk(ex, ez, er)
+	sock = sm(1.38, 1.06, d) * (d >= 1.0)
+	c.mul(0.42, sock)
+	c.h -= 0.6 * sock
 	iris = col(sp.get("iris", (0.8, 0.66, 0.25)))
-	shade = (0.72 + 0.28 * sm(0.5, -0.6, (Z - ez) / er))[..., None]
-	c.mul(0.45, sm(1.28, 1.1, d))
-	c.blend(iris, d < 1.0)
-	c.rgb[d < 1.0] = (iris * shade)[d < 1.0]
-	c.blend((0.03, 0.03, 0.03), sm(0.60, 0.52, d))
-	c.blend((0.95, 0.96, 0.94), sm(0.2, 0.12, c.disk(ex - er * 0.2, ez + er * 0.24, er)))
+	ang = np.arctan2(Z - ez, X - ex)
+	streak = 0.84 + 0.32 * vnoise(np.cos(ang) * 3.0 + 9.0, np.sin(ang) * 3.0 + 9.0, 0.35, 5)
+	shade = 0.70 + 0.30 * sm(0.5, -0.6, (Z - ez) / er)
+	eye = iris[None, None, :] * (shade * streak)[..., None]
+	eye = eye + (np.minimum(iris * 1.35, 1.0) - eye) * (sm(0.74, 0.62, d) * 0.7)[..., None]
+	eye *= (1 - 0.45 * sm(0.84, 1.0, d))[..., None]
+	inside = d < 1.0
+	c.rgb[inside] = eye[inside]
+	c.h[inside] = 0.5
+	c.blend((0.02, 0.02, 0.02), sm(0.58, 0.50, np.hypot((X - ex - er * 0.04) * 0.94, Z - ez) / er))
+	c.blend((0.97, 0.98, 0.96), sm(0.19, 0.11, c.disk(ex - er * 0.2, ez + er * 0.26, er)))
 
 
-def paint_fin(c, f, rgb, A, B):
+def _rays(u, v, n, split=0.55, width=0.11):
+	"""Fin rays: n along the fin, each forking in two toward the rim, as soft rays do."""
+	if not n:
+		return np.zeros(u.shape, bool)
+	fine = np.where(v > split, 2.0, 1.0)
+	fr = (u * n * fine) % 1.0
+	return np.abs(fr - 0.5) < width * np.sqrt(fine)
+
+
+def _membrane(c_, v, X, Z, ray, spine):
+	"""Shades a fin: darker rays, pale spines, a dusky rim, a little unevenness."""
+	c_ = c_ * np.where(ray, 0.78, 1.0)[..., None] * np.where(spine, 1.32, 1.0)[..., None]
+	c_ = c_ * (1 - 0.24 * sm(0.9, 1.0, v))[..., None]
+	return np.clip(c_ * (0.92 + 0.16 * fbm(X, Z, 0.01, 55, 2))[..., None], 0.0, 1.0)
+
+
+def paint_fin(c, f, rgb, A, B, Hm):
 	"""A dorsal (side 1) or anal (side -1) fin standing on the body outline."""
 	X, Z = c.X, c.Z
 	side = f["side"]
@@ -249,27 +330,28 @@ def paint_fin(c, f, rgb, A, B):
 	hg = side * (Z - base(xs))
 	s = (xs - f["x0"]) / (f["x1"] - f["x0"])
 	sc = np.clip(s, 0.0, 1.0)
-	env = Curve(f["env"])(sc)
+	env = Curve(f["env"])(sc) * (1 + 0.035 * (vnoise(sc * 60.0, sc * 0.0, 1.0, 13) - 0.5))   # a slightly ragged rim
 	n, s_end, notch = f.get("spines", (0, 0.0, 0.0))
 	spiny = sc < s_end
 	H = env
-	light = np.ones_like(env)
+	spine = np.zeros(X.shape, bool)
 	if n:
 		fr = (sc / s_end * n) % 1.0
 		H = np.where(spiny, env * (1 - notch * (np.abs(fr - 0.5) * 2) ** 1.5), env)
-		light = np.where(spiny & (np.abs(fr - 0.5) < 0.1), 1.3, light)
+		spine = spiny & (np.abs(fr - 0.5) < 0.1)
 	nr = f.get("rays", 12)
-	fr2 = ((sc - s_end) / max(1e-5, 1 - s_end) * nr) % 1.0
-	H = np.where(spiny, H, H * (1 - 0.05 * (np.abs(fr2 - 0.5) * 2) ** 2))
-	light = np.where(~spiny & (np.abs(fr2 - 0.5) < 0.13), 0.8, light)
+	u2 = (sc - s_end) / max(1e-5, 1 - s_end)
+	H = np.where(spiny, H, H * (1 - 0.05 * (np.abs(((u2 * nr) % 1.0) - 0.5) * 2) ** 2))
 	M = (s >= 0.0) & (s <= 1.0) & (hg > -0.006) & (hg <= H) & ~B
 	v = np.clip(hg / np.maximum(H, 1e-5), 0.0, 1.0)
-	c_ = f["col"](sc, v, X, Z) * light[..., None]
+	ray = ~spiny & _rays(u2, v, nr)
+	c_ = _membrane(f["col"](sc, v, X, Z), v, X, Z, ray, spine)
 	rgb[M] = c_[M]
 	A[M] = 1.0
+	Hm[M] = (0.25 + 0.5 * ray + 0.9 * spine)[M]
 
 
-def paint_tail(c, cau, cz, hp, rgb, A, B):
+def paint_tail(c, cau, cz, hp, rgb, A, B, Hm):
 	X, Z = c.X, c.Z
 	xpe, th = c.xpe, cau["h"]
 	r = (X - xpe) / (1 - xpe)
@@ -277,15 +359,17 @@ def paint_tail(c, cau, cz, hp, rgb, A, B):
 	q = (Z - cz) / np.maximum(hh, 1e-5)
 	qa = np.clip(np.abs(Z - cz) / th, 0.0, 1.0)
 	rtr = 1 - cau.get("fork", 0.2) * (1 - qa) ** cau.get("fp", 1.4) - cau.get("rnd", 0.08) * qa ** 3
+	rtr = rtr * (1 + 0.02 * (vnoise(q * 40.0, q * 0.0, 1.0, 17) - 0.5))
 	M = (r > -0.2) & (r <= rtr) & (np.abs(q) <= 1.0) & ~B
 	v = np.clip(r / np.maximum(rtr, 1e-5), 0.0, 1.0)
-	fr = ((q * 0.5 + 0.5) * cau.get("rays", 17)) % 1.0
-	c_ = cau["col"](q * 0.5 + 0.5, v, X, Z) * np.where((np.abs(fr - 0.5) < 0.13) & (r > 0.12), 0.8, 1.0)[..., None]
+	ray = _rays(q * 0.5 + 0.5, v, cau.get("rays", 17), 0.5) & (r > 0.1)
+	c_ = _membrane(cau["col"](q * 0.5 + 0.5, v, X, Z), v, X, Z, ray, np.zeros(X.shape, bool))
 	rgb[M] = c_[M]
 	A[M] = 1.0
+	Hm[M] = (0.25 + 0.5 * ray)[M]
 
 
-def paint_fan(img, rect, f):
+def paint_fan(img, hmap, rect, f):
 	"""A pectoral or pelvic fin in its own cell of the strip: root at the left, rays fanning right."""
 	x0, y0, w, h = rect
 	a = ((np.arange(w) + 0.5) / w)[None, :] * np.ones((h, 1))
@@ -294,11 +378,26 @@ def paint_fan(img, rect, f):
 	wf = w0 + (1 - w0) * a ** 0.7
 	bb = b / wf
 	M = (np.abs(bb) <= 1.0) & (a <= 1 - f.get("rnd", 0.25) * bb * bb - f.get("skew", 0.0) * (1 - bb) / 2) & (a > 0.02)
-	fr = ((bb * 0.5 + 0.5) * f.get("rays", 9)) % 1.0
-	c_ = f["col"](bb * 0.5 + 0.5, a, a, b) * np.where((np.abs(fr - 0.5) < 0.14) & (a > 0.15), 0.8, 1.0)[..., None]
+	ray = _rays(bb * 0.5 + 0.5, a, f.get("rays", 9), 0.6, 0.12) & (a > 0.12)
+	c_ = _membrane(f["col"](bb * 0.5 + 0.5, a, a, b), a, a * 0.1, b * 0.05, ray, np.zeros(a.shape, bool))
 	reg = img[y0:y0 + h, x0:x0 + w]
 	reg[..., :3][M] = c_[M]
 	reg[..., 3][M] = 1.0
+	hmap[y0:y0 + h, x0:x0 + w][M] = (0.25 + 0.5 * ray)[M]
+
+
+def normal_map(hmap, n):
+	"""Height picture -> tangent-space normal map, n times smaller."""
+	hm_ = (hmap + np.roll(hmap, 1, 0) + np.roll(hmap, -1, 0) + np.roll(hmap, 1, 1) + np.roll(hmap, -1, 1)) / 5.0
+	gy, gx = np.gradient(hm_)
+	v = np.stack([-gx * BUMP, gy * BUMP, np.ones_like(hm_)], -1)
+	v /= np.linalg.norm(v, axis=-1, keepdims=True)
+	H, W = hmap.shape
+	v = v.reshape(H // n, n, W // n, n, 3).mean(axis=(1, 3))
+	v /= np.linalg.norm(v, axis=-1, keepdims=True)
+	out = np.ones((H // n, W // n, 4))
+	out[..., :3] = v * 0.5 + 0.5
+	return out
 
 
 def dilate(img, rounds=12):
@@ -332,6 +431,8 @@ def build_fish(name, sp):
 	hp = float(top(xpe) - bot(xpe)) / 2
 	cau = sp["caudal"]
 	xd = np.linspace(0, xpe, 200)
+	ex, ez, er = sp["eye"]          # keep the whole eye inside the head's outline
+	sp = dict(sp, eye=(ex, min(ez, float(top(ex)) - er * 1.3), er))
 	ups = [f for f in sp["fins"] if f["side"] > 0]
 	dns = [f for f in sp["fins"] if f["side"] < 0]
 	zhi = max(float(top(xd).max()) + max([max(h for _, h in f["env"]) * 0.75 for f in ups] + [0.0]), cz + cau["h"]) + 0.012
@@ -343,7 +444,7 @@ def build_fish(name, sp):
 			zhi = max(zhi, float((top(xm) + e).max()) + 0.012)
 		else:
 			zlo = min(zlo, float((bot(xm) - e).min()) - 0.012)
-	W, Hh = sp.get("tex", (512, 256))
+	W, Hh = sp.get("tex", (1024, 512))
 	Hs = Hh // 5
 	Hm = Hh - Hs
 	w, hm, hs = W * SS, Hm * SS, Hs * SS
@@ -352,32 +453,35 @@ def build_fish(name, sp):
 
 	# ---- the side view
 	c = Ctx(sp, X, Z, top, bot)
-	B = (Z < c.top) & (Z > c.bot) & (X >= 0.0) & (X <= xpe + 0.012)
+	B = (Z < c.top) & (Z > c.bot) & (X >= 0.0) & (X <= xpe + 0.002)
 	paint_base(c)
 	if sp.get("pattern"):
 		sp["pattern"](c)
 	if sp.get("marks"):
 		sp["marks"](c)
 	paint_head(c)
-	c.rgb *= (1 + (c.fbm(0.012, 77, 2) - 0.5) * 0.10)[..., None]
+	c.rgb *= (1 + (c.fbm(0.012, 77, 2) - 0.5) * 0.10 + (c.fbm(0.004, 78, 1) - 0.5) * 0.05)[..., None]
 	rgb = img[:hm, :, :3]
 	A = img[:hm, :, 3]
-	paint_tail(c, cau, cz, hp, rgb, A, B)
+	hmap = np.full((Hh * SS, w), 0.25)
+	paint_tail(c, cau, cz, hp, rgb, A, B, hmap[:hm])
 	for f in sp["fins"]:
-		paint_fin(c, f, rgb, A, B)
+		paint_fin(c, f, rgb, A, B, hmap[:hm])
 	rgb[B] = c.rgb[B]
 	A[B] = 1.0
+	hmap[:hm][B] = c.h[B]
 	# ---- the strip: pectoral, pelvic, a swatch
 	# (kept clear of the side view above it, or small copies of the texture smear the two together)
 	cw = w // 4
-	pad = 5 * SS
-	paint_fan(img, (pad, hm + pad, cw - 2 * pad, hs - 2 * pad), sp["pectoral"])
-	paint_fan(img, (cw + pad, hm + pad, cw - 2 * pad, hs - 2 * pad), sp["pelvic"])
+	pad = 5 * SS * W // 512
+	paint_fan(img, hmap, (pad, hm + pad, cw - 2 * pad, hs - 2 * pad), sp["pectoral"])
+	paint_fan(img, hmap, (cw + pad, hm + pad, cw - 2 * pad, hs - 2 * pad), sp["pelvic"])
 	if sp.get("barbels"):
 		img[hm + hs // 2:, 2 * cw + cw // 4:3 * cw - cw // 4, :3] = col(sp.get("swatch", (0.1, 0.1, 0.1)))
 		img[hm + hs // 2:, 2 * cw + cw // 4:3 * cw - cw // 4, 3] = 1.0
-	dilate(img)
+	dilate(img, 12 * W // 512)
 	img = np.clip(img.reshape(Hh, SS, W, SS, 4).mean(axis=(1, 3)), 0.0, 1.0)
+	nrm = normal_map(hmap, SS)
 
 	def uv(x, z):
 		return ((x - XL) / (XR - XL), (Hs + (z - zlo) / (zhi - zlo) * Hm) / Hh)
@@ -390,7 +494,7 @@ def build_fish(name, sp):
 	# ---- the body
 	m = Mesh()
 	e = sp.get("sect", 0.9)
-	st = [k * xpe for k in (0.012, 0.04, 0.085, 0.14, 0.2, 0.27, 0.35, 0.43, 0.51, 0.59, 0.67, 0.75, 0.83, 0.91, 0.97, 1.0)]
+	st = [k * xpe for k in (0.01, 0.03, 0.06, 0.095, 0.135, 0.18, 0.23, 0.285, 0.34, 0.40, 0.46, 0.52, 0.58, 0.64, 0.70, 0.76, 0.82, 0.87, 0.92, 0.96, 0.985, 1.0)]
 	z0 = float(top(0.0) + bot(0.0)) / 2
 	nose = m.add((0.0, 0.0, z0))
 	uvs = {nose: uv(0.004, z0)}
@@ -418,6 +522,31 @@ def build_fish(name, sp):
 			m.face(idx, [uvs[i] for i in idx])
 		idx = (rings[-1][k], tailv, rings[-1][k2])
 		m.face(idx, [uvs[i] for i in idx])
+
+	# ---- eyes: a low dome each side, so they bulge and catch a real highlight
+	def surf_y(x, z):
+		t_, b_, w_ = float(top(x)), float(bot(x)), float(wid(x))
+		zc, hh = (t_ + b_) / 2, (t_ - b_) / 2
+		cs = max(-1.0, min(1.0, (z - zc) / hh))
+		cs = math.copysign(abs(cs) ** (1 / e), cs)
+		return w_ * math.sqrt(max(0.0, 1 - cs * cs)) ** e * (1 + sp.get("shoulder", 0.12) * cs)
+
+	ex, ez, er = sp["eye"]
+	for s in (-1.0, 1.0):
+		mid_v = m.add((ex, s * (surf_y(ex, ez) + er * 0.30), ez))
+		loops = []
+		for rad, out in ((0.55, 0.22), (1.04, None)):
+			loop = []
+			for k in range(8):
+				a = 2 * math.pi * k / 8
+				x, z = ex + math.cos(a) * er * rad, ez + math.sin(a) * er * rad
+				y = surf_y(x, z) - 0.006 if out is None else surf_y(ex, ez) + er * out
+				loop.append((m.add((x, s * y, z)), uv(x, z)))
+			loops.append(loop)
+		for k in range(8):
+			k2 = (k + 1) % 8
+			m.face((mid_v, loops[0][k][0], loops[0][k2][0]), [uv(ex, ez), loops[0][k][1], loops[0][k2][1]])
+			m.face((loops[0][k][0], loops[1][k][0], loops[1][k2][0], loops[0][k2][0]), [loops[0][k][1], loops[1][k][1], loops[1][k2][1], loops[0][k2][1]])
 
 	# ---- the fin sheet: a band over the back, one under the belly, the tail
 	def band(fins, edge, sign, zout):
@@ -485,7 +614,7 @@ def build_fish(name, sp):
 	# centre on the body and turn the nose to +X (everything above counts x back from the nose)
 	zmid = float((top(xd) + bot(xd))[np.argmax(top(xd) - bot(xd))]) / 2
 	m.v = [(0.5 - x, y, z - zmid) for x, y, z in m.v]
-	return m, img
+	return m, img, nrm
 
 
 # ------------------------------------------------------------------ markings
@@ -510,12 +639,14 @@ def largemouth_marks(band=(0.09, 0.12, 0.06), strength=0.88):
 		Tc = c.t_at(Xc, Zc)
 		n = fbm(Xc, Zc, 0.07, 5, 2)
 		lump = 0.5 + 0.5 * np.sin(Xc * 2 * np.pi / 0.085 + 4.0 * fbm(Xc, Zc * 0.0, 0.11, 3, 1))
-		wb = 0.035 + 0.10 * lump * (0.4 + n) + 0.03 * sm(0.55, 0.85, Xc)
+		wb = 0.03 + 0.11 * lump * (0.15 + 1.3 * n) + 0.03 * sm(0.55, 0.85, Xc)
 		on = sm(c.xg - 0.05, c.xg + 0.04, Xc)
-		c.blend(band, (np.abs(Tc - 0.53) < wb) * on * strength)
+		drift = 0.07 * (fbm(Xc, Zc * 0.0, 0.16, 29, 2) - 0.5)       # the stripe wanders a little
+		ragged = 0.75 + 0.25 * (_hash(np.floor(Xc * 900).astype(np.int64), np.floor(Zc * 900).astype(np.int64), 8) > 0.25)
+		c.blend(band, sm(wb + 0.012, wb - 0.012, np.abs(Tc - 0.53 + drift)) * on * strength * ragged)
 		# the stripe carries on through the eye to the snout
 		ex, ez, er = c.sp["eye"]
-		c.blend(band, c.stroke(0.02, ez - er * 0.9, c.xg, float(c.botc(c.xg) + (c.topc(c.xg) - c.botc(c.xg)) * 0.53), 0.011) * (1 - on) * 0.6)
+		c.blend(band, c.stroke(0.02, ez - er * 0.9, c.xg, float(c.botc(c.xg) + (c.topc(c.xg) - c.botc(c.xg)) * 0.53), 0.011) * (1 - on) * 0.38)
 		# broken dark mottling on the back, rows of dark scales under the stripe
 		c.blend(band, (Tc > 0.66) * (fbm(Xc, Zc, 0.04, 11, 2) < 0.43) * c.body() * 0.42)
 		h = _hash(np.floor(Xc * 900).astype(np.int64), np.floor(Zc * 900).astype(np.int64), 3)
@@ -532,7 +663,7 @@ def crappie_marks(c):
 	dens = np.interp(Tc, [0.0, 0.07, 0.2, 0.45, 0.75, 1.0], [0.0, 0.0, 0.14, 0.30, 0.42, 0.62])
 	thr = 0.5 + (dens - 0.5) * 0.62
 	on = sm(0.03, 0.09, c.X)
-	c.blend(black, (v < thr) * on * 0.92)
+	c.blend(black, sm(thr + 0.035, thr - 0.035, v) * on * 0.92)
 	# the head is marked finer than the body, the cheek stays pale gold
 	hv = c.fbm(0.02, 21, 3)
 	hd = np.interp(c.T, [0.0, 0.25, 0.6, 1.0], [0.0, 0.12, 0.34, 0.6])
@@ -587,6 +718,7 @@ def sunfish_marks(c):
 	fleck = sm(0.0055, 0.003, np.hypot(c.X - Xc, c.Z - Zc)) * (h < 0.42) * c.body() * sm(0.08, 0.2, c.T) * sm(0.95, 0.8, c.T)
 	c.blend((0.80, 0.82, 0.56), fleck * 0.75)
 	c.blend((0.62, 0.50, 0.62), fleck * (h < 0.12) * 0.5)      # a few catch the light purple
+	c.blend(dark, (c.fbm(0.018, 23, 2) < 0.43) * (1 - c.body()) * sm(0.3, 0.6, c.T) * 0.35)   # a mottled head
 	teardrop(c, 0.011, 0.9)
 	# the ear flap: a black spot with a pale edge
 	ez = c.sp["eye"][1]
@@ -713,7 +845,7 @@ SPECIES["species/black_crappie"] = dict(
 # chain links over brassy green, a black bar straight down from the eye.
 _pk_fin = (0.47, 0.50, 0.25)
 SPECIES["species/chain_pickerel"] = dict(
-	tex=(512, 128),
+	tex=(1024, 256),
 	top=[(0, 0.004), (0.03, 0.016), (0.12, 0.035), (0.20, 0.051), (0.30, 0.062), (0.50, 0.069), (0.68, 0.065), (0.78, 0.050), (0.86, 0.030)],
 	bot=[(0, -0.004), (0.03, -0.020), (0.12, -0.040), (0.22, -0.058), (0.40, -0.071), (0.60, -0.070), (0.74, -0.056), (0.86, -0.028)],
 	wid=[(0, 0.004), (0.03, 0.020), (0.12, 0.034), (0.25, 0.044), (0.50, 0.047), (0.70, 0.038), (0.80, 0.024), (0.86, 0.012)],
@@ -811,6 +943,7 @@ SPECIES["species/banded_sunfish"] = dict(
 # brassy scales, a lateral line that sags toward the belly and a long sickle anal fin.
 _gs_fin = (0.80, 0.68, 0.30)
 SPECIES["lures/shiners"] = dict(
+	tex=(512, 256),
 	top=[(0, 0.003), (0.03, 0.024), (0.10, 0.058), (0.22, 0.104), (0.38, 0.128), (0.52, 0.114), (0.66, 0.076), (0.76, 0.046), (0.82, 0.036)],
 	bot=[(0, -0.003), (0.03, -0.026), (0.10, -0.070), (0.22, -0.120), (0.38, -0.150), (0.52, -0.140), (0.64, -0.100), (0.75, -0.050), (0.82, -0.034)],
 	wid=[(0, 0.004), (0.03, 0.018), (0.10, 0.030), (0.25, 0.040), (0.42, 0.040), (0.60, 0.030), (0.75, 0.016), (0.82, 0.010)],
@@ -831,6 +964,7 @@ SPECIES["lures/shiners"] = dict(
 # tail rounded and set well back, thin silver bars down an olive side.
 _kf_fin = (0.58, 0.56, 0.28)
 SPECIES["lures/mumpers"] = dict(
+	tex=(512, 256),
 	top=[(0, 0.004), (0.03, 0.020), (0.12, 0.044), (0.30, 0.084), (0.50, 0.094), (0.65, 0.086), (0.76, 0.070), (0.83, 0.060)],
 	bot=[(0, -0.004), (0.03, -0.026), (0.12, -0.066), (0.30, -0.110), (0.50, -0.114), (0.65, -0.090), (0.76, -0.068), (0.83, -0.058)],
 	wid=[(0, 0.006), (0.03, 0.034), (0.12, 0.056), (0.30, 0.066), (0.50, 0.060), (0.68, 0.040), (0.78, 0.024), (0.83, 0.014)],
@@ -894,18 +1028,18 @@ def build_crayfish():
 	h = 0.085     # the body rides this high on its legs
 	# carapace (head and thorax), pointed rostrum in front
 	loft([((0.30, 0, h + 0.012), 0.004, 0.004), ((0.24, 0, h + 0.008), 0.030, 0.026), ((0.17, 0, h + 0.004), 0.058, 0.046),
-		((0.06, 0, h + 0.004), 0.068, 0.056), ((-0.04, 0, h), 0.062, 0.052), ((-0.08, 0, h - 0.002), 0.054, 0.046)], 0.0, 0.3, 8)
+		((0.06, 0, h + 0.008), 0.072, 0.066), ((-0.04, 0, h + 0.004), 0.066, 0.060), ((-0.08, 0, h), 0.056, 0.050)], 0.0, 0.3, 8)
 	# abdomen: five plates stepping down to the tail
 	x, w_, t_ = -0.08, 0.052, 0.040
 	rings = []
 	for i in range(6):
 		rings.append(((x, 0, h - 0.004 - 0.006 * i), w_, t_))
-		x -= 0.052
+		x -= 0.042
 		w_ *= 0.93
 		t_ *= 0.88
 	loft(rings, 0.3, 0.7, 8)
 	# tail fan: a flat spread of five plates
-	tx, tz = x + 0.052, h - 0.036
+	tx, tz = x + 0.042, h - 0.036
 	fan_pts = [m.add((tx + 0.01, 0.0, tz))]
 	for a in (-60, -30, 0, 30, 60):
 		r = math.radians(a)
@@ -915,13 +1049,13 @@ def build_crayfish():
 	for s in (-1.0, 1.0):
 		# claw arm: two joints out and forward, then the pincer
 		limb([(0.19, s * 0.05, h - 0.01), (0.27, s * 0.12, h - 0.02), (0.36, s * 0.10, h - 0.015)], [0.016, 0.018, 0.02], 0.8, 0.86, 5, (0.1, 0.5))
-		loft([((0.36, s * 0.10, h - 0.015), 0.022, 0.016), ((0.42, s * 0.095, h - 0.012), 0.044, 0.026), ((0.48, s * 0.085, h - 0.01), 0.038, 0.022),
+		loft([((0.36, s * 0.10, h - 0.015), 0.022, 0.016), ((0.42, s * 0.095, h - 0.012), 0.052, 0.032), ((0.48, s * 0.085, h - 0.01), 0.046, 0.027),
 			((0.56, s * 0.075, h - 0.008), 0.006, 0.005)], 0.8, 0.98, 6, (0.1, 0.95))
 		limb([(0.47, s * 0.050, h - 0.010), (0.52, s * 0.045, h - 0.009), (0.56, s * 0.058, h - 0.008)], [0.010, 0.008, 0.003], 0.9, 0.98, 4, (0.5, 0.95))   # the thumb
 		# four walking legs
 		for i in range(4):
 			lx = 0.13 - i * 0.055
-			limb([(lx, s * 0.05, h - 0.03), (lx + 0.01 - i * 0.012, s * 0.13, h - 0.01), (lx + 0.02 - i * 0.02, s * 0.17, 0.0)], [0.009, 0.007, 0.003], 0.35, 0.5, 3, (0.55, 0.95))
+			limb([(lx, s * 0.05, h - 0.03), (lx + 0.01 - i * 0.012, s * 0.13, h - 0.01), (lx + 0.02 - i * 0.02, s * 0.17, 0.0)], [0.012, 0.010, 0.004], 0.35, 0.5, 3, (0.55, 0.95))
 		# feelers and eyes
 		limb([(0.27, s * 0.02, h + 0.02), (0.38, s * 0.06, h + 0.06), (0.50, s * 0.13, h + 0.05)], [0.004, 0.003, 0.001], 0.05, 0.2, 3, (0.2, 0.4))
 		limb([(0.255, s * 0.03, h + 0.022), (0.265, s * 0.04, h + 0.04)], [0.007, 0.008], 0.0, 0.02, 4, (0.0, 0.05))
@@ -929,7 +1063,7 @@ def build_crayfish():
 	c0 = (max(xs_) + min(xs_)) / 2
 	k = 1.0 / (max(xs_) - min(xs_))
 	m.v = [((x - c0) * k, y * k * 1.35, z * k * 1.35) for x, y, z in m.v]
-	return m, img
+	return m, img, None
 
 
 # ------------------------------------------------------------------ blender
@@ -951,14 +1085,15 @@ def drop(name):
 			bpy.data.meshes.remove(me)
 	for mat in [mt for mt in bpy.data.materials if mt.name in (name + "_body", name + "_fins")]:
 		bpy.data.materials.remove(mat)
-	img = bpy.data.images.get(name + "_tex")
-	if img:
-		bpy.data.images.remove(img)
+	for suffix in ("_tex", "_nrm"):
+		img = bpy.data.images.get(name + suffix)
+		if img:
+			bpy.data.images.remove(img)
 
 
-def image(name, a):
+def image(name, a, data=False):
 	h, w = a.shape[:2]
-	img = bpy.data.images.new(name, w, h, alpha=True)
+	img = bpy.data.images.new(name, w, h, alpha=True, is_data=data)
 	img.alpha_mode = "STRAIGHT"
 	img.pixels.foreach_set(a[::-1].astype(np.float32).ravel())
 	img.update()
@@ -966,7 +1101,7 @@ def image(name, a):
 	return img
 
 
-def material(name, img, cut):
+def material(name, img, cut, nrm=None):
 	mat = bpy.data.materials.new(name)
 	try:
 		mat.use_nodes = True
@@ -974,11 +1109,19 @@ def material(name, img, cut):
 		pass
 	nt = mat.node_tree
 	bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
-	bsdf.inputs["Roughness"].default_value = 0.55
+	bsdf.inputs["Roughness"].default_value = 0.5 if cut else 0.38      # wet skin
 	tex = nt.nodes.new("ShaderNodeTexImage")
 	tex.image = img
 	tex.location = (-500, 200)
 	nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+	if nrm is not None:
+		nt_img = nt.nodes.new("ShaderNodeTexImage")
+		nt_img.image = nrm
+		nt_img.location = (-700, -300)
+		nm = nt.nodes.new("ShaderNodeNormalMap")
+		nm.location = (-300, -300)
+		nt.links.new(nt_img.outputs["Color"], nm.inputs["Color"])
+		nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
 	if cut:
 		rnd = nt.nodes.new("ShaderNodeMath")     # round(alpha): the glTF exporter reads this as a cut-out
 		rnd.operation = "ROUND"
@@ -992,9 +1135,10 @@ def material(name, img, cut):
 	return mat
 
 
-def to_object(name, m, img_a, coll, two=True):
+def to_object(name, m, img_a, nrm_a, coll, two=True):
 	drop(name)
 	img = image(name + "_tex", img_a)
+	nrm = image(name + "_nrm", nrm_a, True) if nrm_a is not None else None
 	me = bpy.data.meshes.new(name)
 	me.from_pydata(m.v, [], [f[0] for f in m.f])
 	uvl = me.uv_layers.new(name="UVMap")
@@ -1003,9 +1147,9 @@ def to_object(name, m, img_a, coll, two=True):
 			uvl.data[li].uv = uvc
 		poly.material_index = f[2] if two else 0
 		poly.use_smooth = f[3]
-	me.materials.append(material(name + "_body", img, False))
+	me.materials.append(material(name + "_body", img, False, nrm))
 	if two:
-		me.materials.append(material(name + "_fins", img, True))
+		me.materials.append(material(name + "_fins", img, True, nrm))
 	bm = bmesh.new()
 	bm.from_mesh(me)
 	bmesh.ops.recalc_face_normals(bm, faces=[f for f in bm.faces if f.material_index == 0])
@@ -1014,19 +1158,23 @@ def to_object(name, m, img_a, coll, two=True):
 	me.update()
 	ob = bpy.data.objects.new(name, me)
 	coll.objects.link(ob)
-	return ob, img
+	return ob, img, nrm
 
 
-def export(ob, img, path):
+def export(ob, img, nrm, path):
 	os.makedirs(os.path.dirname(path), exist_ok=True)
 	keep = img.name
-	img.name = "tex"          # Godot names the extracted picture <file>_<image>.png
+	img.name = "tex"          # Godot names the extracted pictures <file>_<image>.png
+	if nrm:
+		nrm.name = "nrm"
 	bpy.ops.object.select_all(action="DESELECT")
 	ob.hide_set(False)
 	ob.select_set(True)
 	bpy.context.view_layer.objects.active = ob
 	bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_animations=False, export_yup=True)
 	img.name = keep
+	if nrm:
+		nrm.name = keep[:-4] + "_nrm"
 
 
 def main():
@@ -1042,15 +1190,15 @@ def main():
 		name = key.split("/")[1]
 		if only and name not in only:
 			continue
-		m, img_a = build_crayfish() if kind else build_fish(name, SPECIES[key])
-		ob, img = to_object(name, m, img_a, coll, two=kind is None)
+		m, img_a, nrm_a = build_crayfish() if kind else build_fish(name, SPECIES[key])
+		ob, img, nrm = to_object(name, m, img_a, nrm_a, coll, two=kind is None)
 		if DEBUG_DIR:
 			img.filepath_raw = os.path.join(DEBUG_DIR, name + ".png")
 			img.file_format = "PNG"
 			img.save()
 			img.pack()
 		if EXPORT:
-			export(ob, img, os.path.join(OUT, key + ".glb"))
+			export(ob, img, nrm, os.path.join(OUT, key + ".glb"))
 		ob.location = (-6.0, 0.0, 6.0 - i * 0.6)      # set aside from the trees, stacked to look at
 		done.append((name, len(m.v), sum(len(f[0]) - 2 for f in m.f)))
 	bpy.ops.object.select_all(action="DESELECT")
