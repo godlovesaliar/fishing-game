@@ -23,12 +23,11 @@ func _shot(n: String) -> void:
 	root.get_texture().get_image().save_png(ProjectSettings.globalize_path(shots_dir.path_join("look_" + n + ".png")))
 
 
-func _lineup(looks: Array, anim := "idle", t := 0.5) -> Array:
+func _lineup(looks: Array, anim := "idle", t := 0.5, gap := 0.62) -> Array:
 	for c in world.get_children():
 		if c.is_in_group("angler"):
 			c.free()
 	var out := []
-	var gap := 0.62
 	for i in looks.size():
 		var a = load("res://scripts/iso/angler.gd").new()
 		world.add_child(a)
@@ -127,4 +126,27 @@ func _run() -> void:
 		await _shot("hats_front")
 		cam.look_at_from_position(Vector3(1.8, 1.1, 1.8), Vector3(0, 0.68, 0))
 		await _shot("hats_iso")
+	if only == "" or only == "faces":
+		var looks := [
+			{"hat": "", "beard": "", "hair": "Short"},
+			{"body": "f", "hat": "", "hair": "Long", "beard": ""},
+			{"hat": "", "beard": "Stubble", "hair": "Medium", "skin": "Tan"},
+			{"body": "f", "hat": "", "hair": "Ponytail", "hair_color": "Blonde", "skin": "Light", "beard": ""},
+			{"hat": "", "beard": "Full", "hair": "", "skin": "Dark", "build": "heavy"},
+			{"face": "Plain", "hat": "", "beard": "", "hair": "Short"},
+		]
+		_lineup(looks, "idle", 0.5, 0.20)
+		cam.fov = 14.0
+		cam.look_at_from_position(Vector3(0, 0.70, 2.2), Vector3(0, 0.68, 0))
+		await _shot("faces_front")
+		cam.look_at_from_position(Vector3(1.2, 0.74, 1.8), Vector3(0, 0.67, 0))
+		await _shot("faces_three_quarter")
+		_lineup([looks[0]], "idle", 0.5)
+		cam.fov = 12.0
+		cam.look_at_from_position(Vector3(0.18, 0.70, 0.75), Vector3(0, 0.69, 0))
+		await _shot("face_close_m")
+		_lineup([looks[1]], "idle", 0.5)
+		await _shot("face_close_f")
+		_lineup([looks[5]], "idle", 0.5)
+		await _shot("face_close_plain")
 	quit()

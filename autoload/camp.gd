@@ -124,8 +124,9 @@ func near_camp(t: Vector2i, r: int = 3) -> bool:
 	return has_camp() and absi(t.x - camp_tile.x) <= r and absi(t.y - camp_tile.y) <= r
 
 
-## Sleeps until the next dawn, noon, dusk or night. Returns the hours slept.
-func sleep_until(which: String) -> float:
+## Sleeps until the next dawn, noon, dusk or night. Returns the hours slept. `shelter`
+## is what you sleep in (HomeBase.sleep_mult: a platform, shack or cabin rests you better).
+func sleep_until(which: String, shelter := 1.0) -> float:
 	var target: float = SLEEP_TIMES[which] * 60.0
 	var now := WorldClock.minutes
 	var mins := target - now
@@ -134,7 +135,7 @@ func sleep_until(which: String) -> float:
 	var fed_factor := 0.5 + 0.5 * fullness / 100.0
 	var bag := 1.4 if GameState.has_gear(&"sleeping_bag") else 1.0
 	if enabled:
-		energy = minf(100.0, energy + mins / 60.0 * 10.0 * fed_factor * bag)
+		energy = minf(100.0, energy + mins / 60.0 * 10.0 * fed_factor * bag * shelter)
 	WorldClock.advance(mins)
 	_last_abs = now_abs()
 	if enabled:

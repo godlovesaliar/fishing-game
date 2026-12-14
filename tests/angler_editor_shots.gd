@@ -67,9 +67,8 @@ func _run() -> void:
 	_expect(not t.visible, "the menu hides behind it")
 	_expect(_focused() == "Body", "Body has focus first (%s)" % _focused())
 	await _shot("open")
-	await _press("ui_down")
-	await _press("ui_down")
-	await _press("ui_down")
+	for i in 4:
+		await _press("ui_down")
 	_expect(_focused() == "Hair", "down to Hair (%s)" % _focused())
 	var before: String = ed.look.hair
 	await _press("ui_right")
@@ -86,12 +85,8 @@ func _run() -> void:
 	_expect(ed.look.top == "Tee", "Left from Flannel is the T-shirt (%s)" % ed.look.top)
 	await _press("interact")
 	await _shot("shirt")
-	await _press("ui_up")
-	await _press("ui_up")
-	await _press("ui_up")
-	await _press("ui_up")
-	await _press("ui_up")
-	await _press("ui_up")
+	for i in 7:
+		await _press("ui_up")
 	_expect(_focused() == "Body", "up to Body (%s)" % _focused())
 	await _press("ui_right")
 	_expect(ed.look.body == "f", "Right makes the body female")

@@ -98,6 +98,10 @@ func prompts() -> Array:
 		p2.append(["interact", "Board boat"])
 	elif player.near_shop():
 		p2.append(["interact", "Bait shop"])
+	elif player.world_action.is_valid():
+		var t: Dictionary = player.world_action.call()
+		if not t.is_empty():
+			p2.append(["interact", String(t.label)])
 	p2.append(["tackle", "Tackle"])
 	p2.append(["camp", "Camp"])
 	return p2

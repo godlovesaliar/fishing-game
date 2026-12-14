@@ -1,0 +1,523 @@
+class_name HomeProps
+extends Node3D
+## What the home base loop puts in the 3D world (autoload/home_base.gd): stones and
+## sticks to pick up, logs and stumps where trees came down, the axe in its stump on the
+## island, the dumpster by the bait shack, the jam in the Shawmut culvert, fire rings and
+## the fire, your tent, and the home you build up from it (platform, shack, cabin) with
+## its woodpile. Pickups are kept by id and only added or removed as they change.
+
+const STONE := Color(0.5, 0.49, 0.46)
+const BARK := Color(0.36, 0.28, 0.2)
+const WOOD := Color(0.62, 0.5, 0.34)       # cut ends, split wood
+const STICK := Color(0.4, 0.32, 0.22)
+const CANVAS := Color(0.24, 0.4, 0.28)     # the tent (as before)
+const TARP := Color(0.3, 0.38, 0.46)
+const ROOF := Color(0.33, 0.27, 0.22)
+const DUMPSTER := Color(0.2, 0.33, 0.24)
+
+var w: IsoWorld
+var _items := {}          # id -> Node3D: pickups, stumps, dropped logs and junk
+var _built: Node3D        # rings, fire, tent, home, woodpile (rebuilt on change)
+var _fixed: Node3D        # dumpster (with what's in it), the culvert jam, the axe stump
+var _flames: Array[MeshInstance3D] = []
+var _fire_light: OmniLight3D
+var _t := 0.0
+var _mats := {}
+var _felled_n := 0
+
+
+func build(world: IsoWorld) -> void:
+	w = world
+	HomeBase.world_changed.connect(refresh)
+	HomeBase.changed.connect(_refresh_built)
+	Camp.camp_moved.connect(_refresh_built)
+	refresh()
+
+
+func refresh() -> void:
+	if w == null:
+		return
+	_sync_items()
+	_refresh_fixed()
+	_refresh_built()
+	# shore junk drawn by the pond's content: hide what you've picked up
+	if w.content:
+		for id in w.content.junk_nodes:
+			var gone := HomeBase.taken.has(id) or HomeBase.dumped.has(id) or HomeBase._in_haul(id)
+			(w.content.junk_nodes[id] as Node3D).visible = not gone
+
+
+func _mat(c: Color) -> StandardMaterial3D:
+	if not _mats.has(c):
+		_mats[c] = w._mat(SeasonLook.snowed(w.pal, c, 0.25))
+	return _mats[c]
+
+
+func _ground(p: Vector2) -> Vector3:
+	return Vector3(p.x, w.ground_h(p.x, p.y), p.y)
+
+
+# ------------------------------------------------------------ pickups
+
+func _sync_items() -> void:
+	var want := {}
+	for s in HomeBase.stones:
+		if not HomeBase.taken.has(s.id):
+			want[s.id] = [_stones, s.pos, int(s.n)]
+	for s in HomeBase.sticks:
+		if not HomeBase.sticks_taken.has(s.id):
+			want[s.id] = [_sticks, s.pos, int(s.n)]
+	for dr in HomeBase.dropped:
+		want[dr.id] = [_log if dr.kind == "log" else _junk, Vector2(dr.x, dr.y), String(dr.kind)]
+	var k := 0
+	for f in HomeBase.felled:
+		want["stump%d" % k] = [_stump, Vector2(float(f[0]), float(f[1])), 0]
+		k += 1
+	for id in _items.keys():
+		if not want.has(id):
+			(_items[id] as Node3D).queue_free()
+			_items.erase(id)
+	for id in want:
+		if _items.has(id):
+			continue
+		var spec: Array = want[id]
+		var n: Node3D = (spec[0] as Callable).call(spec[1], spec[2])
+		n.set_meta("home", id)
+		add_child(n)
+		_items[id] = n
+	if w.trees and HomeBase.felled.size() != _felled_n:
+		_felled_n = HomeBase.felled.size()
+		w.trees.fell(HomeBase.felled)
+
+
+func _rock(parent: Node3D, at: Vector3, r: float, rng: RandomNumberGenerator) -> void:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = r
+	sm.height = r * 1.4
+	sm.radial_segments = 6
+	sm.rings = 3
+	mi.mesh = sm
+	mi.scale = Vector3(rng.randf_range(1.0, 1.4), rng.randf_range(0.55, 0.8), 1.0)
+	mi.rotation.y = rng.randf() * TAU
+	mi.position = at + Vector3(0, r * 0.35, 0)
+	mi.material_override = _mat(STONE.lerp(Color(0.42, 0.4, 0.36), rng.randf()))
+	parent.add_child(mi)
+
+
+func _stones(p: Vector2, n: int) -> Node3D:
+	var root := Node3D.new()
+	root.position = _ground(p)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(p)
+	for i in n + 1:
+		_rock(root, Vector3(rng.randf_range(-0.08, 0.08), 0, rng.randf_range(-0.08, 0.08)), rng.randf_range(0.04, 0.065), rng)
+	return root
+
+
+## A round piece of wood: radius, length, lying along local x.
+func _wood(parent: Node3D, at: Vector3, r: float, length: float, yaw: float, col: Color, tilt := 0.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = r
+	cm.bottom_radius = r * 1.08
+	cm.height = length
+	cm.radial_segments = 7
+	cm.rings = 1
+	mi.mesh = cm
+	mi.material_override = _mat(col)
+	mi.position = at
+	mi.rotation = Vector3(tilt, yaw, PI / 2)
+	parent.add_child(mi)
+	return mi
+
+
+func _sticks(p: Vector2, n: int) -> Node3D:
+	var root := Node3D.new()
+	root.position = _ground(p)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(p) + 7
+	for i in n + 1:
+		_wood(root, Vector3(rng.randf_range(-0.06, 0.06), 0.015 + i * 0.012, rng.randf_range(-0.06, 0.06)), 0.011, rng.randf_range(0.3, 0.45), rng.randf() * TAU, STICK.lightened(rng.randf() * 0.15))
+	return root
+
+
+func _log(p: Vector2, _kind: String) -> Node3D:
+	var root := Node3D.new()
+	root.position = _ground(p)
+	root.rotation.y = float(hash(p) % 628) / 100.0
+	_wood(root, Vector3(0, 0.07, 0), 0.07, 0.75, 0.0, BARK)
+	for s in [-1.0, 1.0]:   # the sawn ends
+		var cap := _wood(root, Vector3(s * 0.376, 0.07, 0), 0.066, 0.006, 0.0, WOOD)
+		cap.material_override = _mat(WOOD)
+	return root
+
+
+func _junk(p: Vector2, kind: String) -> Node3D:
+	var n := PondContent.junk_model(kind)
+	n.position = _ground(p)
+	n.rotation.y = float(hash(p) % 628) / 100.0
+	return n
+
+
+func _stump(p: Vector2, _n: int) -> Node3D:
+	var root := Node3D.new()
+	root.position = _ground(p)
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.075
+	cm.bottom_radius = 0.1
+	cm.height = 0.12
+	cm.radial_segments = 8
+	cm.rings = 1
+	var mi := MeshInstance3D.new()
+	mi.mesh = cm
+	mi.position.y = 0.06
+	mi.material_override = _mat(BARK)
+	root.add_child(mi)
+	var top := MeshInstance3D.new()
+	var tm := CylinderMesh.new()
+	tm.top_radius = 0.07
+	tm.bottom_radius = 0.07
+	tm.height = 0.01
+	tm.radial_segments = 8
+	top.mesh = tm
+	top.position.y = 0.121
+	top.material_override = _mat(WOOD)
+	root.add_child(top)
+	return root
+
+
+# ------------------------------------------------------------ fixed places
+
+func _refresh_fixed() -> void:
+	if _fixed:
+		_fixed.queue_free()
+	_fixed = Node3D.new()
+	add_child(_fixed)
+	if HomeBase.dumpster_pos != Vector2.INF:
+		_dumpster(HomeBase.dumpster_pos)
+	if HomeBase.axe_pos != Vector2.INF:
+		_axe_stump(HomeBase.axe_pos, not HomeBase.has_axe)
+	if HomeBase.culvert_pos != Vector2.INF and not HomeBase.culvert_clear:
+		_jam(HomeBase.culvert_pos)
+
+
+## A front-load dumpster: steel box, two lids (one propped), forklift pockets; what's been
+## dumped heaps up over the rim as the cleanup goes on.
+func _dumpster(p: Vector2) -> void:
+	var root := Node3D.new()
+	root.position = _ground(p)
+	_fixed.add_child(root)
+	w._box(root, Vector3(1.1, 0.5, 0.62), Vector3(0, 0.27, 0), DUMPSTER)
+	w._box(root, Vector3(1.14, 0.05, 0.66), Vector3(0, 0.5, 0), DUMPSTER.darkened(0.2))   # rim
+	for s in [-0.3, 0.3]:
+		w._box(root, Vector3(0.14, 0.06, 0.66), Vector3(s, 0.14, 0), DUMPSTER.darkened(0.35))   # fork pockets
+	var lid := w._box(root, Vector3(0.54, 0.03, 0.66), Vector3(-0.28, 0.54, 0), Color(0.12, 0.13, 0.12))
+	lid.rotation.z = 0.04
+	var open := w._box(root, Vector3(0.54, 0.03, 0.66), Vector3(0.28, 0.62, -0.28), Color(0.12, 0.13, 0.12))
+	open.rotation.x = -1.2   # propped back
+	# what's in it so far
+	var n := HomeBase.dumped.size()
+	var kinds := ["tire", "bucket", "board", "bottle", "boot", "cart"]
+	for i in mini(n, 9):
+		var j := PondContent.junk_model(kinds[i % kinds.size()])
+		# heaped in the open half, rising over the rim as it fills
+		j.position = Vector3(0.1 + (i % 3) * 0.13, 0.4 + (i / 3) * 0.07, ((i * 37) % 5) * 0.09 - 0.18)
+		j.rotation.y = i * 1.3
+		root.add_child(j)
+
+
+## The old axe left in a chopping stump by the island's fire ring.
+func _axe_stump(p: Vector2, with_axe: bool) -> void:
+	var root := Node3D.new()
+	root.position = _ground(p)
+	root.rotation.y = 0.6
+	_fixed.add_child(root)
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.12
+	cm.bottom_radius = 0.15
+	cm.height = 0.22
+	cm.radial_segments = 9
+	var st := MeshInstance3D.new()
+	st.mesh = cm
+	st.position.y = 0.11
+	st.material_override = _mat(BARK.darkened(0.1))
+	root.add_child(st)
+	var top := MeshInstance3D.new()
+	var tm := CylinderMesh.new()
+	tm.top_radius = 0.115
+	tm.bottom_radius = 0.115
+	tm.height = 0.01
+	tm.radial_segments = 9
+	top.mesh = tm
+	top.position.y = 0.221
+	top.material_override = _mat(WOOD.darkened(0.15))
+	root.add_child(top)
+	if not with_axe:
+		return
+	var axe := Node3D.new()
+	axe.position = Vector3(0.02, 0.23, 0)
+	axe.rotation.z = -0.5   # bitten into the top, handle up at an angle
+	root.add_child(axe)
+	w._box(axe, Vector3(0.11, 0.055, 0.018), Vector3(-0.02, 0.0, 0), Color(0.3, 0.3, 0.32))      # head
+	w._box(axe, Vector3(0.02, 0.4, 0.022), Vector3(0.03, 0.2, 0), Color(0.62, 0.46, 0.28))       # hickory handle
+
+
+## Logs, branches and trash wedged in the mouth of the culvert.
+func _jam(p: Vector2) -> void:
+	var root := Node3D.new()
+	root.position = Vector3(p.x, 0.0, p.y)
+	root.rotation.y = 0.8
+	_fixed.add_child(root)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1132
+	for i in 6:
+		_wood(root, Vector3(rng.randf_range(-0.3, 0.3), 0.02 + i * 0.015, rng.randf_range(-0.35, 0.35)), rng.randf_range(0.04, 0.07), rng.randf_range(0.6, 1.0), rng.randf_range(-0.6, 0.6), BARK.darkened(0.2), rng.randf_range(-0.2, 0.2))
+	for i in 10:
+		_wood(root, Vector3(rng.randf_range(-0.45, 0.45), 0.04, rng.randf_range(-0.45, 0.45)), 0.012, rng.randf_range(0.3, 0.5), rng.randf() * TAU, STICK.darkened(0.2), rng.randf_range(-0.4, 0.4))
+	for kind in ["bottle", "bucket", "bottle"]:
+		var j := PondContent.junk_model(kind)
+		j.position = Vector3(rng.randf_range(-0.3, 0.3), 0.0, rng.randf_range(-0.3, 0.3))
+		root.add_child(j)
+	var bag := MeshInstance3D.new()
+	var bm := SphereMesh.new()
+	bm.radius = 0.09
+	bm.height = 0.1
+	bag.mesh = bm
+	bag.material_override = w._mat(Color(0.07, 0.07, 0.08), 0.25)
+	bag.position = Vector3(0.15, 0.04, -0.2)
+	root.add_child(bag)
+
+
+# ------------------------------------------------------------ camp and home
+
+## Where a ring sits on its tile (as the island's always has).
+static func ring_pos(t: Vector2i) -> Vector2:
+	return Vector2(t) + Vector2(1.0, 0.9)
+
+
+func _refresh_built() -> void:
+	if w == null:
+		return
+	if _built:
+		_built.queue_free()
+	_flames.clear()
+	_fire_light = null
+	_built = Node3D.new()
+	add_child(_built)
+	for g in HomeBase.rings:
+		_ring(ring_pos(g))
+	var home := HomeBase.home_tile
+	var lvl := HomeBase.home_level
+	if HomeBase.has_home():
+		var at := Vector2(home) + Vector2(0.15, 0.2)   # (as the tent always stood)
+		match lvl:
+			1:
+				_platform(at)
+			2:
+				_shack(at)
+			3:
+				_cabin(at)
+		_woodpile(Vector2(home) + Vector2(1.75, -0.45))
+	if Camp.has_camp():
+		var tent_home := HomeBase.has_home() and Camp.camp_tile == home and lvl >= 1
+		if not (tent_home and lvl >= 2):
+			_tent(Vector2(Camp.camp_tile) + Vector2(0.15, 0.2), 0.11 if tent_home else 0.0)
+	if HomeBase.fire_lit():
+		if lvl >= 3 and HomeBase.fire_tile == home:
+			_hearth_glow(Vector2(home) + Vector2(0.15, 0.2))
+		else:
+			_fire(ring_pos(HomeBase.fire_tile))
+
+
+func _ring(p: Vector2) -> void:
+	var c := _ground(p)
+	for i in 8:
+		var a := TAU * i / 8.0
+		var st := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.05
+		sm.height = 0.07
+		sm.radial_segments = 5
+		sm.rings = 2
+		st.mesh = sm
+		st.material_override = _mat(STONE)
+		st.position = c + Vector3(cos(a) * 0.16, 0.03, sin(a) * 0.16)
+		_built.add_child(st)
+
+
+func _tent(p: Vector2, lift: float) -> void:
+	var tent := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(0.9, 0.6, 1.1)
+	tent.mesh = pm
+	tent.material_override = _mat(CANVAS)
+	tent.position = _ground(p) + Vector3(0, 0.3 + lift, 0)
+	tent.rotation.y = 0.4
+	_built.add_child(tent)
+	if Angler.CRISP:
+		w._occlude(tent)
+
+
+## Five logs side by side, notched onto two sleepers: the tent goes up a hand off the mud.
+func _platform(p: Vector2) -> void:
+	var root := Node3D.new()
+	root.position = _ground(p)
+	root.rotation.y = 0.4
+	_built.add_child(root)
+	for z in [-0.45, 0.45]:
+		_wood(root, Vector3(0, 0.04, z), 0.045, 1.1, 0.0, BARK.darkened(0.15))
+	for i in 7:
+		_wood(root, Vector3(-0.48 + i * 0.16, 0.1, 0), 0.07, 1.25, PI / 2, BARK.lightened((i % 2) * 0.06))
+
+
+## Log half-walls on three sides and a tarp roof on poles.
+func _shack(p: Vector2) -> void:
+	var root := Node3D.new()
+	root.position = _ground(p)
+	root.rotation.y = 0.4
+	_built.add_child(root)
+	_platform_in(root)
+	for row in 4:
+		var y := 0.2 + row * 0.13
+		_wood(root, Vector3(0, y, -0.6), 0.065, 1.4, 0.0, BARK.lightened((row % 2) * 0.05))            # back
+		for s in [-0.66, 0.66]:
+			_wood(root, Vector3(s, y + 0.065, -0.05), 0.065, 1.2, PI / 2, BARK.lightened(((row + 1) % 2) * 0.05))   # sides
+	for x in [-0.66, 0.66]:
+		w._box(root, Vector3(0.05, 1.05, 0.05), Vector3(x, 0.55, 0.55), STICK)   # front poles
+	var tarp := w._box(root, Vector3(1.6, 0.025, 1.45), Vector3(0, 0.98, -0.02), TARP)
+	tarp.rotation.x = 0.22   # sheds rain off the back
+	w._box(root, Vector3(1.0, 0.04, 0.5), Vector3(0, 0.2, -0.25), Color(0.5, 0.36, 0.26))   # bedroll
+
+
+func _platform_in(root: Node3D) -> void:
+	for i in 9:
+		_wood(root, Vector3(-0.64 + i * 0.16, 0.08, -0.05), 0.07, 1.25, PI / 2, BARK.lightened((i % 2) * 0.06))
+
+
+## A log cabin: walls of stacked logs, a gable roof, a door, a window, and a stone chimney.
+func _cabin(p: Vector2) -> void:
+	var root := Node3D.new()
+	root.position = _ground(p)
+	root.rotation.y = 0.4
+	_built.add_child(root)
+	var wx := 0.85
+	var wz := 0.7
+	for row in 8:
+		var y := 0.07 + row * 0.12
+		var shade := BARK.lightened((row % 2) * 0.05)
+		_wood(root, Vector3(0, y, -wz), 0.065, wx * 2.0 + 0.2, 0.0, shade)
+		_wood(root, Vector3(0, y, wz), 0.065, wx * 2.0 + 0.2, 0.0, shade)
+		for s in [-wx, wx]:
+			_wood(root, Vector3(s, y + 0.06, 0), 0.065, wz * 2.0 + 0.2, PI / 2, BARK.lightened(((row + 1) % 2) * 0.05))
+	var roof := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(wz * 2.0 + 0.5, 0.62, wx * 2.0 + 0.45)
+	roof.mesh = pm
+	roof.material_override = _mat(ROOF)
+	roof.rotation.y = PI / 2
+	roof.position = Vector3(0, 1.0 + 0.31, 0)
+	root.add_child(roof)
+	# gable ends: a triangle of short logs is too fussy at this size, so boards
+	var gable := MeshInstance3D.new()
+	var gm := PrismMesh.new()
+	gm.size = Vector3(wz * 2.0, 0.56, wx * 2.0 - 0.02)
+	gable.mesh = gm
+	gable.material_override = _mat(BARK.lightened(0.1))
+	gable.rotation.y = PI / 2
+	gable.position = Vector3(0, 1.0 + 0.28, 0)
+	root.add_child(gable)
+	w._box(root, Vector3(0.34, 0.62, 0.04), Vector3(0.2, 0.33, wz + 0.07), Color(0.25, 0.17, 0.11))   # door
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.3, 0.38, 0.42)
+	glass.emission_enabled = true
+	glass.emission = Color(1.0, 0.72, 0.4)
+	glass.emission_energy_multiplier = 1.4 if HomeBase.fire_lit() and HomeBase.fire_tile == HomeBase.home_tile else 0.0
+	var win := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.3, 0.24, 0.04)
+	win.mesh = bm
+	win.material_override = glass
+	win.position = Vector3(-0.42, 0.6, wz + 0.07)
+	root.add_child(win)
+	# fieldstone chimney up the end wall
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 31
+	for k in 11:
+		w._box(root, Vector3(0.36 - k * 0.012, 0.13, 0.36 - k * 0.012), Vector3(-wx - 0.2, 0.07 + k * 0.13, 0), STONE.lerp(Color(0.42, 0.4, 0.36), rng.randf()))
+	if Angler.CRISP:
+		w._occlude(root)
+
+
+## Whatever's on the woodpile: logs stacked between stakes, the stones, a bundle of sticks.
+func _woodpile(p: Vector2) -> void:
+	var root := Node3D.new()
+	root.position = _ground(p)
+	root.rotation.y = 0.4
+	_built.add_child(root)
+	var logs := mini(int(HomeBase.pile.logs), 15)
+	var i := 0
+	var row := 0
+	while i < logs:
+		var per := 5 - row
+		for k in mini(per, logs - i):
+			_wood(root, Vector3(0, 0.07 + row * 0.125, -0.28 + k * 0.14 + row * 0.07), 0.065, 0.7, 0.0, BARK.lightened((k % 2) * 0.05))
+			i += 1
+		row += 1
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	for k in mini(int(HomeBase.pile.stones), 14):
+		_rock(root, Vector3(0.55 + rng.randf_range(-0.14, 0.14), 0, 0.2 + rng.randf_range(-0.14, 0.14)), rng.randf_range(0.045, 0.065), rng)
+	for k in mini(int(HomeBase.pile.sticks), 10):
+		_wood(root, Vector3(0.5, 0.02 + k * 0.012, -0.3 + rng.randf_range(-0.04, 0.04)), 0.011, 0.42, rng.randf_range(-0.2, 0.2), STICK)
+
+
+## A fire of sticks in the ring: a little tepee and flames that lick about, lighting the camp.
+func _fire(p: Vector2) -> void:
+	var c := _ground(p)
+	for k in 5:
+		var a := TAU * k / 5.0 + 0.3
+		var stick := _wood(_built, c + Vector3(cos(a) * 0.06, 0.07, sin(a) * 0.06), 0.014, 0.2, -a, STICK.darkened(0.3))
+		stick.rotation = Vector3(0, -a, PI / 2 - 1.0)
+	for k in 3:
+		var f := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.0
+		cm.bottom_radius = 0.085 - k * 0.018
+		cm.height = 0.3 - k * 0.06
+		cm.radial_segments = 6
+		f.mesh = cm
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = [Color(1.0, 0.55, 0.15), Color(1.0, 0.75, 0.3), Color(1.0, 0.92, 0.6)][k]
+		f.material_override = m
+		f.position = c + Vector3(0, 0.06 + cm.height * 0.5, 0)
+		f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_built.add_child(f)
+		_flames.append(f)
+	_fire_light = OmniLight3D.new()
+	_fire_light.light_color = Color(1.0, 0.62, 0.3)
+	_fire_light.omni_range = 3.2
+	_fire_light.position = c + Vector3(0, 0.3, 0)
+	_built.add_child(_fire_light)
+
+
+func _hearth_glow(p: Vector2) -> void:
+	_fire_light = OmniLight3D.new()
+	_fire_light.light_color = Color(1.0, 0.62, 0.3)
+	_fire_light.omni_range = 2.2
+	_fire_light.position = _ground(p) + Vector3(0, 0.5, 0.5)
+	_built.add_child(_fire_light)
+
+
+func _process(dt: float) -> void:
+	_t += dt
+	if HomeBase.fire_lit() != (_fire_light != null):
+		_refresh_built()   # burned down (or lit elsewhere)
+	if _fire_light:
+		var night := 1.0 - WorldClock.daylight()
+		_fire_light.light_energy = (0.35 + night * 1.5) * (0.85 + 0.15 * sin(_t * 11.0) * sin(_t * 7.3))
+	for i in _flames.size():
+		var f := _flames[i]
+		f.scale = Vector3(1.0, 0.8 + 0.3 * absf(sin(_t * (6.0 + i * 2.3) + i)), 1.0)
+		f.rotation.y = _t * (1.5 + i)

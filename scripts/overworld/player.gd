@@ -32,6 +32,10 @@ var sprite: Sprite2D
 ## Optional: returns the mouse aim point in map pixels (the 3D view sets this).
 var aim_target: Callable
 var busy_t := 0.0
+## The nearest thing to do in the world on foot (picking up, chopping, dumping junk):
+## returns {label, ...} or {}; `world_do` does it. Set by main (HomeBase).
+var world_action: Callable
+var world_do: Callable
 var jogging := false
 var _cast_armed := false
 
@@ -211,6 +215,10 @@ func _interact() -> void:
 		toast.emit("Aboard the %s. Steer with %s." % [boat.display_name, GameInput.name_of("move")])
 	elif near_shop():
 		shop_requested.emit()
+	elif world_action.is_valid():
+		var t: Dictionary = world_action.call()
+		if not t.is_empty():
+			world_do.call(t)
 
 
 func _leave_boat() -> void:

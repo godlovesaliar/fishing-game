@@ -54,6 +54,10 @@ var _batches := {}       # mesh key -> {"x": [Transform3D], "c": [Color]}
 var _levels: Array = [[], []]   # the MultiMeshInstance3Ds of each level of detail
 var _rng := RandomNumberGenerator.new()
 var _stands := FastNoiseLite.new()
+## Every tree (not the shrubs) by its tile, for chopping: tile -> [Vector2 (x, z)].
+var tree_spots := {}
+var _registering := true
+var _felled := {}          # snapped spot -> true: trees cut down (HomeBase.felled)
 
 
 func build(w: IsoWorld) -> void:
@@ -94,6 +98,7 @@ func _add_shadows() -> void:
 			xs.append(Transform3D(x.basis.scaled(Vector3(SHADOW_SHRINK, 0.92, SHADOW_SHRINK)), x.origin))
 		_spawn(_meshes[key][2], xs, _batches[key]["c"], SHADOW_CHUNK, -1)
 	_batches.clear()
+	_hide_felled()
 
 
 func _process(dt: float) -> void:
@@ -239,7 +244,9 @@ func sample_tile(t: Vector2i) -> Array:
 	var keep_state := _rng.state
 	_batches = {}
 	_rng.seed = hash(t)
+	_registering = false
 	_plant_tile(t.x, t.y, float(world.pal["snow"]) > 0.5)
+	_registering = true
 	var out: Array = []
 	for key in _batches:
 		for i in _batches[key]["x"].size():
@@ -310,6 +317,11 @@ func _add(key: String, p: Vector3, size: Vector3, leaf: Color) -> void:
 	if not _batches.has(key):
 		_batches[key] = {"x": [], "c": []}
 	_batches[key]["x"].append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(size), p))
+	if _registering and not key.begins_with("Shrub"):
+		var tk := Vector2i(floori(p.x), floori(p.z))
+		if not tree_spots.has(tk):
+			tree_spots[tk] = []
+		tree_spots[tk].append(Vector2(p.x, p.z))
 	_batches[key]["c"].append(Color(leaf.r, leaf.g, leaf.b, _rng.randf()))
 
 
@@ -344,3 +356,45 @@ func _spawn(mesh: Mesh, xforms: Array, colors: Array, chunk: float, level: int) 
 		add_child(mmi)
 		if level >= 0:
 			_levels[level].append(mmi)
+
+
+# ------------------------------------------------------------ chopping
+
+static func _key(p: Vector2) -> Vector2i:
+	return Vector2i(roundi(p.x * 100.0), roundi(p.y * 100.0))
+
+
+## The standing tree nearest a point (tiles), or Vector2.INF if none is within reach.
+func nearest_tree(at: Vector2, reach: float) -> Vector2:
+	var best := Vector2.INF
+	var best_d := reach
+	var t0 := Vector2i(floori(at.x), floori(at.y))
+	var r := ceili(reach)
+	for dy in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			for p: Vector2 in tree_spots.get(t0 + Vector2i(dx, dy), []):
+				var d := at.distance_to(p)
+				if d <= best_d and not _felled.has(_key(p)):
+					best_d = d
+					best = p
+	return best
+
+
+## Cuts trees down: every model of them (both levels of detail and the shadow) goes.
+func fell(spots: Array) -> void:
+	for p in spots:
+		_felled[_key(Vector2(float(p[0]) if p is Array else p.x, float(p[1]) if p is Array else p.y))] = true
+	_hide_felled()
+
+
+func _hide_felled() -> void:
+	if _felled.is_empty():
+		return
+	for c in get_children():
+		if not c is MultiMeshInstance3D:
+			continue
+		var mm := (c as MultiMeshInstance3D).multimesh
+		for i in mm.instance_count:
+			var x := mm.get_instance_transform(i)
+			if x.basis.x.length_squared() > 0.0 and _felled.has(_key(Vector2(x.origin.x, x.origin.z))):
+				mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ZERO), x.origin))

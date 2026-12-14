@@ -586,8 +586,28 @@ HEAD_E = 0.92
 HEAD_W = {"Head": 1}
 
 
+def _table_smooth(tab, z):
+    """Like _table, but through the rows on a smooth (Catmull-Rom) curve, so lofts built
+    from it shade without bands at each row."""
+    if z <= tab[0][0]:
+        return tab[0][1:]
+    if z >= tab[-1][0]:
+        return tab[-1][1:]
+    i = max(k for k in range(len(tab) - 1) if tab[k][0] <= z)
+    p0, p1, p2, p3 = tab[max(i - 1, 0)], tab[i], tab[i + 1], tab[min(i + 2, len(tab) - 1)]
+    t = (z - p1[0]) / (p2[0] - p1[0])
+    out = []
+    for j in (1, 2, 3):
+        # tangents scaled to each segment's length (rows are unevenly spaced)
+        m1 = (p2[j] - p0[j]) / (p2[0] - p0[0]) * (p2[0] - p1[0]) if p0 is not p1 else p2[j] - p1[j]
+        m2 = (p3[j] - p1[j]) / (p3[0] - p1[0]) * (p2[0] - p1[0]) if p3 is not p2 else p2[j] - p1[j]
+        t2, t3 = t * t, t * t * t
+        out.append((2 * t3 - 3 * t2 + 1) * p1[j] + (t3 - 2 * t2 + t) * m1 + (-2 * t3 + 3 * t2) * p2[j] + (t3 - t2) * m2)
+    return tuple(out)
+
+
 def head_dims(z):
-    cy, ra, rb = _table(HEAD, z)
+    cy, ra, rb = _table_smooth(HEAD, z)
     if BODY["sex"] == "f":                     # a touch smaller, with a narrower jaw
         jaw = 1.0 - 0.08 * smooth(1.68, 1.585, z)
         ra *= 0.965 * jaw
@@ -611,7 +631,8 @@ def head_pt(a, z, m=0.0):
     cy, ra, rb = head_dims(z)
     th = 2 * math.pi * a
     ca, sa = math.cos(th), math.sin(th)
-    return Vector((math.copysign(abs(ca) ** HEAD_E, ca) * (ra + m), cy + math.copysign(abs(sa) ** HEAD_E, sa) * (rb + m), z))
+    q = Vector((math.copysign(abs(ca) ** HEAD_E, ca) * (ra + m), cy + math.copysign(abs(sa) ** HEAD_E, sa) * (rb + m), z))
+    return face_mod(q)
 
 
 def side_shade(depth=0.16, width=0.07):
@@ -650,60 +671,228 @@ def grid(strip):
 
 # ---------------------------------------------------------------- skin
 
-def build_head(M, female=False):
-    t = Tex("tex_head_f" if female else "tex_head_m", 256, SKIN)
-    p = Part("Head_Female" if female else "Head_Male")
+# The face. Features sit at life size (eyes 3 cm across, 6.4 cm apart), shaped in
+# the mesh (brow, sockets, cheekbones, nose, lips, chin) and painted softly; the
+# skin shader reads this texture with smooth filtering.
+EYE_Z, EYE_X = 1.690, 0.032
+BROW_Z = 1.706
+NOSE_Z = 1.635          # the base of the nose
+MOUTH_Z = 1.607         # where the lips meet
+
+
+def gs(x, c, s):
+    """A soft bump: 1 at c, falling off over s. Works on floats and numpy arrays."""
+    return np.exp(-((x - c) / s) ** 2)
+
+
+def ss(a, b, x):
+    """numpy smoothstep: 0 at a, 1 at b (either way round)."""
+    t = np.clip((x - a) / (b - a), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def face_d(x, z):
+    """How far the face stands out (m, forward) from the plain head at side offset x, height z."""
+    f = BODY["sex"] == "f"
+    ax = abs(x)
+    d = (0.0035 if f else 0.0055) * gs(z, BROW_Z - 0.001, 0.007) * gs(x, 0.0, 0.050)       # brow ridge
+    d -= 0.0055 * gs(ax, EYE_X, 0.016) * gs(z, EYE_Z, 0.010)                                 # eye sockets
+    d += 0.0025 * gs(ax, EYE_X, 0.010) * gs(z, EYE_Z - 0.001, 0.006)                         # the eyes in them
+    d += 0.0035 * gs(ax, 0.047, 0.016) * gs(z, 1.664, 0.012)                                 # cheekbones
+    d += 0.0045 * gs(x, 0.0, 0.021) * gs(z, MOUTH_Z, 0.011)                                  # lips and teeth
+    d -= 0.0015 * gs(x, 0.0, 0.016) * gs(z, 1.591, 0.004)                                    # under the lip
+    d += (0.0040 if f else 0.0060) * gs(x, 0.0, 0.019) * gs(z, 1.572, 0.011)                 # chin
+    return d
+
+
+def face_mod(p, a=None):
+    """Pushes a point on the front of the head out by face_d."""
+    cy = head_dims(p.z)[0]
+    if p.y < cy:
+        k = smooth(cy, cy - 0.04, p.y)
+        p = Vector((p.x, p.y - face_d(p.x, p.z) * k, p.z))
+    return p
+
+
+def face_y(z):
+    """y of the face's centre line at height z."""
+    return head_front(z) - face_d(0.0, z)
+
+
+def _head_zs():
+    zs = [z for z, _, _, _ in HEAD]
+    for z in np.arange(1.557, 1.735, 0.004):
+        if min(abs(z - h) for h in zs) > 0.0015:
+            zs.append(float(z))
+    return sorted(zs)
+
+
+class FacePaint:
+    """Paints on the head strip in face measurements: X (m, + is the angler's left), Z (m)."""
+
+    def __init__(self, strip):
+        self.s = strip
+        xs, ys = strip._grids()
+        A = (xs - strip.x0 - 0.25) / (strip.w - 0.5)
+        C = np.interp((ys - strip.y0 - 0.5) / (strip.h - 1), strip.ts, strip.keys)
+        ra = np.array([head_dims(float(c))[1] for c in C[:, 0]])[:, None]
+        th = 2 * np.pi * A
+        ca = np.cos(th)
+        self.X = np.sign(ca) * np.abs(ca) ** HEAD_E * ra
+        self.Z = np.broadcast_to(C, self.X.shape)
+        self.front = ss(0.0, -0.4, np.sin(th)) * np.ones_like(self.X)
+        self.AX = np.abs(self.X)
+        sl = (slice(strip.y0, strip.y0 + strip.h), slice(strip.x0, strip.x0 + strip.w))
+        self.rgb = strip.tex.a[sl]
+        self.alpha = strip.tex.m[sl]
+
+    def mul(self, k):
+        """k: 0..1 darkening (scalar per pixel), only on the face side."""
+        self.rgb *= (1.0 - k * self.front)[..., None]
+
+    def blend(self, col, k, fixed=False):
+        k = (k * self.front)[..., None]
+        self.rgb[:] = self.rgb * (1.0 - k) + np.array(col) * k
+        if fixed:
+            self.alpha[:] = np.minimum(self.alpha, 1.0 - (1.0 - FIXED) * k[..., 0])
+
+
+def seg_dist(X, Z, p0, p1):
+    d = np.array(p1) - np.array(p0)
+    L = float(d @ d)
+    u = np.clip(((X - p0[0]) * d[0] + (Z - p0[1]) * d[1]) / L, 0.0, 1.0)
+    return np.hypot(X - (p0[0] + u * d[0]), Z - (p0[1] + u * d[1]))
+
+
+def paint_face_shading(fp, female, plain=False):
+    """Light and shade that every face gets, the plain one too."""
+    X, Z, AX = fp.X, fp.Z, fp.AX
+    fp.mul((0.07 if plain else 0.13) * gs(AX, 0.030, 0.017) * gs(Z, EYE_Z + 0.002, 0.008))   # sockets under the brow
+    fp.mul(0.06 * gs(AX, 0.034, 0.014) * gs(Z, EYE_Z - 0.009, 0.004))                     # under the eyes
+    fp.mul(0.08 * gs(AX, 0.013, 0.005) * gs(Z, 1.665, 0.018))                             # beside the nose
+    fp.mul(0.10 * gs(Z, NOSE_Z - 0.003, 0.003) * gs(X, 0.0, 0.016))                       # the nose's shadow
+    fold = seg_dist(AX, Z, (0.019, NOSE_Z + 0.004), (0.028, MOUTH_Z - 0.003))
+    if plain:
+        return
+    fp.mul((0.035 if female else 0.05) * gs(fold, 0.0, 0.0022))                            # smile lines
+    fp.mul(0.05 * gs(AX, 0.0045, 0.0018) * ss(MOUTH_Z + 0.004, MOUTH_Z + 0.008, Z) * ss(NOSE_Z, NOSE_Z - 0.004, Z))   # philtrum
+    fp.mul(0.10 * gs(Z, 1.591, 0.004) * gs(X, 0.0, 0.014))                                # under the lower lip
+    fp.mul(0.06 * gs(AX, 0.050, 0.012) * gs(Z, 1.640, 0.014))                             # under the cheekbones
+    blush = (0.93, 0.56, 0.50)
+    fp.blend(blush, (0.16 if female else 0.07) * gs(AX, 0.046, 0.015) * gs(Z, 1.660, 0.011))
+    fp.blend(blush, 0.06 * gs(X, 0.0, 0.010) * gs(Z, 1.650, 0.010))                       # warm round the nose
+
+
+def paint_face_features(fp, female, rng):
+    X, Z, AX = fp.X, fp.Z, fp.AX
+    # --- eyes
+    hw = 0.0150
+    ex = AX - EYE_X                                     # + toward the ears
+    tt = np.clip(ex / hw, -1.0, 1.0)
+    base = np.clip(1.0 - tt * tt, 0.0, 1.0)
+    ez = Z - EYE_Z - 0.0012 * tt                        # the outer corners sit a little higher
+    up = (0.0060 if female else 0.0054) * base ** 0.6 * (1.0 - 0.10 * tt)
+    lo = -0.0038 * base ** 0.7 * (1.0 + 0.10 * tt)
+    edge = 0.00045
+    inside = ss(-edge, edge, up - ez) * ss(-edge, edge, ez - lo) * ss(hw, hw - 0.001, np.abs(ex))
+    white = np.array((0.86, 0.82, 0.77))
+    shade = (0.70 + 0.30 * base ** 0.5) * (1.0 - 0.38 * ss(0.0035, 0.0, up - ez))
+    eye_rgb = white[None, None, :] * shade[..., None]
+    r = np.hypot(ex + 0.0004, ez - 0.0003)
+    iris_col = np.array((0.36, 0.26, 0.17)) if not female else np.array((0.30, 0.34, 0.26))
+    ir = 0.0056
+    iris = ss(ir, ir - 0.0006, r)
+    ring = 0.55 + 0.45 * ss(ir, ir * 0.6, r)                                         # a darker rim
+    eye_rgb = eye_rgb * (1 - iris[..., None]) + (iris_col[None, None, :] * ring[..., None] * shade[..., None]) * iris[..., None]
+    pupil = ss(0.0023, 0.0017, r)
+    eye_rgb = eye_rgb * (1 - pupil[..., None]) + np.array((0.05, 0.04, 0.04)) * pupil[..., None]
+    glint = ss(0.0008, 0.0004, np.hypot(ex + 0.0016, ez - 0.0019))
+    eye_rgb = eye_rgb * (1 - 0.55 * glint[..., None]) + 0.92 * 0.55 * glint[..., None]
+    k = (inside * fp.front)[..., None]
+    fp.rgb[:] = fp.rgb * (1 - k) + eye_rgb * k
+    fp.alpha[:] = np.minimum(fp.alpha, 1.0 - (1.0 - FIXED) * k[..., 0])
+    # lids: the lash line, the crease above it, the lower lid
+    d = ez - up
+    lw = 0.0019 if female else 0.0012
+    lash = ss(-0.0004, 0.0001, d) * ss(lw, lw * 0.3, d) * ss(hw + (0.003 if female else 0.0005), hw - 0.002, np.abs(ex + (0.0 if not female else -0.001)))
+    fp.mul(0.78 * lash)
+    fp.mul(0.20 * gs(d, 0.0045, 0.0011) * ss(hw * 1.15, hw * 0.6, np.abs(ex)))
+    fp.mul(0.14 * gs(ez - lo, -0.0006, 0.0006) * ss(hw, hw * 0.5, np.abs(ex)))
+    fp.mul(0.25 * gs(ex, -hw, 0.0012) * gs(ez, 0.0, 0.0015))                             # inner corners
+    # --- brows
+    bt = np.clip((AX - 0.010) / 0.042, 0.0, 1.0)
+    if female:
+        zc = BROW_Z + 0.004 + 0.0055 * np.sin(np.pi * np.clip(bt * 1.05, 0, 1) * 0.85) - 0.003 * bt
+        th = 0.0046 * (1.0 - 0.55 * bt)
+    else:
+        zc = BROW_Z + 0.0015 + 0.0030 * np.sin(np.pi * bt * 0.85) - 0.002 * bt
+        th = 0.0064 * (1.0 - 0.45 * bt)
+    brow = ss(th * 0.5, th * 0.5 - 0.0009, np.abs(Z - zc)) * ss(0.008, 0.012, AX) * ss(0.054, 0.049, AX)
+    hairs = 0.70 + 0.30 * rng.random(brow.shape)
+    fp.blend((0.40, 0.29, 0.21), 0.45 * brow)
+    fp.mul((0.55 if female else 0.62) * brow * hairs)
+    # --- mouth
+    mw = 0.0215 if female else 0.0235
+    tm = np.clip(AX / mw, 0.0, 1.0)
+    zl = MOUTH_Z + 0.0006 * (1.0 - tm * tm) - 0.0007 * tm ** 4
+    ut = (0.0058 if female else 0.0046) * np.sqrt(np.clip(1.0 - tm * tm, 0, 1)) - 0.0008 * gs(AX, 0.0, 0.0025) + 0.0004 * gs(AX, 0.006, 0.003)
+    lt = (0.0078 if female else 0.0064) * np.clip(1.0 - tm * tm, 0, 1) ** 0.6
+    e = 0.0006
+    in_w = ss(mw, mw - 0.002, AX)
+    upper = ss(-e, e, Z - zl) * ss(e, -e, Z - zl - ut) * in_w
+    lower = ss(e, -e, Z - zl) * ss(-e, e, Z - zl + lt) * in_w
+    lip = (0.80, 0.47, 0.45) if female else (0.74, 0.50, 0.46)
+    fp.blend(lip, (0.62 if female else 0.42) * upper)
+    fp.blend(lip, (0.52 if female else 0.34) * lower)
+    fp.mul(0.12 * upper)                                                               # the top lip faces down
+    fp.mul(-0.05 * lower * gs(Z, zl - lt * 0.45, 0.002) * gs(AX, 0.0, 0.010))           # a little light on the lower lip
+    fp.mul(0.55 * gs(Z - zl, 0.0, 0.0007) * ss(mw * 1.05, mw * 0.85, AX))               # where the lips meet
+    fp.mul(0.30 * gs(AX, mw, 0.0016) * gs(Z, zl, 0.0016))                              # corners
+
+
+def build_head(M, female=False, plain=False):
+    tag = ("f" if female else "m") + ("plain" if plain else "")
+    t = Tex("tex_head_" + tag, 512, SKIN)
+    p = Part(("Head_Female" if female else "Head_Male") + ("Plain" if plain else ""))
     nk = BODY["neck"]
     neck = p.loft([R((0, 0.030, 1.46), 0.052 * nk, 0.056 * nk, {"Spine2": 1}), R((0, 0.028, 1.50), 0.050 * nk, 0.055 * nk, {"Neck": 1}),
                    R((0, 0.010, 1.585), 0.048 * nk, 0.053 * nk, {"Neck": 0.5, "Head": 0.5}), R((0, 0.002, 1.62), 0.046, 0.050, HEAD_W)],
-                  n=10, axis=Z, strip=t.strip(0, 128, 128, 48))
-    head = p.loft([head_ring(z) for z, _, _, _ in HEAD], n=12, axis=Z, e=HEAD_E, strip=t.strip(0, 0, 256, 128))
-    sw = t.strip(128, 128, 16, 16)
-    sw_uv = sw.uv(0.5, 0.5)
-    ny = head_front(1.668)
-    nose_k = 0.85 if BODY["sex"] == "f" else 1.0
-    nose = p.loft([R((0, ny + 0.008, 1.672), 0.017 * nose_k, 0.026 * nose_k, HEAD_W), R((0, ny - 0.015 * nose_k, 1.661), 0.011 * nose_k, 0.010, HEAD_W)],
-                  n=4, axis=(0, -1, 0), phase=math.pi / 4, strip=t.strip(144, 128, 16, 16))
-    ear_x = head_dims(1.683)[1] + 0.0005
-    p.box((ear_x, 0.012, 1.683), (0.014, 0.030, 0.050), HEAD_W, mirror=True, uv=sw_uv)
+                  n=12, axis=Z, strip=t.strip(0, 256, 256, 96))
+    head = p.loft([head_ring(z, mod=face_mod) for z in _head_zs()], n=64, axis=Z, e=HEAD_E, strip=t.strip(0, 0, 512, 256))
+    # nose: (z, how far it stands off the face, half width), bottom up
+    nk_ = 0.88 if BODY["sex"] == "f" else 1.0
+    NOSE = [(NOSE_Z - 0.0025, 0.002, 0.0090), (NOSE_Z + 0.0005, 0.011, 0.0145), (NOSE_Z + 0.005, 0.0185, 0.0160),
+            (NOSE_Z + 0.0115, 0.0215, 0.0115), (NOSE_Z + 0.021, 0.0180, 0.0080), (NOSE_Z + 0.037, 0.0120, 0.0068),
+            (NOSE_Z + 0.055, 0.0065, 0.0062), (BROW_Z - 0.002, 0.0010, 0.0060)]
+    rings = []
+    for z, pr, hw in NOSE:
+        pr *= nk_
+        rb = pr * 0.55 + 0.005
+        rings.append(R((0, face_y(z) - pr + rb, z), hw * nk_, rb, HEAD_W))
+    nose = p.loft(rings, n=12, axis=Z, e=0.9, strip=t.strip(320, 256, 64, 64))
+    # ears: flattened shells, side on
+    ex = head_dims(1.680)[1]
+    ear = p.loft([R((ex - 0.006, 0.010, 1.680), 0.011, 0.021, HEAD_W), R((ex + 0.001, 0.012, 1.681), 0.013, 0.026, HEAD_W),
+                  R((ex + 0.006, 0.014, 1.682), 0.012, 0.025, HEAD_W), R((ex + 0.0080, 0.015, 1.683), 0.006, 0.016, HEAD_W)],
+                 n=12, axis=(1, 0, 0), ref=(0, 1, 0), strip=t.strip(256, 256, 64, 64), mirror=True)
 
-    # --- paint (skin takes the skin tone; eyes and brows keep their colours)
+    # --- paint: skin takes the skin tone; the whites and irises keep their own colours
     neck.fill(k=0.86)
     neck.shade(lambda A, C: 0.9 + 0.1 * np.clip((1.60 - C) / 0.12, 0, 1))
-    sw.fill(mul(SKIN, 0.93))
-    nose.fill(mul(SKIN, 0.96))
+    ear.fill(mul(SKIN, 0.95))
+    ear.shade(lambda A, C: 1.0 - 0.25 * np.exp(-((C - ear.keys[2]) / 0.004) ** 2) * (0.5 + 0.5 * np.cos(2 * np.pi * A)))
+    nose.shade(lambda A, C: 1.0 - 0.10 * np.exp(-((A - 0.5) / 0.08) ** 2) - 0.10 * np.exp(-(A / 0.08) ** 2) - 0.10 * np.exp(-((A - 1) / 0.08) ** 2))
+    nose.shade(lambda A, C: 1.0 - 0.65 * np.exp(-((C - (NOSE_Z - 0.001)) / 0.0018) ** 2)
+               * (np.exp(-((A - 0.69) / 0.035) ** 2) + np.exp(-((A - 0.81) / 0.035) ** 2)))     # nostrils
     head.shade(lambda A, C: 1.0 - 0.12 * np.clip((1.60 - C) / 0.04, 0, 1))                 # under the jaw
     head.shade(lambda A, C: 1.0 - 0.07 * np.exp(-((A - 0.5) / 0.05) ** 2) - 0.07 * np.exp(-(A / 0.05) ** 2)
                - 0.07 * np.exp(-((A - 1) / 0.05) ** 2))
-    head.fill(None, FRONT - 0.085, FRONT + 0.085, 1.688, 1.716, k=0.93)                    # eye sockets
-    white, dark, lid = (0.93, 0.92, 0.88), (0.12, 0.09, 0.08), (0.36, 0.24, 0.19)
-    brow = (0.24, 0.17, 0.12)
-    for s in (-1, 1):
-        cx = s * 13
-        head.px(FRONT, 1.700, cx - 4, -2, 8, 4, white, fixed=True)
-        head.px(FRONT, 1.700, cx - 2 - s, -2, 4, 4, (0.26, 0.34, 0.28), fixed=True)        # iris
-        head.px(FRONT, 1.700, cx - 1 - s, -1, 2, 2, dark, fixed=True)                        # pupil
-        head.px(FRONT, 1.700, cx - 4, -3, 8, 1, None, k=0.82)
-        if female:
-            head.px(FRONT, 1.700, cx - 5, 2, 10, 2, dark, fixed=True)                        # lashes
-            head.px(FRONT, 1.700, cx + (5 if s > 0 else -7), 3, 2, 1, dark, fixed=True)
-            head.px(FRONT, 1.724, cx - 5, 0, 10, 1, brow, fixed=True)                        # a fine brow
-            head.px(FRONT, 1.724, cx + (2 if s > 0 else -5), 1, 3, 1, brow, fixed=True)
-            head.px(FRONT, 1.682, cx - 4, 0, 8, 2, (0.95, 0.62, 0.55), k=0.18)               # a little colour in the cheeks
-        else:
-            head.px(FRONT, 1.700, cx - 5, 2, 10, 1, dark, fixed=True)
-            head.px(FRONT, 1.722, cx - 6, 0, 12, 2, mul(brow, 0.9), fixed=True)              # brow
-            head.px(FRONT, 1.722, cx + (3 if s > 0 else -6), -1, 3, 1, mul(brow, 0.9), fixed=True)
-        head.px(FRONT, 1.652, s * 4 - 1, 0, 2, 1, None, k=0.72)                               # nostril
-    if female:
-        head.px(FRONT, 1.613, -7, 0, 14, 2, (0.62, 0.30, 0.30))                               # mouth
-        head.px(FRONT, 1.613, -6, -3, 12, 3, (0.80, 0.47, 0.44))
-        head.px(FRONT, 1.613, -5, 2, 10, 1, (0.74, 0.42, 0.40))
-    else:
-        head.px(FRONT, 1.613, -8, 0, 16, 2, (0.45, 0.24, 0.22))                               # mouth
-        head.px(FRONT, 1.613, -6, -2, 12, 2, (0.72, 0.45, 0.40))
-    head.px(FRONT, 1.613, -5, -4, 10, 1, None, k=0.86)
-    p.mats = [material("angler_head_f" if female else "angler_head_m", image=t.image())]
+    fp = FacePaint(head)
+    paint_face_shading(fp, female, plain)
+    if not plain:
+        paint_face_features(fp, female, np.random.default_rng(5))
+    t.a *= 1.0 + (np.random.default_rng(2).random((t.n, t.n, 1)) - 0.5) * 0.025       # a little skin texture
+    p.mats = [material("angler_head_%s_lin" % tag, image=t.image())]
     return p
 
 
@@ -813,22 +1002,45 @@ def build_hair_short(M):
 
 
 def build_hair_medium(M):
-    t = Tex("tex_hair_medium", 64, HAIR_GREY)
+    """Over the ears and collar: it hugs the crown, then falls from the widest part of
+    the head in locks that end in points, with a fringe swept to one side."""
+    t = Tex("tex_hair_medium", 128, HAIR_GREY)
     p = Part("Hair_Medium")
-    z_at = _hairline(1.745, 1.660, 1.600)
+    z_at = _hairline(1.752, 1.640, 1.598)
+    WIDE = 1.720                                           # below this the hair hangs, not hugs
+    LOCKS = 7.0                                            # locks round the head
 
-    def hl(q, a):
-        z = z_at(a / (2 * math.pi))
-        z += 0.010 * math.sin(a * 9.0) * smooth(1.74, 1.68, z)   # uneven ends
-        k = 1.0 + 0.05 * smooth(1.72, 1.60, z)                  # a little fuller as it falls
-        return Vector((q.x * k, q.y + 0.006 * smooth(1.70, 1.59, z), z))
+    def line(ang):
+        a = ang / (2 * math.pi)
+        sa = math.sin(ang)
+        z = z_at(a)
+        z += 0.016 * abs(math.sin(ang * LOCKS + 0.4)) * smooth(-0.75, -0.2, sa)   # pointed ends
+        z += 0.010 * smooth(-0.97, -0.6, sa) * smooth(-0.02, 0.06, math.cos(ang))  # the fringe sweeps up on one side
+        return z
 
-    m = 0.010
-    sh = p.loft([head_ring(1.70, m - 0.010, mod=hl, w=hair_w), head_ring(1.70, m + 0.004, mod=hl, w=hair_w),
-                 head_ring(1.735, m - 0.002), head_ring(1.765, m - 0.003), head_ring(1.793, m - 0.004), head_ring(1.806, m - 0.002)],
-                n=14, axis=Z, e=HEAD_E, caps=(False, True), strip=t.strip(0, 0, 64, 64))
-    strands(t, 8)
-    t.a[0:3, :] *= 0.8                                          # the ends
+    def at(f, m0, flare):
+        def mod(q, ang):
+            a = ang / (2 * math.pi)
+            z0 = line(ang)
+            z = z0 + (1.806 - z0) * f
+            hang = smooth(-0.7, 0.2, math.sin(ang))
+            m = m0 + flare * (1.0 - f) ** 2 * hang
+            m += 0.0030 * math.cos(ang * LOCKS * 2 + 0.8) * (1.0 - f) ** 2 * hang        # each lock rounds out
+            m += 0.007 * bump(z, 1.683, 0.030) * bump(abs(math.cos(ang)), 1.0, 0.45)      # over the ears
+            pt = head_pt(a, max(z, WIDE), m)
+            return Vector((pt.x, pt.y + 0.004 * smooth(WIDE, 1.60, z), z))
+        return mod
+
+    zs = [1.70, 1.701, 1.705, 1.71, 1.73, 1.75, 1.77, 1.79, 1.806]   # only order the rings; at() places them
+    fs = [0.0, 0.0, 0.04, 0.12, 0.28, 0.46, 0.65, 0.85, 1.0]
+    margin = [(0.003, 0.0), (0.006, 0.006), (0.008, 0.010)] + [(0.008, 0.010)] * 5 + [(0.010, 0.0)]
+    rings = [R((0, 0, z), 0.08, 0.10, hair_w, mod=at(f, *margin[i])) for i, (z, f) in enumerate(zip(zs, fs))]
+    p.loft(rings, n=56, axis=Z, caps=(False, True), strip=t.strip(0, 0, 128, 128))
+    strands(t, 8, 0.78, 1.16)
+    # clumps: darker between the locks, lighter down their middles
+    xs = np.arange(128) / 128.0
+    t.a *= (0.92 + 0.10 * np.cos(xs * 2 * np.pi * LOCKS * 2 + 0.8))[None, :, None]
+    t.a[0:6, :] *= 0.85                                          # the ends
     p.mats = [material("angler_hair_medium", image=t.image())]
     return p
 
@@ -915,11 +1127,11 @@ def _beard_mask(strip, shape):
     d = np.abs(a - FRONT)                                   # 0 at the middle of the face, 0.25 at the ears
     jaw = (z < 1.640 - 0.05 * np.clip((d - 0.12) / 0.12, 0, 1) + 0.03 * np.clip((d - 0.17) / 0.06, 0, 1))
     burns = (d > 0.165) & (d < 0.215) & (z < 1.700)
-    mouth = (d < 0.042) & (z > 1.603) & (z < 1.622)
-    lip = (d < 0.052) & (z >= 1.618) & (z < 1.642)
-    stache = (d < 0.056) & (z >= 1.617) & (z < 1.641) | ((d >= 0.040) & (d < 0.060) & (z > 1.598) & (z < 1.630))
-    chin = (d < 0.050) & (z < 1.602)
-    goatee = stache | chin | ((d < 0.048) & (z < 1.620) & ~mouth)
+    mouth = (d < 0.046) & (z > 1.598) & (z < 1.617)
+    lip = (d < 0.054) & (z >= 1.615) & (z < 1.636)
+    stache = (d < 0.058) & (z >= 1.614) & (z < 1.636) | ((d >= 0.044) & (d < 0.062) & (z > 1.594) & (z < 1.626))
+    chin = (d < 0.050) & (z < 1.597)
+    goatee = stache | chin | ((d < 0.048) & (z < 1.616) & ~mouth)
     m = {"full": (jaw | burns) & ~mouth,
          "stubble": (jaw | burns | lip) & ~mouth,
          "moustache": stache & ~mouth,
@@ -927,21 +1139,40 @@ def _beard_mask(strip, shape):
     return m.astype(np.float64)
 
 
-def _beard(M, name, shape, depth, density=1.0, seed=3):
-    t = Tex("tex_beard_" + shape, 64, HAIR_GREY)
+def blur(a, r):
+    """Box blur of a 2D array, r pixels each way (edges clamp)."""
+    for ax in (0, 1):
+        pad = [(0, 0), (0, 0)]
+        pad[ax] = (r, r)
+        q = np.pad(a, pad, mode="edge")
+        c = np.cumsum(q, axis=ax)
+        c = np.insert(c, 0, 0.0, axis=ax)
+        hi = np.take(c, range(2 * r + 1, c.shape[ax]), axis=ax)
+        lo = np.take(c, range(0, c.shape[ax] - 2 * r - 1), axis=ax)
+        a = (hi - lo) / (2 * r + 1)
+    return a
+
+
+def _beard(M, name, shape, depth, seed=3, soft=False):
+    """soft: stubble, a fine see-through shadow of hair (material "_soft", blended)
+    rather than a cut-out sheet."""
+    t = Tex("tex_beard_" + shape, 256 if soft else 128, HAIR_GREY)
     p = Part("Beard_" + name)
-    strip = t.strip(0, 0, 64, 64)
-    patch(p, BEARD_A[0], BEARD_A[1], BEARD_Z, depth, strip, n=20)
+    strip = t.strip(0, 0, t.n, t.n)
+    patch(p, BEARD_A[0], BEARD_A[1], BEARD_Z, depth, strip, n=24)
     cover = _beard_mask(strip, shape)
     rng = np.random.default_rng(seed)
-    if density < 1.0:
-        cover *= rng.random(cover.shape) < density
+    if soft:
+        cover = blur(blur(cover, 3), 2)                      # fades out at the edges
+        grain = rng.random(cover.shape)
+        t.m[:] = np.clip(cover * (0.10 + 0.45 * grain ** 2.5), 0.0, 1.0)
+        t.a *= 0.50 + 0.20 * rng.random((t.n, t.n, 1))
     else:                                                  # ragged edges
         edge = cover - np.minimum.reduce([np.roll(cover, s, ax) for s in (-1, 1) for ax in (0, 1)])
         cover -= edge * (rng.random(cover.shape) < 0.45)
-    t.m[:] = cover
-    strands(t, seed, 0.80, 1.12)
-    p.mats = [material("angler_beard_%s_cut" % shape, image=t.image())]
+        t.m[:] = cover
+        strands(t, seed, 0.80, 1.12)
+    p.mats = [material("angler_beard_%s_%s" % (shape, "soft" if soft else "cut"), image=t.image())]
     return p
 
 
@@ -950,7 +1181,7 @@ def build_beard_full(M):
 
 
 def build_beard_stubble(M):
-    return _beard(M, "Stubble", "stubble", lambda a, z: 0.0012, density=0.28)
+    return _beard(M, "Stubble", "stubble", lambda a, z: 0.0010, soft=True)
 
 
 def build_beard_moustache(M):
@@ -1090,11 +1321,18 @@ def build_tank(M):
                   caps=(False, False), strip=t.strip(0, 0, 128, 96))
     hem = p.loft([torso_ring(1.355, 0.001), torso_ring(1.355, -0.008)], n=12, axis=Z, e=TORSO_E, caps=(False, False),
                  strip=t.strip(0, 96, 128, 4))
-    sx, sm = 0.080 * BODY["w"], 0.003
-    path = [(sx, surf(z, sx, m=sm), z) for z in (1.33, 1.40, 1.45, 1.478)]
-    path += [(sx, 0.028, 1.503)]
-    path += [(sx, surf(z, sx, back=True, m=sm), z) for z in (1.478, 1.45, 1.40, 1.33)]
-    strap = p.loft([R(c, 0.022, 0.004, torso_w) for c in path], n=4, ref=(1, 0, 0), phase=math.pi / 4,
+    # straps lie on the skin (Body_Torso is the torso at -0.010) up over the shoulders
+    sx, sm = 0.088 * BODY["w"], -0.0075
+    ztop = 1.43
+    while ztop < 1.51 and prof(ztop + 0.001)[1] + sm > sx + 0.004:
+        ztop += 0.001
+    zs = [1.33, 1.38, 1.42] + [ztop - 0.03 + 0.03 * k / 5 for k in range(6)]
+    zs = sorted(set(round(z, 4) for z in zs if z <= ztop))
+    path = [(sx, surf(z, sx, m=sm), z) for z in zs]
+    cy = prof(ztop)[0]
+    path += [(sx, cy, ztop + 0.006)]
+    path += [(sx, surf(z, sx, back=True, m=sm), z) for z in reversed(zs)]
+    strap = p.loft([R(c, 0.015, 0.0025, torso_w) for c in path], n=6, ref=(1, 0, 0), phase=math.pi / 6,
                    strip=t.strip(0, 100, 64, 28), mirror=True)
     for x in range(0, 128, 2):                                         # rib knit
         t.a[:, x:x + 1] *= 0.93
@@ -1572,7 +1810,8 @@ def main(do_export=True):
 
 
 PARTS = [
-    lambda M: build_head(M), lambda M: build_head(M, female=True), build_hands, build_skin_torso, build_skin_arms, build_skin_legs,
+    lambda M: build_head(M), lambda M: build_head(M, female=True),
+    lambda M: build_head(M, plain=True), lambda M: build_head(M, female=True, plain=True), build_hands, build_skin_torso, build_skin_arms, build_skin_legs,
     build_hair_short, build_hair_medium, build_hair_long, build_hair_ponytail, build_hair_bun,
     build_beard_stubble, build_beard_moustache, build_beard_goatee, build_beard_full,
     build_cap, build_cap_back, build_bucket, build_beanie,

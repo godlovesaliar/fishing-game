@@ -42,7 +42,11 @@ func _run() -> void:
 	_expect(not camp.can_camp_on(map, map.boat_start), "you can't camp on the water")
 	camp.pitch(site)
 	await process_frame
-	_expect(camp.has_camp() and main.iso._camp_node != null, "tent and fire appear in the 3D world")
+	var tent := false
+	for c in main.iso.home._built.get_children():
+		if c is MeshInstance3D and (c as MeshInstance3D).mesh is PrismMesh:
+			tent = true
+	_expect(camp.has_camp() and tent, "the tent goes up in the 3D world (fires are built and lit separately now)")
 
 	# sleep to dawn: clock jumps, energy comes back
 	camp.energy = 20.0

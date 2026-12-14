@@ -59,6 +59,7 @@ var pal: Dictionary = SeasonLook.palette(1)   # this season's colors (season_loo
 var fog_fx: WeatherFog
 var trees: IsoTrees
 var content: PondContent
+var home: HomeProps
 
 ## yaw 45°, pitch 30° (2:1 dimetric). Far enough back that, zoomed all the way out, the
 ## bottom edge of the orthographic view still starts above the ground and trees.
@@ -91,6 +92,12 @@ func build(overworld: Overworld) -> void:
 	content = PondContent.new()   # trails' props, jeeps, dam spillway, vernal pools, junk, shore plants
 	add_child(content)
 	content.build(self)
+	home = HomeProps.new()   # the home base loop: pickups, stumps, dumpster, fire rings, your camp and home
+	add_child(home)
+	HomeBase.tree_near = func(at: Vector2, reach: float) -> Vector2: return trees.nearest_tree(at, reach)
+	HomeBase.tree_fell = func(at: Vector2) -> void: trees.fell([at])
+	home.build(self)
+	HomeBase.water_changed.connect(refresh_water)
 	boat_model = _make_boat()
 	add_child(boat_model)
 	player_model = Angler.new()
@@ -566,6 +573,18 @@ func _build_water() -> void:
 	mi.material_override = water_mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+	refresh_water()
+
+
+## The pond's water as the cleanup has left it (HomeBase.apply_water sets the map's colors).
+func refresh_water() -> void:
+	if water_mat == null or ow.map_data == null:
+		return
+	HomeBase.apply_water(ow.map_data)
+	water_mat.set_shader_parameter("shallow_color", ow.map_data.water_shallow)
+	water_mat.set_shader_parameter("deep_color", ow.map_data.water_deep)
+	water_mat.set_shader_parameter("clear_alpha", ow.map_data.surface_opacity)
+	water_mat.set_shader_parameter("murk", (1.0 - HomeBase.health) if ow.map_data.id == &"turner_pond" else 0.0)
 
 
 func _vc_material(unshaded := false) -> StandardMaterial3D:
@@ -1245,7 +1264,7 @@ func _build_roadside() -> void:
 				for side in [0.05, 0.95]:
 					xpost.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1.4, 2.0, 1.4)), Vector3(x + 0.5, BRIDGE_H - 0.1, y + side)))
 					cpost.append(C_POST)
-			elif c == "K":
+			elif c == "K" and HomeBase.premade_rings.has(t):   # the island's old fire ring (other camps you build yourself)
 				_build_camp(Vector3(x + 0.5, ground_h(x + 0.5, y + 0.5), y + 0.5), self, false)
 			if c == "M":
 				for k in 6:
@@ -1480,26 +1499,13 @@ func _curve(pts: PackedVector2Array, step: float) -> PackedVector2Array:
 
 # ------------------------------------------------------------ your camp and traps
 
-var _camp_node: Node3D
 var _trap_node: Node3D
 
 
-## Puts your tent and fire where you made camp (or clears them), and the minnow
-## trap floats where you set traps.
+## Your tent (and the fire rings, the fire and the home you build) are drawn by HomeProps.
 func refresh_camp() -> void:
-	if _camp_node:
-		for c in _camp_node.get_children():
-			if c is Light3D:
-				night_lights.erase(c)
-			elif c is MeshInstance3D and (c as MeshInstance3D).material_override in night_glows:
-				night_glows.erase((c as MeshInstance3D).material_override)
-		_camp_node.queue_free()
-		_camp_node = null
-	if Camp.has_camp():
-		_camp_node = Node3D.new()
-		add_child(_camp_node)
-		var t := Camp.camp_tile
-		_build_camp(Vector3(t.x + 0.5, ground_h(t.x + 0.5, t.y + 0.5), t.y + 0.5), _camp_node, true)
+	if home:
+		home._refresh_built()
 
 
 func refresh_traps() -> void:

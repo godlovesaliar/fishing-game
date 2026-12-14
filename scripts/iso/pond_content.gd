@@ -20,6 +20,9 @@ var _frogs: Array[Dictionary] = []
 var _foam: Array[Dictionary] = []
 var mat_areas: Array[Rect2] = []
 var _antler: Node3D
+## Shore junk by id ("lj0", "lj1"... in layout order, as HomeBase names it), so what you
+## pick up can disappear.
+var junk_nodes := {}
 
 ## Booker's words for the things you can pick up.
 const FIND_TEXT := {"antler": "An antler from a 10 point buck. Should add it to the box in the garage..."}
@@ -341,7 +344,8 @@ func _junk(kind: String, p: Vector2, yaw: float) -> void:
 	root.position = Vector3(p.x, w.ground_h(p.x, p.y), p.y)
 	root.rotation.y = yaw
 	add_child(root)
-	root.set_meta("junk", kind)   # for the clean-the-lake quest later
+	root.set_meta("junk", kind)
+	junk_nodes["lj%d" % junk_nodes.size()] = root
 	match kind:
 		"tire":
 			var tm := TorusMesh.new()

@@ -396,6 +396,12 @@ def add_content(grid, region):
                 SPOTS.append(("wjunk_" + kind, x + jr.uniform(0.2, 0.8), y + jr.uniform(0.2, 0.8), n))
                 n += 1
                 break
+    # the home base loop (autoload/home_base.gd): a dumpster by the bait shack for hauled junk,
+    # an old axe left in a stump at the island fire ring, and a jam of logs and trash
+    # choking the Shawmut Ave culvert
+    SPOTS.append(("dumpster", 73.6, 144.2, 0.0))
+    SPOTS.append(("axe_stump", 26.6, 168.5, 0.6))
+    SPOTS.append(("culvert_jam", 66.8, 132.6, 0.8))
 
 
 def main():

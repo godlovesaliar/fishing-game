@@ -10,7 +10,7 @@ extends RefCounted
 ##     model.wear("Hat", "")          # no hat
 ## Body types are blend shapes on every mesh (m_thin, f_normal, ...; m_normal is the
 ## mesh itself), so the clothes always fit. Colours tint the textures where their alpha
-## says so (shaders angler_cloth / angler_cut).
+## says so (shaders angler_cloth / angler_cut; the face uses angler_skin, stubble angler_soft).
 ## The meshes are re-bound to the skeleton they are given (the Y Bot's, which all
 ## the Mixamo animations drive), so no animation needs retargeting.
 
@@ -18,6 +18,8 @@ const MODEL := "res://assets/models/angler/angler.glb"
 const ROD := "res://assets/models/angler/rod.glb"
 const CLOTH_SHADER := "res://assets/shaders/angler_cloth.gdshader"
 const CUT_SHADER := "res://assets/shaders/angler_cut.gdshader"
+const SKIN_SHADER := "res://assets/shaders/angler_skin.gdshader"
+const SOFT_SHADER := "res://assets/shaders/angler_soft.gdshader"
 ## look key -> mesh slot
 const SLOTS := {"hair": "Hair", "beard": "Beard", "hat": "Hat", "top": "Top", "vest": "Vest", "jacket": "Jacket", "bottom": "Bottom"}
 
@@ -38,6 +40,8 @@ func _init(skel: Skeleton3D, wearing: Dictionary = {}) -> void:
 	var skins := {}
 	var cloth: Shader = load(CLOTH_SHADER)
 	var cut: Shader = load(CUT_SHADER)
+	var skin_sh: Shader = load(SKIN_SHADER)
+	var soft: Shader = load(SOFT_SHADER)
 	for n in src.find_children("*", "MeshInstance3D", true, false):
 		var from := n as MeshInstance3D
 		var mi := MeshInstance3D.new()
@@ -55,7 +59,14 @@ func _init(skel: Skeleton3D, wearing: Dictionary = {}) -> void:
 		var src_mat := from.mesh.surface_get_material(0) as BaseMaterial3D
 		if src_mat and cloth:
 			var sm := ShaderMaterial.new()
-			sm.shader = cut if src_mat.resource_name.ends_with("_cut") else cloth
+			var mname := src_mat.resource_name
+			sm.shader = cloth
+			if mname.ends_with("_cut"):
+				sm.shader = cut
+			elif mname.ends_with("_soft"):
+				sm.shader = soft
+			elif mname.ends_with("_lin"):
+				sm.shader = skin_sh
 			sm.set_shader_parameter("tex", src_mat.albedo_texture)
 			mi.material_override = sm
 			_mats[key] = sm
@@ -86,7 +97,7 @@ static func slot_of(part: String) -> String:
 ## Dresses the angler: body shape, skin, hair and every piece of clothing.
 func apply(new_look: Dictionary) -> void:
 	look = AnglerLook.complete(new_look)
-	wear("Head", "Female" if look.body == "f" else "Male")
+	wear("Head", ("Female" if look.body == "f" else "Male") + look.face)
 	for k in SLOTS:
 		wear(SLOTS[k], look[k])
 	wear("Feet", "Boots")

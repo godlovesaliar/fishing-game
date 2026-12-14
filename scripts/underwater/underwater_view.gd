@@ -264,14 +264,15 @@ func _reel_junk(dt: float, reel: float) -> void:
 		return
 	if absf(lure_pos.x - angler_x) < 16.0:
 		var kind := String(snag_junk.kind)
-		GameState.clean_junk(String(snag_junk.id))
+		var jid := String(snag_junk.id)
+		GameState.clean_junk(jid)
 		junk.erase(snag_junk)
 		snag_junk = {}
 		var n := 0
 		for id in GameState.junk_cleaned:
 			if String(id).begins_with("w"):
 				n += 1
-		_end({"result": "junk", "junk": kind, "message": "Junk Cleared (%d/%d)" % [n, junk_total]})
+		_end({"result": "junk", "junk": kind, "id": jid, "message": "Junk Cleared (%d/%d)" % [n, junk_total]})
 
 
 func _spawn_fish(landing: Vector2, lake: LakeMap) -> void:

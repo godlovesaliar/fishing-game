@@ -365,6 +365,7 @@ func save_game() -> void:
 		"rod_knot": _keys_to_str(rod_knot),
 		"line_rolls": _keys_to_str(line_rolls),
 		"camp": Camp.to_dict(),
+		"home": HomeBase.to_dict(),
 		"junk_cleaned": junk_cleaned,
 		"finds": finds,
 	}
@@ -415,6 +416,7 @@ func load_game() -> bool:
 		for k in d:
 			d[k] = float(d[k])
 	Camp.from_dict(data.get("camp", {}))
+	HomeBase.from_dict(data.get("home", {}))
 	junk_cleaned = Array(data.get("junk_cleaned", []))
 	finds = Array(data.get("finds", []))
 	cash_changed.emit(cash)
@@ -437,7 +439,7 @@ func new_game() -> void:
 ## Back to a fresh start in memory (after new_game() removes the file): every
 ## script variable of these autoloads goes back to its starting value.
 func reset_progress() -> void:
-	for n in [self, Camp, FishLog, WorldClock]:
+	for n in [self, Camp, HomeBase, FishLog, WorldClock]:
 		var fresh: Object = n.get_script().new()
 		for p in n.get_script().get_script_property_list():
 			if p.usage & PROPERTY_USAGE_SCRIPT_VARIABLE:

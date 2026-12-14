@@ -57,6 +57,15 @@ func _ready() -> void:
 	overworld.cast_landed.connect(_on_cast_landed)
 	overworld.toast.connect(func(t): hud.toast(t))
 	overworld.shop_requested.connect(func(): _open_menu(shop))
+	# the home base loop: what lies about to gather, the island's fire ring, the water's health
+	HomeBase.setup(overworld.map)
+	HomeBase.apply_water(map_data)
+	overworld.player.world_action = func() -> Dictionary: return HomeBase.nearest(overworld.player.position / LakeMap.TILE)
+	overworld.player.world_do = func(t: Dictionary) -> void:
+		var said := HomeBase.act(t)
+		if said != "":
+			hud.toast(said, 2.5)
+	HomeBase.milestone.connect(func(t): hud.toast(t, 6.0))
 	explore = ExploreMap.new()
 	explore.setup(map_data.id, overworld.map)
 	if loaded:
@@ -185,6 +194,8 @@ func _process(dt: float) -> void:
 	match mode:
 		Mode.OVERWORLD:
 			explore.update(overworld.player.position, overworld.player.in_boat, dt)
+			if not overworld.player.in_boat and HomeBase.unload_at(LakeMap.to_tile(overworld.player.position)):
+				hud.toast("Woodpile", 2.0)
 			hud.set_prompts(overworld.prompts())
 			hud.depth_label.text = _depth_readout()
 			hud.show_tag = overworld.player.state == Player.State.AIM
@@ -393,6 +404,10 @@ func _on_underwater_finished(r: Dictionary) -> void:
 			hud.toast("You caught %s, the legend of the Swimming Hole!" % r.legend, 6.0)
 	elif r.has("message"):
 		hud.toast(String(r.message))
+	if r.result == "junk" and r.has("id"):
+		# reeled-in junk goes in your haul for the dumpster (or onto the bank if the haul's full)
+		if not HomeBase.pulled_from_water(String(r.id), String(r.junk), overworld.player.position / LakeMap.TILE):
+			hud.toast("Haul full", 3.0)
 
 
 func _notification(what: int) -> void:
