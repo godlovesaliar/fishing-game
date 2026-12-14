@@ -81,6 +81,18 @@ var _carry_w := 0.0
 ## the left hand up through the right
 var two_hands := false
 var _two_w := 0.0
+## seated (in the canoe): the hips and legs are held in the seated pose under the clip,
+## so the cast and the fishing pose play from the seat. `sit_twist` turns the torso
+## (radians, to the left) toward where the cast is aimed, since the legs cannot turn.
+var sit_target := 0.0
+var sit_weight := 0.0
+var sit_twist := 0.0
+var _sit_rot := {}              # bone index -> pose rotation of the seated lower body
+var _sit_hips := Vector3.ZERO
+var _sit_drop := 0.0            # how far the hips sit below the clip's (negative), this frame
+var _sit_w := 0.0
+var _twist := 0.0
+const SIT_RAISE := 0.20         # seated, the rod is held this much higher on the body, clear of the knees
 ## paddling the canoe: both hands on the paddle, wherever it is (scripts/iso/canoe_paddle.gd)
 var paddle: CanoePaddle
 var paddle_target := 0.0
@@ -99,6 +111,19 @@ func _bone(name: String) -> int:
 	if not _bones.has(name):
 		_bones[name] = get_skeleton().find_bone("mixamorig_" + name)
 	return _bones[name]
+
+
+## Takes the seated lower body from a seated pose clip (Angler's "paddle").
+func set_sit(a: Animation, sk: Skeleton3D) -> void:
+	for t in a.get_track_count():
+		var bone := String(a.track_get_path(t).get_concatenated_subnames())
+		var i := sk.find_bone(bone)
+		if i < 0:
+			continue
+		if a.track_get_type(t) == Animation.TYPE_POSITION_3D:
+			_sit_hips = a.track_get_key_value(t, 0)
+		elif a.track_get_type(t) == Animation.TYPE_ROTATION_3D and (bone.ends_with("Hips") or bone.contains("Leg") or bone.contains("Foot") or bone.contains("Toe")):
+			_sit_rot[i] = a.track_get_key_value(t, 0)
 
 
 ## Kick the rod tip: `dir` is (toward the water, up), each -1..1; `strength` 1 is a
@@ -128,6 +153,23 @@ func _process_modification_with_delta(dt: float) -> void:
 	lean = lerpf(lean, lean_target, clampf(dt * 6.0, 0.0, 1.0))
 	crank += reel_rate * TAU * dt
 	var w := smoothstep(0.0, 1.0, weight)
+
+	# seated: hips and legs to the seat, torso turned toward the aim
+	sit_weight = move_toward(sit_weight, sit_target, dt / 0.3)
+	_sit_w = smoothstep(0.0, 1.0, sit_weight) if not _sit_rot.is_empty() else 0.0
+	_sit_drop = 0.0
+	_twist = lerpf(_twist, sit_twist, clampf(dt * 8.0, 0.0, 1.0))
+	if _sit_w > 0.0:
+		for i in _sit_rot:
+			sk.set_bone_pose_rotation(i, sk.get_bone_pose_rotation(i).slerp(_sit_rot[i], _sit_w))
+		var hips := _bone("Hips")
+		var at := sk.get_bone_pose_position(hips)
+		_sit_drop = (_sit_hips.y - at.y) * _sit_w
+		sk.set_bone_pose_position(hips, at.lerp(_sit_hips, _sit_w))
+		for b in ["Spine", "Spine1", "Spine2"]:
+			_add_rot(sk, b, Vector3.UP, _twist * _sit_w / 3.0)
+	var turn := Transform3D(Basis(Vector3.UP, _twist * _sit_w), Vector3.ZERO)
+	var pole_shift := Vector3(0, _sit_drop, 0)
 
 	# torso: lean back against the fish, turn the shoulders a touch to the right so
 	# the left hand reaches the reel
@@ -165,7 +207,7 @@ func _process_modification_with_delta(dt: float) -> void:
 	var rod_xf := held.interpolate_with(aimed, w) if w > 0.0 else held
 
 	if w > 0.0:
-		_reach(sk, "RightArm", "RightForeArm", "RightHand", rod_xf * GRIP.affine_inverse(), POLE_R)
+		_reach(sk, "RightArm", "RightForeArm", "RightHand", rod_xf * GRIP.affine_inverse(), turn * (POLE_R + pole_shift))
 		_curl(sk, "Right", w)
 		# thumb along the top of the grip, toward the tip
 		_aim_bone(sk, "RightHandThumb1", (rod_xf.basis.y * 0.9 - rod_xf.basis.z * 0.3 - rod_xf.basis.x * 0.1).normalized(), w)
@@ -185,7 +227,7 @@ func _process_modification_with_delta(dt: float) -> void:
 			var z := x.cross(y)
 			var target := Transform3D(Basis(x, y, z), knob - y * KNOB_REACH - z * KNOB_PALM)
 			var cur := sk.get_bone_global_pose(_bone("LeftHand"))
-			_reach(sk, "LeftArm", "LeftForeArm", "LeftHand", cur.interpolate_with(target, lw), POLE_L)
+			_reach(sk, "LeftArm", "LeftForeArm", "LeftHand", cur.interpolate_with(target, lw), turn * (POLE_L + pole_shift))
 			_curl(sk, "Left", lw)
 			_aim_bone(sk, "LeftHandThumb1", (-axis * 0.7 + y * 0.5).normalized(), lw)
 		rod.visible = show_rod
@@ -249,7 +291,9 @@ func _aimed_rod() -> Transform3D:
 	var rise := sin(pitch) - sin(BASE_PITCH)
 	var p := BASE_GRIP + Vector3(0.02 * rise, 0.16 * rise, -0.08 * rise)
 	p.z += lean * -0.25
-	return Transform3D(Basis(x, d, up), p)
+	p.y += _sit_drop + SIT_RAISE * _sit_w
+	# seated, the whole aim swings round with the torso
+	return Transform3D(Basis(Vector3.UP, _twist * _sit_w), Vector3.ZERO) * Transform3D(Basis(x, d, up), p)
 
 
 ## Bend: the load pulls the tip toward the line; swinging the rod about leaves the

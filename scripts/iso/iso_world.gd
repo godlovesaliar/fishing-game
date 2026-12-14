@@ -895,9 +895,10 @@ func is_canoe() -> bool:
 	return ow != null and ow.boat.kind == &"canoe" and ResourceLoader.exists(CANOE_MODEL)
 
 
-## Where the angler stands to fish and sits to drive, in boat metres.
+## Where the angler fishes from (on his feet in the jon boat, still seated in the
+## canoe) and sits to drive, in boat metres.
 func boat_stand() -> Vector3:
-	return CanoePaddle.STAND if is_canoe() else BOAT_STAND
+	return CanoePaddle.SEAT if is_canoe() else BOAT_STAND
 
 
 func boat_seat() -> Vector3:
@@ -1031,6 +1032,14 @@ func _process(dt: float) -> void:
 	var pace := Vector2(ppos.x - player_model.position.x, ppos.z - player_model.position.z).length() / maxf(dt, 0.0001)
 	player_model.position = ppos
 	var face: Vector2 = p.aim_dir if p.state == Player.State.AIM else p.facing
+	# in the canoe he stays on the seat, facing the bow, and turns at the waist to cast
+	player_model.seated = p.in_boat and _paddle != null
+	var twist := 0.0
+	if player_model.seated:
+		face = Vector2.from_angle(b.heading)
+		if p.state == Player.State.AIM or p.state == Player.State.FLIGHT:
+			twist = clampf(-angle_difference(b.heading, p.aim_dir.angle()), -1.4, 1.4)
+	player_model.pose.sit_twist = twist
 	# Mixamo rigs face +Z; the map's angle 0 is +X
 	player_model.rotation.y = lerp_angle(player_model.rotation.y, -atan2(face.y, face.x) + PI / 2.0, clampf(dt * 12.0, 0.0, 1.0))
 	match p.state:

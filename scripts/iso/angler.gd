@@ -76,6 +76,7 @@ var state := ""
 var _action_t := 0.0
 var show_rod := true
 var fishing := false     # aimed rod, hands on grip and reel (the side view; holding in the boat)
+var seated := false      # in the canoe: hips and legs stay in the seated pose under whatever the clip does (cast, hold)
 var _rod_key := ""
 var headlamp: SpotLight3D
 var lamp_fill: OmniLight3D
@@ -110,6 +111,8 @@ func _ready() -> void:
 	anim = rig.get_node("AnimationPlayer")
 	_load_animations()
 	_dress()
+	if anim.has_animation("a/paddle"):
+		pose.set_sit(anim.get_animation("a/paddle"), skeleton)
 	_set_layer(self)
 	# the headlamp: a wide cone of light from the forehead onto the ground ahead, plus a
 	# soft pool around the angler so the ground underfoot and the nearby shore read too
@@ -421,6 +424,7 @@ func _process(dt: float) -> void:
 	pose.carry = state in ["idle", "walk", "jog"] and not fishing
 	pose.carry_dir = CARRY_DIR
 	pose.two_hands = state == "cast"
+	pose.sit_target = 1.0 if seated else 0.0
 	pose.show_rod = show_rod and not (state in ["dig", "pull", "pick", "land", "plant", "cabinet", "sleep_a", "wake_a", "sleep_b", "wake_b", "drive", "paddle"])   # rod set down for chores, at the tiller and paddling
 	# the aimed fishing pose takes over from the clip while holding the rod (not mid-cast)
 	var aiming := (fishing or state == "hold") and state != "cast"

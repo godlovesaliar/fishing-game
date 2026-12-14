@@ -329,12 +329,13 @@ func _build_far_shore() -> void:
 func _place_angler() -> void:
 	var base := Vector2(uw.angler_x, UnderwaterView.SURF_Y)
 	boat.visible = uw.in_boat
+	angler.seated = uw.in_boat and iso.is_canoe()
 	if uw.in_boat:
 		boat.position = px(base) + Vector3(0, -0.07, 0)
 		boat.rotation.y = 0.0 if uw.dir > 0.0 else PI
 		if iso.is_canoe():
-			# the angler stands aft of the yoke, not on it
-			boat.position.x -= signf(uw.dir) * CanoePaddle.STAND.x * IsoWorld.BOAT_SCALE * PEOPLE_SCALE
+			# the angler fishes from the stern seat
+			boat.position.x -= signf(uw.dir) * CanoePaddle.SEAT.x * IsoWorld.BOAT_SCALE * PEOPLE_SCALE
 		base.y -= 8.0
 	elif uw.on_dock:
 		_box(scene, Vector3(60.0 * S, 0.06, 1.0), px(Vector2(base.x, UnderwaterView.SURF_Y - 4.0), -0.25), IsoWorld.C_PLANK)

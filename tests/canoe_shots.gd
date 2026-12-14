@@ -1,6 +1,6 @@
 extends SceneTree
 ## Screenshots of the canoe with the angler paddling: through one stroke on each side,
-## the change of sides, resting, and the paddle lying in the canoe.
+## the change of sides, resting, and casting and fishing from the seat.
 ##   godot -s tests/canoe_shots.gd      (saves to tests/screenshots/canoe_*.png)
 
 var shots_dir := "res://tests/screenshots"
@@ -55,6 +55,7 @@ func _run() -> void:
 	world.add_child(angler)
 	angler.position = canoe.position + Paddle.SEAT * s
 	angler.rotation.y = PI / 2.0      # Mixamo rigs face +Z; the bow is +X
+	angler.seated = true
 	angler.pose.paddle = paddle
 	angler.pose.paddle_target = 1.0
 	cam = Camera3D.new()
@@ -84,13 +85,23 @@ func _run() -> void:
 	# as the game shows it, from far off
 	await _until(func(): return boat.switching <= 0.0 and absf(boat.stroke - 0.27) < 0.03)
 	await _shot("far", Vector3(3.2, 2.7, 3.2))
-	# set down: standing amidships with the rod, paddle on the floor
+	# fishing from the seat: paddle on the floor, the cast wound up, then the rod held out
 	held = false
 	angler.pose.paddle_target = 0.0
-	angler.position = canoe.position + Paddle.STAND * s
-	angler.play("hold", 0.2)
-	await _frames(50, 0.0, 0.0)
+	angler.aim()
+	await _frames(110, 0.0, 0.0)
+	await _shot("cast_top", Vector3(1.2, 1.1, 1.4))
+	angler.pose.sit_twist = -1.2
+	await _frames(40, 0.0, 0.0)
+	await _shot("cast_side", Vector3(1.2, 1.1, 1.4))
+	angler.pose.sit_twist = 0.0
+	angler.release()
+	await _frames(150, 0.0, 0.0)
+	angler.set_fishing(true)
+	await _frames(60, 0.0, 0.0)
 	await _shot("fishing", Vector3(1.2, 1.1, 1.4))
+	await _shot("fishing_side", Vector3(-0.2, 0.5, 2.0))
+	await _shot("fishing_front", Vector3(1.6, 0.5, 0.0))
 	quit()
 
 

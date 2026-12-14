@@ -12,8 +12,7 @@ extends Node3D
 const MODEL := "res://assets/models/boat/paddle.glb"
 const LENGTH := 1.45          # grip to blade tip, down the paddle's -Y
 const LOWER := 0.55           # the lower hand's hold, down the shaft from the grip
-const SEAT := Vector3(-1.22, 0.11, 0.0)    # where the paddler sits (feet-level origin), on the stern seat
-const STAND := Vector3(-0.15, 0.11, 0.0)   # standing to cast, between the thwart and the yoke
+const SEAT := Vector3(-1.22, 0.11, 0.0)    # where the angler sits (feet-level origin), on the stern seat: to paddle and to fish
 ## Lying along the floor to starboard, grip under the bow seat, blade aft.
 const REST := Transform3D(Basis(Vector3(0.096, 0, 0.995), Vector3(0.995, 0, -0.096), Vector3(0, 1, 0)), Vector3(1.50, 0.135, 0.10))
 ## One stroke: [phase, grip, where the blade tip points], as (ahead, up, out to the
