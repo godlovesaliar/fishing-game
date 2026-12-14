@@ -3,7 +3,7 @@ shader_type spatial;
 // cut to shape by the texture's alpha, in the hair colour.
 render_mode cull_disabled;
 
-uniform sampler2D tex : source_color, filter_nearest_mipmap;
+uniform sampler2D tex : source_color, filter_linear_mipmap;
 uniform vec4 tint : source_color = vec4(1.0);
 uniform float roughness = 0.95;
 
