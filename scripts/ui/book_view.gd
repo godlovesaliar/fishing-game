@@ -58,7 +58,6 @@ func setup(px: Vector2, pages: Texture2D) -> void:
 	_cam.near = 0.02
 	_cam.far = 5.0
 	_vp.add_child(_cam)
-	_cam.look_at_from_position(Vector3(0, 0.40, 0.13), Vector3(0, TOP, 0.008))
 	var scn := (load(MODEL) as PackedScene).instantiate()
 	var parts := {}
 	for n in scn.find_children("*", "MeshInstance3D", true, false):
@@ -108,3 +107,8 @@ func _apply() -> void:
 		return
 	var t := open_t * open_t * (3.0 - 2.0 * open_t)
 	_front.rotation.z = -PI * (1.0 - t)
+	# seen at a slant while it opens, then straight down on the open spread, so it sits
+	# square on the screen
+	var from := Vector3(0, 0.36, 0.14).lerp(Vector3(0, 0.40, 0.0), t)
+	var up := Vector3.UP.lerp(Vector3(0, 0, -1), t).normalized()
+	_cam.look_at_from_position(from, Vector3(0, TOP, 0.0), up)
