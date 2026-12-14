@@ -18,8 +18,8 @@ var vppm := PPM_V
 const SAMPLES := 96
 const PAST_LURE_M := 9.0     # the slice runs this far past where the lure lands
 const ANGLER_MARGIN := 34.0  # px from the end of the slice to the angler
-const CORRIDOR_M := 2.0      # fish this close to the cast line show in the slice
-const MAX_FISH := 8
+const CORRIDOR_M := 3.0      # fish this close to the cast line (either side) show in the slice
+const MAX_FISH := 10
 
 enum Phase { RETRIEVE, BITE, FIGHT, SNAGGED, DONE }
 
@@ -45,6 +45,7 @@ var _line_dir := Vector2.RIGHT
 var clarity := 0.75
 var samples: Array = []
 var fish: Array = []
+var prey: PreyField          # baitfish, crayfish and bugs along the cast line
 var rng := RandomNumberGenerator.new()
 
 # lure / rig state
@@ -89,6 +90,9 @@ func _ready() -> void:
 	rng.randomize()
 	fish_layer = Node2D.new()
 	add_child(fish_layer)
+	prey = PreyField.new()
+	prey.view = self
+	fish_layer.add_child(prey)
 	front = Node2D.new()
 	add_child(front)
 	front.draw.connect(_draw_front)
@@ -181,6 +185,7 @@ func start(lake: LakeMap, data: MapData, origin: Vector2, landing: Vector2, boat
 		Sfx.play("splash_lure_small_01")
 	_bail_open = true
 	_spawn_fish(landing, lake)
+	prey.spawn()
 	_splash_reaction()
 	phase = Phase.RETRIEVE
 	fish_layer.visible = not render_3d
@@ -260,7 +265,7 @@ func _spawn_from_population(landing: Vector2) -> void:
 		var sp: FishSpecies = r.species
 		var along_m := float(n.along) / LakeMap.TILE * LakeMap.TILE_METERS
 		var x := angler_x + dir * along_m * hppm
-		var pos := clamp_to_water(Vector2(x, SURF_Y + float(r.depth) * vppm))
+		var pos := clamp_to_water(Vector2(x, SURF_Y + population.depth_of(r) * vppm))
 		if depth_at_x(pos.x) < 0.4:
 			continue
 		var act := sp.activity_at(WorldClock.hour(), WorldClock.weather, WorldClock.water_temp_f())
@@ -268,6 +273,8 @@ func _spawn_from_population(landing: Vector2) -> void:
 		f.view = self
 		f.setup(sp, float(r.weight), pos, act, noise * 0.8)
 		f.set_meta("rec", r)
+		f.lateral_m = float(n.lateral) / LakeMap.TILE * LakeMap.TILE_METERS * dir
+		f.home_lateral = f.lateral_m
 		f.modulate = WorldClock.tint()
 		fish_layer.add_child(f)
 		fish.append(f)
@@ -289,6 +296,13 @@ func _sync_population(result: Dictionary) -> void:
 				population.spook(r, _line_dir, _lake)
 		elif f.state == FishActor.State.SPOOKED:
 			population.spook(r, _line_dir, _lake)
+		else:
+			# Leave it where it is now, so the next cast nearby finds it there.
+			var along_px: float = (f.position.x - angler_x) * dir / hppm / LakeMap.TILE_METERS * LakeMap.TILE
+			var side_px: float = f.lateral_m * dir / LakeMap.TILE_METERS * LakeMap.TILE
+			var at: Vector2 = _origin + _line_dir * along_px + Vector2(-_line_dir.y, _line_dir.x) * side_px
+			if _lake.is_water(LakeMap.to_tile(at)):
+				population.settle(r, at, (f.position.y - SURF_Y) / vppm)
 
 
 func _habitat(sp: FishSpecies, band: Vector2, depth_m: float, cover: String) -> float:
@@ -368,7 +382,13 @@ func near_angler(x: float, within: float) -> bool:
 	return absf(x - angler_x) < within
 
 
+## Where the 3D rod's tip shows (IsoSlice sets it every frame); INF: not drawn in 3D.
+var rod_tip_3d := Vector2.INF
+
+
 func rod_tip() -> Vector2:
+	if render_3d and rod_tip_3d.is_finite():
+		return rod_tip_3d
 	if render_3d:   # the 3D angler is drawn at true size next to the fish, so the rod is longer
 		var h3 := 44.0 if in_boat else 52.0
 		return Vector2(angler_x + dir * 34.0, SURF_Y - h3)
@@ -445,6 +465,7 @@ func _process(dt: float) -> void:
 		reel_view.drag = GameState.drag
 		reel_view.line_out_m = line_out_m()
 	_follow_camera(dt)
+	prey.tick(dt)
 	if phase != Phase.FIGHT:
 		for f in fish:
 			f.tick(dt)

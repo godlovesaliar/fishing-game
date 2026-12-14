@@ -4,14 +4,24 @@ extends RefCounted
 ## stocked from habitat (depth band and cover preference per species); the
 ## fish then stay put, drifting a little around a home spot, so casting the
 ## same way twice shows the same fish. A cast's side view shows the fish in a
-## narrow corridor along the cast line.
+## fixed band either side of the cast line. Wherever a fish ends up during a cast
+## is written back (settle), so a cast a few degrees over shows it where it was;
+## it then wanders back to its home spot over RETURN_MIN game minutes.
 
 ## Chance per water tile and species of a school, times spawn weight and habitat.
 const SCHOOL_CHANCE := 0.12
 const DRIFT_PX := 7.0          # how far a fish wanders from home
 const SPOOK_PX := 40.0         # how far a spooked fish moves off
+const RETURN_MIN := 30.0       # game minutes for a moved fish to drift back home
 
 var fish: Array[Dictionary] = []   # {species, weight, home, depth, phase}
+## Food in the lake, rolled each day like the fish: schools of baitfish (golden
+## shiners, killifish) in open water and along weed edges, crayfish on rock and
+## wood, bugs on the surface over lilies, weeds and the shallow edges.
+var prey: Array[Dictionary] = []   # {kind, home, depth, n, phase}
+const SHINER_CHANCE := 0.035       # per open or weedy tile
+const CRAY_CHANCE := 0.3           # per rock or wood tile
+const BUG_CHANCE := 0.07           # per lily, weed or shallow tile
 var day := -1
 
 
@@ -44,6 +54,7 @@ func generate(lake: LakeMap, data: MapData, p_day: int, season: int) -> void:
 						"depth": dm,
 						"phase": rng.randf() * TAU,
 					})
+	_generate_prey(lake, rng)
 	# The map's legendary fish always lives in its spot (until caught that day).
 	if data.legend_species:
 		fish.append({
@@ -56,10 +67,35 @@ func generate(lake: LakeMap, data: MapData, p_day: int, season: int) -> void:
 		})
 
 
-## Where a fish is right now (slow drift around its home with the clock).
+## Where a fish is right now (slow drift around its home with the clock, or on
+## its way back home from where a cast left it).
 func pos_of(r: Dictionary) -> Vector2:
 	var t := WorldClock.minutes / 40.0 + float(r.phase)
-	return Vector2(r.home) + Vector2(sin(t * 1.3), cos(t * 0.9)) * DRIFT_PX
+	var at_home := Vector2(r.home) + Vector2(sin(t * 1.3), cos(t * 0.9)) * DRIFT_PX
+	if not r.has("spot"):
+		return at_home
+	return Vector2(r.spot).lerp(at_home, _return_k(r))
+
+
+## How deep a fish is right now (meters), easing back to its usual depth.
+func depth_of(r: Dictionary) -> float:
+	if not r.has("spot"):
+		return float(r.depth)
+	return lerpf(float(r.spot_depth), float(r.depth), _return_k(r))
+
+
+## Records where a fish was when a cast ended (map px and depth in meters).
+func settle(r: Dictionary, pos: Vector2, depth_m: float) -> void:
+	r.spot = pos
+	r.spot_depth = depth_m
+	r.spot_t = WorldClock.minutes
+
+
+func _return_k(r: Dictionary) -> float:
+	var since := WorldClock.minutes - float(r.spot_t)
+	if since < 0.0:
+		since += 24.0 * 60.0
+	return smoothstep(0.0, 1.0, since / RETURN_MIN)
 
 
 ## Fish within half_width px of the line from `origin` along `dir` (unit), from
@@ -77,6 +113,63 @@ func in_corridor(origin: Vector2, dir: Vector2, min_px: float, max_px: float, ha
 	return out.slice(0, cap)
 
 
+func _generate_prey(lake: LakeMap, rng: RandomNumberGenerator) -> void:
+	prey.clear()
+	for y in lake.height:
+		for x in lake.width:
+			var t := Vector2i(x, y)
+			if not lake.is_water(t):
+				continue
+			var d := lake.depth_at_tile(t)
+			var cv := lake.cover_at_tile(t)
+			var c := LakeMap.tile_center(t)
+			if d >= 0.9 and (cv == "" or cv == "weeds") and rng.randf() < SHINER_CHANCE:
+				prey.append({"kind": "shiners", "home": c + Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6)),
+					"depth": rng.randf_range(0.4, clampf(d - 0.4, 0.5, 2.5)), "n": rng.randi_range(6, 12), "phase": rng.randf() * TAU})
+			if ((cv == "rock" or cv == "wood") and rng.randf() < CRAY_CHANCE) or (cv == "" and d < 2.0 and rng.randf() < 0.01):
+				prey.append({"kind": "crayfish", "home": c + Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6)),
+					"depth": d, "n": rng.randi_range(1, 2), "phase": rng.randf() * TAU})
+			if (cv == "lily" or cv == "weeds" or d <= 1.0) and rng.randf() < BUG_CHANCE:
+				prey.append({"kind": "bugs", "home": c + Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6)),
+					"depth": 0.0, "n": rng.randi_range(2, 4), "phase": rng.randf() * TAU})
+
+
+## Where a bit of food is now: baitfish schools roam wide, the rest stay close.
+func prey_pos_of(r: Dictionary) -> Vector2:
+	var t := WorldClock.minutes / 25.0 + float(r.phase)
+	var reach := 24.0 if r.kind == "shiners" else 5.0
+	return Vector2(r.home) + Vector2(sin(t * 0.7), cos(t * 0.5)) * reach
+
+
+## Bugs are thick on the water at dawn and dusk, thin at midday, few at night.
+func bug_activity() -> float:
+	var h := WorldClock.hour()
+	if h < 4.5 or h > 21.5:
+		return 0.15
+	var dawn := 1.0 - clampf(absf(h - 6.5) / 2.0, 0.0, 1.0)
+	var dusk := 1.0 - clampf(absf(h - 19.5) / 2.0, 0.0, 1.0)
+	return maxf(0.4, maxf(dawn, dusk))
+
+
+## Food within half_width px of the cast line, like in_corridor.
+func prey_in_corridor(origin: Vector2, dir: Vector2, min_px: float, max_px: float, half_width: float) -> Array:
+	var out: Array = []
+	var side := Vector2(-dir.y, dir.x)
+	for r in prey:
+		if int(r.n) <= 0:
+			continue
+		var rel := prey_pos_of(r) - origin
+		var along := rel.dot(dir)
+		var lateral := rel.dot(side)
+		if along >= min_px and along <= max_px and absf(lateral) <= half_width:
+			out.append({"rec": r, "along": along, "lateral": lateral})
+	return out
+
+
+func eat_prey(r: Dictionary) -> void:
+	r.n = maxi(0, int(r.n) - 1)
+
+
 func remove(r: Dictionary) -> void:
 	fish.erase(r)
 
@@ -86,6 +179,7 @@ func spook(r: Dictionary, away: Vector2, lake: LakeMap) -> void:
 	var to := Vector2(r.home) + away.normalized() * SPOOK_PX
 	if lake.is_water(LakeMap.to_tile(to)):
 		r.home = to
+	r.erase("spot")   # it bolts straight off rather than easing back
 
 
 static func habitat(sp: FishSpecies, band: Vector2, depth_m: float, cover: String) -> float:

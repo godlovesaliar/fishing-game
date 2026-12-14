@@ -22,10 +22,12 @@ const STEP := 4.0           # px between bed profile samples
 ## view's 21 px per meter, so roughly four bass lengths.
 const PEOPLE_SCALE := 1.1
 
+const FISH_SHADER := preload("res://assets/shaders/fish.gdshader")
+## Only for ItemView's stand-in when a species has no built model.
 const FISH_COLORS := {
 	"largemouth": [Color(0.36, 0.43, 0.25), Color(0.80, 0.80, 0.66), Color(0.17, 0.2, 0.13)],
 	"smallmouth": [Color(0.50, 0.42, 0.26), Color(0.78, 0.72, 0.58), Color(0.27, 0.21, 0.13)],
-	"black_crappie": [Color(0.46, 0.48, 0.42), Color(0.78, 0.78, 0.72), Color(0.18, 0.2, 0.17)],
+	"black_crappie": [Color(0.42, 0.47, 0.2), Color(0.82, 0.84, 0.56), Color(0.06, 0.07, 0.05)],
 	"chain_pickerel": [Color(0.37, 0.45, 0.25), Color(0.8, 0.78, 0.6), Color(0.15, 0.2, 0.1)],
 	"yellow_perch": [Color(0.66, 0.6, 0.27), Color(0.88, 0.85, 0.66), Color(0.2, 0.22, 0.1)],
 	"brown_bullhead": [Color(0.33, 0.26, 0.18), Color(0.66, 0.6, 0.48), Color(0.17, 0.13, 0.1)],
@@ -40,11 +42,11 @@ var scene: Node3D            # rebuilt for every cast
 var props: Node3D            # angler, boat, lure: kept between casts
 var angler: Angler
 var boat: Node3D
-var rod: MeshInstance3D
 var lure_model: Node3D
 var bobber_model: Node3D
 var bait_model: Node3D
 var fish_models := {}        # FishActor -> Node3D
+var prey_models := {}        # PreyField item id -> Node3D
 var weeds: Array[Node3D] = []
 var _glow_mats: Array[StandardMaterial3D] = []   # unshaded water layers, dimmed at night
 var _intro := 0.0
@@ -66,22 +68,11 @@ func build(world: IsoWorld) -> void:
 	props = Node3D.new()
 	add_child(props)
 	angler = Angler.new()
-	angler.show_rod = false   # the side view draws its own rod from hand to line
 	angler.scale = Vector3.ONE * PEOPLE_SCALE
 	props.add_child(angler)
 	boat = iso._make_boat()
 	boat.scale = Vector3.ONE * PEOPLE_SCALE
 	props.add_child(boat)
-	rod = MeshInstance3D.new()
-	var rm := CylinderMesh.new()
-	rm.top_radius = 0.01
-	rm.bottom_radius = 0.02
-	rm.height = 1.0
-	rm.radial_segments = 4
-	rm.rings = 1
-	rod.mesh = rm
-	rod.material_override = iso._mat(Color(0.15, 0.13, 0.12))
-	props.add_child(rod)
 	bobber_model = Node3D.new()
 	_sphere(bobber_model, 0.05, Vector3(0, 0.02, 0), Color(0.85, 0.25, 0.2), Vector3(1, 0.7, 1))
 	_sphere(bobber_model, 0.05, Vector3(0, -0.02, 0), Color(0.92, 0.92, 0.9), Vector3(1, 0.7, 1))
@@ -110,6 +101,7 @@ func begin(view: UnderwaterView) -> void:
 	for f in fish_models:
 		fish_models[f].queue_free()
 	fish_models.clear()
+	prey_models.clear()   # freed with the old scene
 	weeds.clear()
 	_glow_mats.clear()
 	scene = Node3D.new()
@@ -350,7 +342,7 @@ func _place_angler() -> void:
 		base.y = UnderwaterView.SURF_Y - 8.0
 	angler.position = px(base, 0.15)
 	angler.rotation.y = PI / 2.0 if uw.dir > 0.0 else -PI / 2.0   # Mixamo rig faces +Z
-	angler.play("hold", 0.0)
+	angler.set_fishing(true)   # rod aimed, hands on grip and reel (angler.gd, angler_pose.gd)
 
 
 func _build_lure() -> void:
@@ -397,35 +389,51 @@ func _make_fish(f: FishActor) -> Node3D:
 	var body := Node3D.new()
 	body.name = "Body"
 	root.add_child(body)
-	var cols: Array = FISH_COLORS.get(String(f.species.id), [Color(0.45, 0.48, 0.4), Color(0.8, 0.8, 0.72), Color(0.2, 0.2, 0.18)])
 	var tex := f.species.sprite
 	var sc := f.sprite.scale.x
-	var length := (tex.get_width() if tex else 30) * sc * S
-	var depth := (tex.get_height() if tex else 13) * sc * S * 0.8
-	_sphere(body, 0.5, Vector3.ZERO, cols[0], Vector3(length * 0.82, depth, depth * 0.55))
-	_sphere(body, 0.5, Vector3(0, -depth * 0.18, 0), cols[1], Vector3(length * 0.7, depth * 0.65, depth * 0.5))
-	var sid := String(f.species.id)
-	if sid == "largemouth":   # dark lateral band
-		_box(body, Vector3(length * 0.6, depth * 0.14, depth * 0.57), Vector3(0, 0, 0), cols[2])
-	elif sid == "brown_bullhead":   # whiskers
-		for k in 3:
-			_box(body, Vector3(length * 0.14, depth * 0.03, depth * 0.03), Vector3(length * 0.48, depth * (0.1 - k * 0.15), depth * 0.15), cols[2])
-	elif sid == "smallmouth" or sid == "yellow_perch" or sid == "banded_sunfish":  # vertical bars
-		for k in 4:
-			_box(body, Vector3(length * 0.05, depth * 0.55, depth * 0.5), Vector3((k - 1.5) * length * 0.14, depth * 0.05, 0), cols[2])
-	else:                                       # crappie speckles
-		for k in 6:
-			_box(body, Vector3(length * 0.06, length * 0.06, depth * 0.56), Vector3(_rng.randf_range(-0.3, 0.3) * length, _rng.randf_range(-0.1, 0.25) * depth, 0), cols[2])
-	var tail := _cone(body, depth * 0.45, length * 0.28, Vector3(-length * 0.5, 0, 0), cols[0].darkened(0.1))
-	tail.rotation.z = -PI / 2
-	tail.scale = Vector3(1, 1, 0.25)
-	var fin := _cone(body, length * 0.2, depth * 0.45, Vector3(-length * 0.02, depth * 0.45, 0), cols[0].darkened(0.15))
-	fin.scale = Vector3(1, 1, 0.15)
-	_sphere(body, depth * 0.09, Vector3(length * 0.32, depth * 0.1, depth * 0.27), Color(0.08, 0.08, 0.07))
-	_sphere(body, depth * 0.09, Vector3(length * 0.32, depth * 0.1, -depth * 0.27), Color(0.08, 0.08, 0.07))
-	root.set_meta("yaw", 0.0)
+	var length := (tex.get_width() if tex else 30) * sc * S * 1.05
+	# The map's legend has its own model, named after it (bampy.glb).
+	var id := f.species.resource_path.get_file().get_basename()
+	if f.has_meta("rec") and (f.get_meta("rec") as Dictionary).has("legend"):
+		var legend := String(f.get_meta("rec").legend).to_lower()
+		if ResourceLoader.exists(ItemView.MODEL_DIR + "species/" + legend + ".glb"):
+			id = legend
+	root.set_meta("swim", _swimmer(body, "species/" + id, length))
+	root.set_meta("yaw", 0.0 if f.sprite.flip_h else PI)
+	root.set_meta("pitch", 0.0)
+	root.set_meta("roll", 0.0)
+	root.set_meta("beat", randf() * TAU)
+	root.set_meta("last", f.position)
+	root.set_meta("vel", Vector2.ZERO)
+	root.set_meta("haze", -1.0)
 	scene.add_child(root)
 	return root
+
+
+## Hangs a built fish model (tools/blender/build_fish.py; one unit long, nose at +X)
+## under `parent`, `length` long, and returns its materials. The fish shader bends
+## the body to swim it: set "bend" and "bend_tip" on these (see _beat).
+func _swimmer(parent: Node3D, model: String, length: float) -> Array:
+	var mats: Array = []
+	var scn := load(ItemView.MODEL_DIR + model + ".glb") as PackedScene
+	if scn == null:
+		_sphere(parent, 0.5, Vector3.ZERO, Color(0.45, 0.48, 0.4), Vector3(length, length * 0.3, length * 0.16))
+		return mats
+	var inst := scn.instantiate() as Node3D
+	inst.scale = Vector3.ONE * length
+	parent.add_child(inst)
+	for n in inst.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		for k in mi.mesh.get_surface_count():
+			var src := mi.mesh.surface_get_material(k) as BaseMaterial3D
+			var mat := ShaderMaterial.new()
+			mat.shader = FISH_SHADER
+			if src:
+				mat.set_shader_parameter("tex", src.albedo_texture)
+				mat.set_shader_parameter("cut", 0.0 if src.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED else 1.0)
+			mi.set_surface_override_material(k, mat)
+			mats.append(mat)
+	return mats
 
 
 # ------------------------------------------------------------ per frame
@@ -466,14 +474,8 @@ func _update(dt: float) -> void:
 	else:
 		lure_model.position = px(uw.lure_pos, 0.0)
 		lure_model.rotation.y = face
-	# rod from the angler's hands to the tip the 2D line starts from
-	var base2 := Vector2(uw.angler_x, UnderwaterView.SURF_Y - (8.0 if uw.in_boat else (6.0 if uw.on_dock else 8.0)))
-	var hand := px(base2 + Vector2(uw.dir * 8.0, -22.0), 0.15)
-	var tip2 := uw.rod_tip()
-	if uw.fight:
-		var bend := uw.fight.tension_frac() * 10.0
-		tip2 += Vector2(uw.dir * -bend * 0.4, bend)
-	_orient_stick(rod, hand, px(tip2, 0.0))
+	# the angler works the rod; the 2D line leaves from its tip
+	_drive_angler(dt)
 	# fish
 	var seen := {}
 	for f in uw.fish:
@@ -485,20 +487,239 @@ func _update(dt: float) -> void:
 			m = _make_fish(f)
 			fish_models[f] = m
 		m.visible = f.visible
-		var right: bool = f.sprite.flip_h
-		var yaw_goal := 0.0 if right else PI
-		var yaw: float = lerp_angle(float(m.get_meta("yaw")), yaw_goal, clampf(dt * 8.0, 0.0, 1.0)) if dt > 0.0 else yaw_goal
-		m.set_meta("yaw", yaw)
-		var pitch_f := clampf(atan2(-f.vel.y, absf(f.vel.x) + 4.0), -0.5, 0.5) * 0.6
-		var roll: float = (pitch_f if right else -pitch_f) - f.sprite.rotation
-		m.basis = Basis(Vector3(0, 0, 1), roll) * Basis(Vector3.UP, yaw)
-		m.position = px(f.position, -0.05)
-		var tail_wag := sin(_t * (14.0 if f.vel.length() > 20.0 else 6.0) + m.get_instance_id()) * 0.12
-		(m.get_node("Body") as Node3D).rotation.y = tail_wag
+		if uw.fight and f == uw.hooked:
+			_animate_hooked(f, m, dt)
+		else:
+			_animate_swim(f, m, dt)
 	for f in fish_models.keys():
 		if not seen.has(f):
 			fish_models[f].queue_free()
 			fish_models.erase(f)
+	_update_prey()
+
+
+## Baitfish, crayfish and bugs from the side view's PreyField.
+func _update_prey() -> void:
+	if uw.prey == null:
+		return
+	var seen := {}
+	for it in uw.prey.items:
+		var id: int = it.id
+		seen[id] = true
+		var m: Node3D = prey_models.get(id)
+		if m == null:
+			m = _make_prey(String(it.kind))
+			prey_models[id] = m
+		var p: Vector2 = it.pos
+		m.position = px(p, _lateral_z(float(it.lat)))
+		var vx: float = Vector2(it.vel).x
+		if it.kind == "shiners":
+			if absf(vx) > 1.0:
+				m.rotation.y = 0.0 if vx > 0.0 else PI
+			var beat := _t * (9.0 + minf(absf(vx), 40.0) * 0.2) + float(it.phase)
+			for mat in m.get_meta("swim"):
+				(mat as ShaderMaterial).set_shader_parameter("bend", sin(beat) * 0.35)
+				(mat as ShaderMaterial).set_shader_parameter("bend_tip", sin(beat - 0.9) * 0.35)
+		elif it.kind == "crayfish":
+			if absf(vx) > 1.0:
+				m.rotation.y = PI if vx > 0.0 else 0.0   # it flees tail first
+		else:
+			m.rotation.y = float(it.phase)
+	for id in prey_models.keys():
+		if not seen.has(id):
+			prey_models[id].queue_free()
+			prey_models.erase(id)
+
+
+func _make_prey(kind: String) -> Node3D:
+	var root := Node3D.new()
+	match kind:
+		"shiners":
+			root.set_meta("swim", _swimmer(root, "lures/shiners", 9.0 * S))
+		"crayfish":
+			var scn := load(ItemView.MODEL_DIR + "prey/crayfish.glb") as PackedScene
+			if scn:
+				var c := scn.instantiate() as Node3D
+				c.scale = Vector3.ONE * 10.0 * S
+				root.add_child(c)
+		_:
+			_sphere(root, 0.5, Vector3.ZERO, Color(0.14, 0.12, 0.1), Vector3(2.6 * S, 1.2 * S, 1.2 * S))
+			_box(root, Vector3(1.6 * S, 0.2 * S, 3.4 * S), Vector3(0, 0.7 * S, 0), Color(0.82, 0.84, 0.86))
+	scene.add_child(root)
+	return root
+
+
+# ------------------------------------------------------------ fish motion
+
+## Front-to-back placement for a fish lateral_m meters off the cast line. Fish
+## behind the line sit back toward the far wall, fish in front toward the cut
+## face; the water column is deeper behind than in front, so the two sides scale
+## differently to stay inside it.
+func _lateral_z(lateral_m: float) -> float:
+	var band := UnderwaterView.CORRIDOR_M + 0.5
+	if lateral_m >= 0.0:
+		return lerpf(-0.05, Z_BACK + 0.2, clampf(lateral_m / band, 0.0, 1.0))
+	return lerpf(-0.05, Z_FRONT - 0.15, clampf(-lateral_m / band, 0.0, 1.0))
+
+
+## Fish farther back fade into the water colour.
+func _haze(m: Node3D, lateral_m: float) -> void:
+	var k := clampf(lateral_m / (UnderwaterView.CORRIDOR_M + 0.5), 0.0, 1.0) * 0.6
+	if absf(k - float(m.get_meta("haze"))) < 0.01:
+		return
+	m.set_meta("haze", k)
+	var water: Color = uw.map_data.water_deep.darkened(0.2)
+	for mat in m.get_meta("swim"):
+		(mat as ShaderMaterial).set_shader_parameter("haze", k)
+		(mat as ShaderMaterial).set_shader_parameter("haze_color", water)
+
+
+## Eases a stored angle (or value) toward a goal and returns it.
+func _ease(m: Node3D, key: String, goal: float, rate: float, angle := true) -> float:
+	var cur := float(m.get_meta(key))
+	var k := clampf(rate, 0.0, 1.0)
+	var v := lerp_angle(cur, goal, k) if angle else lerpf(cur, goal, k)
+	m.set_meta(key, v)
+	return v
+
+
+## Beats the tail: freq in beats per second, amp in radians. The head swings a
+## little the other way so the whole fish flexes, not just the tail.
+func _beat(m: Node3D, dt: float, freq: float, amp: float, head_yaw := 0.0, long_roll := 0.0) -> void:
+	var ph := float(m.get_meta("beat")) + dt * freq * TAU
+	m.set_meta("beat", fmod(ph, TAU * 64.0))
+	var body := m.get_node("Body") as Node3D
+	for mat in m.get_meta("swim"):   # the shader bends the body; the tip trails by a fraction of a beat
+		(mat as ShaderMaterial).set_shader_parameter("bend", sin(ph) * amp)
+		(mat as ShaderMaterial).set_shader_parameter("bend_tip", sin(ph - 0.9) * amp)
+	body.rotation = Vector3(long_roll, head_yaw - sin(ph) * amp * 0.22, 0.0)
+
+
+## Orients the fish: yaw 0 faces right. pitch raises the nose; turn swings the
+## body toward or away from the camera so it foreshortens.
+func _pose(m: Node3D, yaw: float, pitch: float, turn := 0.0) -> void:
+	var facing := signf(cos(yaw)) if absf(cos(yaw)) > 0.01 else 1.0
+	m.basis = Basis(Vector3(0, 0, 1), pitch * facing) * Basis(Vector3.UP, yaw + turn)
+
+
+## Free fish: cruise slow and loose, dart with fast hard beats, shake the
+## head while holding a bait.
+func _animate_swim(f: FishActor, m: Node3D, dt: float) -> void:
+	var rate := dt * 8.0
+	var yaw := _ease(m, "yaw", 0.0 if f.sprite.flip_h else PI, rate)
+	var goal_pitch := clampf(atan2(-f.vel.y, absf(f.vel.x) + 4.0), -0.5, 0.5) * 0.6
+	var pitch := _ease(m, "pitch", goal_pitch, dt * 5.0, false)
+	_ease(m, "roll", 0.0, dt * 3.0, false)
+	m.position = px(f.position, _lateral_z(f.lateral_m))
+	_haze(m, f.lateral_m)
+	var spd := clampf(f.vel.length() / 70.0, 0.0, 1.0)
+	var freq := lerpf(2.2, 15.0, spd)
+	var amp := lerpf(0.16, 0.42, spd)
+	var head := 0.0
+	var turn := 0.0
+	match f.state:
+		FishActor.State.BITE:   # mouthing the bait, head shaking
+			head = sin(_t * 17.0) * 0.22
+			freq = 6.0
+		FishActor.State.SPOOKED:
+			freq = 18.0
+			amp = 0.5
+		FishActor.State.CRUISE:
+			turn = sin(_t * 0.4 + float(m.get_instance_id() % 97)) * 0.25   # idle drift side to side
+	if f.state == FishActor.State.INTERESTED or f.state == FishActor.State.FOLLOW:
+		# Fins flaring, tail ticking: a fish sizing something up.
+		freq = maxf(freq, 4.0)
+		amp = minf(amp, 0.22)
+	_pose(m, yaw, pitch, turn)
+	_beat(m, dt, freq, amp, head)
+
+
+## The fish on the line. It reads the fight: runs and dives face away with a hard
+## fast tail, being reeled in pulls it round by the mouth toward the rod, head
+## shakes thrash the head, jumps follow the arc and rattle in the air, and as it
+## tires the tail slows and it rolls onto its side, belly to the light.
+func _animate_hooked(f: FishActor, m: Node3D, dt: float) -> void:
+	var fight := uw.fight
+	var dirv := uw.dir
+	m.position = px(f.position, _lateral_z(f.lateral_m))
+	_haze(m, f.lateral_m)
+	var last: Vector2 = m.get_meta("last")
+	var raw := (f.position - last) / maxf(dt, 0.001)
+	var vel: Vector2 = (m.get_meta("vel") as Vector2).lerp(raw, clampf(dt * 10.0, 0.0, 1.0))
+	m.set_meta("vel", vel)
+	m.set_meta("last", f.position)
+	var fresh := clampf(fight.stamina, 0.0, 1.0)
+	var tired := clampf((0.5 - fight.stamina) / 0.4, 0.0, 1.0)   # 0 while strong, 1 when spent
+	var away := 0.0 if dirv > 0.0 else PI      # nose away from the angler
+	var toward := PI - away                    # nose toward the angler
+	# the line runs from the mouth up to the rod tip
+	var line := uw.rod_tip() - f.position
+	var line_pitch := clampf(atan2(-line.y, absf(line.x) + 1.0), -0.9, 0.9)
+	var id := float(m.get_instance_id() % 97)
+	var yaw_goal := toward
+	var pitch_goal := line_pitch * clampf(fight.tension_frac() * 1.4, 0.0, 1.0)
+	var turn := 0.0
+	var head := 0.0
+	var freq := lerpf(3.0, 9.0, fresh)
+	var amp := lerpf(0.18, 0.4, fresh)
+	var turn_rate := 6.0
+	match fight.mode:
+		FightLogic.Mode.RUN:
+			yaw_goal = away
+			pitch_goal = sin(_t * 1.7 + id) * 0.15
+			turn = sin(_t * 2.3 + id) * 0.4   # veering as it bolts
+			freq = lerpf(9.0, 19.0, fresh)
+			amp = 0.52
+		FightLogic.Mode.DIVE:
+			yaw_goal = away
+			pitch_goal = -0.75
+			freq = lerpf(8.0, 16.0, fresh)
+			amp = 0.48
+		FightLogic.Mode.SHAKE:
+			yaw_goal = toward
+			head = sin(_t * 22.0) * 0.55
+			turn = sin(_t * 11.0) * 0.35
+			pitch_goal = line_pitch * 0.5 + sin(_t * 15.0) * 0.12
+			freq = 13.0
+			amp = 0.6
+		FightLogic.Mode.JUMP:
+			# Follow the arc: nose up on the way out, down on the way back in.
+			pitch_goal = clampf(atan2(-vel.y, absf(vel.x) + 6.0), -1.25, 1.25)
+			head = sin(_t * 26.0) * 0.45   # gill rattle
+			turn = 0.5
+			freq = 9.0
+			amp = 0.75                     # body curled hard
+			turn_rate = 3.0
+		_:
+			if fight.slipping:
+				# Pulling against the drag: it swims away and the line pulls it back.
+				yaw_goal = away
+				pitch_goal = sin(_t * 1.3 + id) * 0.1
+				freq = lerpf(7.0, 14.0, fresh)
+				amp = 0.45
+			else:
+				# Being reeled: dragged round by the mouth, kicking against it.
+				turn = sin(_t * 1.1 + id) * 0.3
+	# A spent fish gives in: slow tail, rolls onto its side, nose up the line.
+	freq = lerpf(freq, 2.0, tired * 0.8)
+	amp = lerpf(amp, 0.2, tired * 0.6)
+	if tired > 0.0 and fight.mode != FightLogic.Mode.JUMP:
+		yaw_goal = lerp_angle(yaw_goal, toward, tired)
+		pitch_goal = lerpf(pitch_goal, line_pitch, tired * 0.7)
+	var yaw := _ease(m, "yaw", yaw_goal, dt * turn_rate)
+	var pitch := _ease(m, "pitch", pitch_goal, dt * 6.0, false)
+	var facing := signf(cos(yaw)) if absf(cos(yaw)) > 0.01 else 1.0
+	var roll_goal := -facing * tired * 1.25   # belly toward the camera
+	if fight.mode == FightLogic.Mode.SHAKE:
+		roll_goal += sin(_t * 9.0) * 0.35
+	var roll := _ease(m, "roll", roll_goal, dt * 3.0, false)
+	_pose(m, yaw, pitch, turn * (1.0 - tired * 0.7))
+	_beat(m, dt, freq, amp, head, roll)
+	# Thrashing at the top throws water.
+	var at_top := f.position.y < UnderwaterView.SURF_Y + 9.0
+	if at_top and fight.mode != FightLogic.Mode.JUMP and (fight.mode == FightLogic.Mode.SHAKE or fresh > 0.4):
+		if _rng.randf() < dt * (6.0 if fight.mode == FightLogic.Mode.SHAKE else 2.0):
+			uw._splashes.append({"pos": Vector2(f.position.x + _rng.randf_range(-6, 6), UnderwaterView.SURF_Y), "age": 0.0})
 
 
 # ------------------------------------------------------------ mesh helpers
@@ -561,3 +782,51 @@ func _orient_stick(mi: MeshInstance3D, a: Vector3, b: Vector3) -> void:
 	var fwd := side.cross(up)
 	mi.basis = Basis(side, up * len, fwd)
 	mi.position = (a + b) * 0.5
+
+
+# ------------------------------------------------------------ the angler at work
+
+var _angler_phase := -1
+
+
+## Feeds the angler what the rod is doing: reeling, twitches (the way the right stick
+## was flicked), the hookset, the fight (load, the fish's direction, thrashing) and
+## bowing to a jump. Then hands the 3D rod tip to the 2D line.
+func _drive_angler(dt: float) -> void:
+	var phase: int = uw.phase
+	var fighting: bool = phase == UnderwaterView.Phase.FIGHT and uw.fight != null and uw.hooked != null
+	var working: bool = phase in [UnderwaterView.Phase.RETRIEVE, UnderwaterView.Phase.BITE, UnderwaterView.Phase.FIGHT, UnderwaterView.Phase.SNAGGED]
+	var reel := GameInput.reel_strength() * Camp.reel_mult() if working else 0.0
+	var target := px(uw.bait_point(), 0.0)
+	if fighting:
+		target = px(uw.hooked.position, 0.0)
+	elif uw.lure.uses_bobber:
+		target = px(uw.bobber_draw_pos(), 0.0)
+	var tension := 0.05 + 0.1 * reel
+	if fighting:
+		tension = uw.fight.tension_frac()
+	elif phase == UnderwaterView.Phase.SNAGGED:
+		tension = clampf(0.35 + uw.snag_tension, 0.0, 1.0)
+	if fighting and _angler_phase != UnderwaterView.Phase.FIGHT:
+		angler.hookset()
+	elif GameInput.rod_pressed() and working:
+		if fighting:
+			angler.lower_rod()
+		else:
+			angler.twitch(_twitch_dir())
+	_angler_phase = phase
+	var shaking: bool = fighting and uw.fight.mode == FightLogic.Mode.SHAKE
+	angler.fish_tick(dt, reel, tension, to_global(target), fighting, shaking)
+	# where the tip shows on screen: the camera looks down a few degrees, so a tip
+	# nearer the camera than the cast line sits a little lower
+	var tip := to_local(angler.rod_tip_position())
+	uw.rod_tip_3d = Vector2(tip.x / S, UnderwaterView.SURF_Y - (tip.y - tip.z * tan(PITCH)) / S)
+
+
+## The twitch as (toward the water, up): the way the right stick was flicked, or a
+## snap of the tip downward for a button press.
+func _twitch_dir() -> Vector2:
+	if GameInput.rod_flick_this_frame:
+		var st := GameInput.right_stick()
+		return Vector2(st.x * uw.dir, -st.y)
+	return Vector2(0.0, -1.0)
