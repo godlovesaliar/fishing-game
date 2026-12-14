@@ -5,7 +5,8 @@ shader_type canvas_item;
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
 uniform int mode = 1;
 uniform float pixel_size = 3.0;
-uniform float saturation = 0.86;
+uniform float saturation = 1.08;
+uniform float contrast = 1.05;
 uniform vec3 grade = vec3(1.02, 1.0, 0.96);
 uniform float vignette = 0.25;
 
@@ -55,6 +56,7 @@ void fragment() {
 	}
 	float l = dot(col, vec3(0.299, 0.587, 0.114));
 	col = mix(vec3(l), col, saturation) * grade;
+	col = max(vec3(0.0), (col - 0.45) * contrast + 0.45);
 	vec2 d = uv - 0.5;
 	col *= 1.0 - dot(d, d) * vignette;
 	COLOR = vec4(col, 1.0);

@@ -85,7 +85,10 @@ func activity_at(hour: float, weather: StringName, water_temp_f: float) -> float
 		var h0 := int(floor(hour)) % 24
 		var h1 := (h0 + 1) % 24
 		a = lerpf(hourly_activity[h0], hourly_activity[h1], hour - floor(hour))
-	a += float(weather_mods.get(String(weather), 0.0))
+	var w := String(weather)
+	if w == "foggy" and not weather_mods.has(w):
+		w = "overcast"   # fog dims the light like a grey day
+	a += float(weather_mods.get(w, 0.0))
 	if water_temp_f < temp_min_f:
 		a -= (temp_min_f - water_temp_f) * 0.03
 	elif water_temp_f > temp_max_f:

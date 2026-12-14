@@ -10,7 +10,7 @@ const MINUTES_PER_SECOND := 0.5   # walking about: one in-game day = 48 real min
 ## retrieve of half a minute costs about four game minutes, not an hour.
 const FISHING_MINUTES_PER_SECOND := 0.15
 const SEASON_NAMES := ["Spring", "Summer", "Fall", "Winter"]
-const WEATHER_NAMES := {"sunny": "Sunny", "overcast": "Overcast", "rain": "Light rain", "cold_front": "Cold front"}
+const WEATHER_NAMES := {"sunny": "Sunny", "overcast": "Overcast", "rain": "Light rain", "cold_front": "Cold front", "foggy": "Foggy"}
 
 var fishing := false   # set by main while the fishing view is up
 var day: int = 1
@@ -18,7 +18,7 @@ var minutes: float = 6.0 * 60.0
 var season: int = 1   # summer for the slice
 var weather: StringName = &"overcast"
 var paused: bool = false
-var weather_table: Dictionary = {"sunny": 3.0, "overcast": 2.0, "rain": 1.0, "cold_front": 0.7}
+var weather_table: Dictionary = {"sunny": 3.0, "overcast": 2.0, "rain": 1.0, "cold_front": 0.7, "foggy": 0.8}
 var base_water_temp: PackedFloat32Array = PackedFloat32Array([58.0, 72.0, 60.0, 40.0])
 
 var _rng := RandomNumberGenerator.new()
@@ -138,6 +138,6 @@ func tint() -> Color:
 			c = c.lerp(day_c, 0.5)
 	else:
 		c = day_c
-	if weather == &"overcast" or weather == &"rain":
+	if weather == &"overcast" or weather == &"rain" or weather == &"foggy":
 		c = c * Color(0.82, 0.85, 0.9)
 	return c

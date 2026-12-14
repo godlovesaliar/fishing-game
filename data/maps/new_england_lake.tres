@@ -13,6 +13,6 @@ display_name = "Loon Pond"
 layout_path = "res://data/maps/new_england_lake.txt"
 species = Array[ExtResource("5_s")]([ExtResource("2_e"), ExtResource("3_e"), ExtResource("4_e")])
 spawn_weights = PackedFloat32Array(1.0, 0.8, 1.0)
-weather_table = {"sunny": 3.0, "overcast": 2.0, "rain": 1.0, "cold_front": 0.7}
+weather_table = {"sunny": 3.0, "overcast": 2.0, "rain": 1.0, "cold_front": 0.7, "foggy": 0.8}
 clarity = 0.75
 base_water_temp_f = PackedFloat32Array(58.0, 72.0, 60.0, 40.0)

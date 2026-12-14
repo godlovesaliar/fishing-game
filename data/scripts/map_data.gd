@@ -10,7 +10,7 @@ extends Resource
 ## Spawn weight per species, same order as `species`.
 @export var spawn_weights: PackedFloat32Array = PackedFloat32Array()
 ## Weather id -> chance weight for a new day.
-@export var weather_table: Dictionary = {"sunny": 3.0, "overcast": 2.0, "rain": 1.0, "cold_front": 0.7}
+@export var weather_table: Dictionary = {"sunny": 3.0, "overcast": 2.0, "rain": 1.0, "cold_front": 0.7, "foggy": 0.8}
 ## Water clarity 0 (muddy) .. 1 (gin clear). Clear water favors natural colors
 ## and makes line visible.
 @export var clarity: float = 0.75

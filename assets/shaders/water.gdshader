@@ -28,7 +28,7 @@ void fragment() {
 	float r = sin(v_world.x * 3.1 + TIME * 0.6) * cos(v_world.z * 2.7 - TIME * 0.5);
 	c += vec3(0.025) * r;
 	float foam = smoothstep(0.55, 1.0, v_shore + sin(v_world.x * 5.0 + v_world.z * 4.0 + TIME * 1.5) * 0.08);
-	c = mix(c, sky_tint, 0.22);   // a little of the sky on the surface, so dark water still reads as water
+	c = mix(c, sky_tint, 0.3);   // a little of the sky on the surface, so dark water still reads as water
 	c = mix(c, foam_color, foam * 0.55);
 	ALBEDO = c;
 	ALPHA = mix(clear_alpha, max(clear_alpha, 0.94), smoothstep(0.0, 0.6, v_depth)) * (1.0 - foam * 0.2);
