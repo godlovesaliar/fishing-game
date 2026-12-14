@@ -67,6 +67,11 @@ var _taps: Array = []        # {pos, age, text}
 var biter: FishActor
 var bite_window := 0.0
 var snag_tension := 0.0
+## Junk on the bottom along this cast ({id, kind, x}) and the piece on the hook, if any.
+## Reeled all the way in it counts toward cleaning up the lake (GameState.junk_cleaned).
+var junk: Array = []
+var snag_junk: Dictionary = {}
+const JUNK_WEIGHT := {"tire": 1.0, "cart": 1.3, "bucket": 0.6, "boot": 0.35, "board": 0.3, "bottle": 0.15}
 var fight: FightLogic
 var hooked: FishActor
 var fight_msg := ""
@@ -133,6 +138,7 @@ func start(lake: LakeMap, data: MapData, origin: Vector2, landing: Vector2, boat
 	land_x = angler_x + dir * cast_m * hppm
 	var far := origin + _line_dir * (len_m / LakeMap.TILE_METERS * LakeMap.TILE)
 	samples = lake.sample_line(origin, far, SAMPLES)
+	_find_junk(lake, origin, len_m)
 	var deepest := 0.5
 	for smp in samples:
 		deepest = maxf(deepest, float(smp.depth))
@@ -193,6 +199,79 @@ func start(lake: LakeMap, data: MapData, origin: Vector2, landing: Vector2, boat
 		modulate.a = 1.0
 	visible = true
 	set_process(true)
+
+
+## Junk lying within about a tile of the cast line, placed along the slice.
+var junk_total := 0   # pieces of water junk in this lake, for "Junk Cleared (n/total)"
+
+
+func _find_junk(lake: LakeMap, origin: Vector2, len_m: float) -> void:
+	junk.clear()
+	snag_junk = {}
+	junk_total = 0
+	for sp in lake.spots:
+		var kind: String = sp.kind
+		if not kind.begins_with("wjunk_"):
+			continue
+		junk_total += 1
+		var args: PackedFloat32Array = sp.args
+		var id := "w%d" % int(args[0] if args.size() > 0 else 0)
+		if GameState.junk_cleaned.has(id):
+			continue
+		var rel: Vector2 = (sp.pos as Vector2) * LakeMap.TILE - origin
+		var along := rel.dot(_line_dir)
+		var side := absf(rel.cross(_line_dir))
+		var m := along / LakeMap.TILE * LakeMap.TILE_METERS
+		if m < 1.0 or m > len_m or side > LakeMap.TILE * 1.1:
+			continue
+		junk.append({"id": id, "kind": kind.substr(6), "x": angler_x + dir * m * hppm})
+
+
+func _check_junk() -> void:
+	if lure.uses_bobber or not snag_junk.is_empty():
+		return
+	var depth := (lure_pos.y - SURF_Y) / vppm
+	if depth < depth_at_x(lure_pos.x) - 0.45:
+		return
+	for j in junk:
+		if absf(lure_pos.x - float(j.x)) < 10.0:
+			snag_junk = j
+			phase = Phase.SNAGGED
+			snag_tension = 0.0
+			_tap(lure_pos, "snagged!")
+			return
+
+
+## Hooked junk: no fight, just dead weight. Reel steady and it drags home along the
+## bottom; crank too hard on something heavy and the line goes.
+func _reel_junk(dt: float, reel: float) -> void:
+	if snag_junk.is_empty():
+		return
+	var w: float = JUNK_WEIGHT.get(String(snag_junk.kind), 0.5)
+	var speed := reel * lerpf(44.0, 10.0, clampf(w / 1.3, 0.0, 1.0))
+	snag_tension = clampf(snag_tension + (reel * w * 0.7 - 0.32) * dt, 0.0, 1.2)
+	lure_pos.x -= dir * speed * dt
+	var by := bottom_y(lure_pos.x)
+	var near := absf(lure_pos.x - angler_x) < 40.0
+	lure_pos.y = lerpf(lure_pos.y, SURF_Y + 2.0 if near else by - 2.0, dt * 2.0)
+	snag_junk.x = lure_pos.x
+	if speed > 1.0 and rng.randf() < dt * 0.5:
+		_tap(lure_pos, "heavy")
+	if snag_tension >= 1.0:
+		GameState.lose_rig(lure.id)
+		snag_junk = {}
+		_end({"result": "snap", "message": "Snap! Lost your %s." % lure.display_name})
+		return
+	if absf(lure_pos.x - angler_x) < 16.0:
+		var kind := String(snag_junk.kind)
+		GameState.clean_junk(String(snag_junk.id))
+		junk.erase(snag_junk)
+		snag_junk = {}
+		var n := 0
+		for id in GameState.junk_cleaned:
+			if String(id).begins_with("w"):
+				n += 1
+		_end({"result": "junk", "junk": kind, "message": "Junk Cleared (%d/%d)" % [n, junk_total]})
 
 
 func _spawn_fish(landing: Vector2, lake: LakeMap) -> void:
@@ -315,6 +394,8 @@ func _habitat(sp: FishSpecies, band: Vector2, depth_m: float, cover: String) -> 
 	if depth_fit <= 0.0:
 		depth_fit = 0.12
 	var key := cover if cover != "" else "open"
+	if key == "jeep":
+		key = "wood"   # the sunken jeep holds fish like a big snag
 	if key == "dock_edge":
 		return depth_fit * float(sp.cover_prefs.get("dock", 0.3)) * 0.8
 	return depth_fit * float(sp.cover_prefs.get(key, 0.3))
@@ -486,7 +567,9 @@ func _retrieve(dt: float) -> void:
 		_move_bobber(dt, reel)
 	else:
 		_move_lure(dt, reel)
-		_check_snag(dt, reel)
+		_check_junk()
+		if phase == Phase.RETRIEVE:
+			_check_snag(dt, reel)
 	if phase != Phase.RETRIEVE:
 		return
 	var p := bobber_pos if lure.uses_bobber else lure_pos
@@ -611,6 +694,8 @@ func _check_snag(dt: float, reel: float) -> void:
 			in_cover = depth > bottom - 1.6
 		"rock":
 			in_cover = depth > bottom - 0.5
+		"jeep":
+			in_cover = depth > bottom - 0.8
 	if not in_cover and depth > bottom - 0.15 and bottom > 0.5:
 		in_cover = rng.randf() < 0.2   # dragging open hooks on bare bottom
 	if not in_cover:
@@ -624,6 +709,14 @@ func _check_snag(dt: float, reel: float) -> void:
 
 func _snagged(dt: float) -> void:
 	var reel := GameInput.reel_strength() * Camp.reel_mult()
+	if not snag_junk.is_empty():
+		if Input.is_action_just_pressed("cancel"):
+			GameState.lose_rig(lure.id)
+			snag_junk = {}
+			_end({"result": "cut", "message": "Cut the line. Lost your %s." % lure.display_name})
+			return
+		_reel_junk(dt, reel)
+		return
 	snag_tension = maxf(0.0, snag_tension + (reel * 0.55 - 0.3) * dt)
 	if Input.is_action_just_pressed("cancel"):
 		GameState.lose_rig(lure.id)
@@ -979,6 +1072,7 @@ func _draw() -> void:
 
 
 func _draw_cover() -> void:
+	_draw_junk()
 	var x := 0.0
 	var i := 0
 	while x <= world_w:
@@ -1005,12 +1099,37 @@ func _draw_cover() -> void:
 					draw_line(Vector2(x - 10, by), Vector2(x + 14, top), C_WOOD, 3.0)
 					draw_line(Vector2(x + 2, lerpf(by, top, 0.5)), Vector2(x - 6, lerpf(by, top, 0.9)), C_WOOD, 1.0)
 					draw_line(Vector2(x + 8, lerpf(by, top, 0.7)), Vector2(x + 16, lerpf(by, top, 0.95) + 4), C_WOOD, 1.0)
+			"jeep":   # the rusted jeep on the bottom (Bampy's lair): a body on its wheels
+				var jh := 0.75 * vppm
+				draw_rect(Rect2(x, by - jh, 4.0, jh * (0.75 if i % 9 < 5 else 1.0)), Color("6b3a1f") if i % 3 else Color("4f2c18"))
+				if i % 9 == 2:
+					draw_circle(Vector2(x, by - 0.18 * vppm), 0.2 * vppm, Color("1c1a18"))
 			"dock":
 				draw_rect(Rect2(x, SURF_Y - 5, step_or(4.0), 3), Color("a8743f"))
 				if i % 6 == 0:
 					draw_rect(Rect2(x, SURF_Y - 5, 3, by - SURF_Y + 5), Color("6b4225"))
 		x += 4.0
 		i += 1
+
+
+func _draw_junk() -> void:
+	for j in junk:
+		var x := float(j.x)
+		var by := bottom_y(x) if j != snag_junk else lure_pos.y + 4.0
+		match String(j.kind):
+			"tire":
+				draw_arc(Vector2(x, by - 5), 5.0, 0, TAU, 12, Color("1c1c1a"), 3.0)
+			"cart":
+				draw_rect(Rect2(x - 8, by - 9, 16, 8), Color("7a7a74"), false, 1.5)
+			"bucket":
+				draw_rect(Rect2(x - 4, by - 7, 8, 7), Color("c8c6be"))
+			"boot":
+				draw_rect(Rect2(x - 3, by - 7, 3, 7), Color("2a2e24"))
+				draw_rect(Rect2(x - 3, by - 3, 7, 3), Color("2a2e24"))
+			"board":
+				draw_line(Vector2(x - 10, by - 1), Vector2(x + 10, by - 2), Color("6b5a44"), 2.0)
+			_:
+				draw_rect(Rect2(x - 3, by - 2, 6, 2), Color("4a7040"))
 
 
 func step_or(v: float) -> float:

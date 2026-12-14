@@ -37,6 +37,7 @@ var food: Dictionary = {&"sandwich": 2, &"trail_mix": 2}   # food id -> count, i
 const PACK_FOOD := 6               # meals your pack holds; a cooler holds six more
 var camp_tile := Vector2i(-1, -1) # where the tent is pitched (-1 = no camp)
 var traps: Array = []             # {tile: Vector2i, set_at: float}
+var trap_spots: Array = []        # {center: Vector2 (tiles), radius, mult}: moving water fills traps faster
 var _last_abs := -1.0
 
 
@@ -255,9 +256,16 @@ func trap_near(t: Vector2i, r: int = 2) -> int:
 	return -1
 
 
+func trap_mult(t: Vector2i) -> float:
+	for sp in trap_spots:
+		if (Vector2(t) + Vector2(0.5, 0.5)).distance_to(sp.center) <= float(sp.radius):
+			return float(sp.mult)
+	return 1.0
+
+
 func check_trap(i: int, bait: StringName) -> String:
 	var hours := (now_abs() - float(traps[i].set_at)) / 60.0
-	var n := mini(TRAP_MAX, int(floor(hours * TRAP_PER_HOUR + randf() * 0.8)))
+	var n := mini(TRAP_MAX, int(floor(hours * TRAP_PER_HOUR * trap_mult(traps[i].tile) + randf() * 0.8)))
 	traps.remove_at(i)
 	acted.emit("pull")
 	traps_changed.emit()

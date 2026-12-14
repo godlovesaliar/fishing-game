@@ -51,6 +51,9 @@ const BRAID_WEAR := 1.5        # braid wears faster
 var rod_spooled: Dictionary = {}   # rod id -> metres of line on its reel
 var rod_knot: Dictionary = {}      # rod id -> 0..1 health of the line at the knot
 var line_rolls: Dictionary = {}    # line id -> metres left on rolls you own
+## Junk pulled out of the pond (ids from the layout's "# spot wjunk_*" lines): cleaning up the lake.
+var junk_cleaned: Array = []
+var finds: Array = []             # things picked up around the lakes (the shed antler...)
 const STALE_AFTER_MIN := 1440.0       # a day without a cooler and kept fish lose value
 const STALE_MULT := 0.6
 
@@ -362,6 +365,8 @@ func save_game() -> void:
 		"rod_knot": _keys_to_str(rod_knot),
 		"line_rolls": _keys_to_str(line_rolls),
 		"camp": Camp.to_dict(),
+		"junk_cleaned": junk_cleaned,
+		"finds": finds,
 	}
 	if free_fish:
 		data.camp["enabled"] = career_camp_enabled
@@ -410,11 +415,18 @@ func load_game() -> bool:
 		for k in d:
 			d[k] = float(d[k])
 	Camp.from_dict(data.get("camp", {}))
+	junk_cleaned = Array(data.get("junk_cleaned", []))
+	finds = Array(data.get("finds", []))
 	cash_changed.emit(cash)
 	tackle_changed.emit()
 	equipment_changed.emit()
 	creel_changed.emit()
 	return true
+
+
+func clean_junk(id: String) -> void:
+	if not junk_cleaned.has(id):
+		junk_cleaned.append(id)
 
 
 func new_game() -> void:

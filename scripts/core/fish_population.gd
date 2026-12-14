@@ -192,6 +192,8 @@ static func habitat(sp: FishSpecies, band: Vector2, depth_m: float, cover: Strin
 	if depth_fit <= 0.0:
 		depth_fit = 0.12
 	var key := cover if cover != "" else "open"
+	if key == "jeep":
+		key = "wood"   # the sunken jeep holds fish like a big snag
 	if key == "dock_edge":
 		return depth_fit * float(sp.cover_prefs.get("dock", 0.3)) * 0.8
 	return depth_fit * float(sp.cover_prefs.get(key, 0.3))

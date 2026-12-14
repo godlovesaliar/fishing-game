@@ -17,6 +17,8 @@ const WATER_CHARS := {
 	"o": ["2", "wood"], "q": ["1", "wood"], "B": ["1", ""],
 	# shallow-pond extras (Turner Pond): 1.8 m flats, shallow weeds, stumps, the road culvert
 	"h": ["h", ""], "v": ["1", "weeds"], "g": ["h", "weeds"], "x": ["h", "wood"], "U": ["1", "culvert"], "F": ["1", "bridge"],
+	# Turner Pond: the rusted jeep on the bottom of the Swimming Hole (Bampy's lair); fish treat it as wood
+	"J": ["3", "jeep"],
 }
 const LAND_ATLAS := {
 	".": Atlas.GRASS, ",": Atlas.FLOWERS, "T": Atlas.TREE, "s": Atlas.SAND, "p": Atlas.PATH,
@@ -43,6 +45,9 @@ var shop_door := Vector2i.ZERO
 var lines: Array[Dictionary] = []
 ## Buildings drawn in 3D ("# prop <kind> x,y angle"), standing on "X" tiles.
 var props: Array[Dictionary] = []
+## Placed things the 3D world draws ("# spot <kind> x,y a b ..."), in tiles: clearings,
+## vernal pools, jeeps, the dam spillway, signs, junk. {"kind", "pos", "args": PackedFloat32Array}
+var spots: Array[Dictionary] = []
 
 
 func load_from(path: String) -> void:
@@ -57,6 +62,15 @@ func load_from(path: String) -> void:
 			if parts.size() >= 3:
 				var xy := parts[1].split(",")
 				props.append({"kind": parts[0], "pos": Vector2(float(xy[0]), float(xy[1])), "angle": float(parts[2])})
+			continue
+		if row.begins_with("# spot "):
+			var sp := row.substr(7).split(" ", false)
+			if sp.size() >= 2:
+				var sxy := sp[1].split(",")
+				var args := PackedFloat32Array()
+				for k in range(2, sp.size()):
+					args.append(float(sp[k]))
+				spots.append({"kind": sp[0], "pos": Vector2(float(sxy[0]), float(sxy[1])), "args": args})
 			continue
 		if row.begins_with("#") or row.is_empty():
 			continue

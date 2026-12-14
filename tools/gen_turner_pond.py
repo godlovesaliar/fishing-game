@@ -227,6 +227,177 @@ def dist_to_land(region):
     return dist
 
 
+# ---------------------------------------------------------------------------------------------
+# Places from Booker's memory (2026-12-13), in TILE coordinates (x, y), read off Booker's two
+# annotated screenshots (docs/reference/turner-pond/content/). Booker fished mostly this side:
+# down the trail to the two clearings at the channel, the sand pit beach, round the far end.
+#
+# Foot trails (red in Booker's sketch): the sand pit up through the woods to a fork, one way to
+# the bait shop, one way west to the point at the tip of the channel (Booker's number 1 spot).
+FOOT_TRAILS = [
+    [(79.5, 181.0), (78.5, 175.0), (76.5, 169.0), (73.0, 166.0), (69.8, 163.2)],       # sand pit -> fork
+    [(69.8, 163.2), (66.0, 162.6), (61.5, 162.2), (57.5, 163.4), (55.8, 163.9)],       # fork -> channel point
+    [(69.8, 163.2), (67.6, 158.0), (66.2, 153.0), (66.6, 148.6), (69.4, 146.6)],       # fork -> bait shop
+    [(76.5, 169.0), (74.2, 163.6), (72.2, 158.6), (69.2, 151.4), (66.6, 148.8)],       # second way up to the shop
+    [(55.8, 163.9), (59.5, 158.0), (61.5, 153.0), (63.6, 149.2), (66.6, 148.6)],       # shore path, point -> shop
+    # west pond parking (Old Plainville Rd) -> the sand pit, through the vernal pools
+    [(51.5, 218.0), (53.0, 213.0), (55.2, 209.0), (57.6, 205.8), (59.6, 203.2), (62.4, 200.2), (65.2, 198.6)],
+    [(53.0, 213.0), (50.6, 208.0), (48.8, 203.0), (48.5, 197.2)],                      # branch to the west pond
+]
+# Overgrown side paths (yellow): east to Shawmut Ave (Booker grew up at the top of the first),
+# and the faint way along the wooded strip to the far end of the channel.
+OVERGROWN = [
+    [(72.2, 159.6), (76.0, 156.6), (79.6, 154.0), (83.4, 153.4)],
+    [(76.2, 167.4), (81.3, 166.8), (85.5, 164.4), (88.8, 162.4), (93.2, 161.6)],
+    [(48.5, 197.2), (47.6, 191.5), (49.8, 185.5), (51.4, 180.0), (52.6, 175.0), (54.4, 170.0)],
+]
+# Little treeless fishing spots with sand at the water's edge (green): x, y, radius.
+CLEARINGS = [(55.4, 163.6, 1.9), (62.0, 164.6, 1.6), (54.4, 169.6, 1.3), (48.4, 196.6, 1.2)]
+# Vernal pools on the parking path: wet in spring (frogs, tadpoles), mud by late summer.
+VERNAL_POOLS = [(56.0, 205.8, 1.7), (58.9, 202.4, 1.3), (61.0, 203.6, 1.1)]
+PARKING = (51.5, 217.9)          # gravel pull-off on Old Plainville Rd, east of the dam
+ISLAND_CAMP = (28.5, 169.6)      # big island, south end: someone's old fire ring (Booker found one)
+JEEP_WOODS = (72.4, 163.7, 0.9)  # a 1960s jeep rusting in the woods, in the V of the trails
+JEEP_SUNK = [(60, 182), (61, 182)]  # another one on the bottom of the Swimming Hole: Bampy's lair
+SPILLWAY = (37.5, 220.5)         # concrete outlet box with a pipe railing, pond side of the dam road
+CAUTION_SIGN = (34.8, 221.6)     # yellow "trucks entering and exiting" sign by the spillway
+
+# The east side (Booker barely fished it, so it's the wild side). A deer trail leaves New
+# Plainville Rd with no sign of a way in, runs north up the east arm's woods and through the
+# cedar swamp to a hidden point on the NE bog bay. No ribbon for its first stretch: you find it.
+DEER_TRAIL = [(172.5, 150.5), (170.0, 141.0), (165.5, 129.0), (161.0, 114.0), (157.5, 98.0),
+              (152.0, 80.0), (147.0, 64.0), (142.5, 50.0), (139.6, 40.6)]
+DEER_HIDDEN = 2                  # points left off the drawn ribbon at the road end
+DEER_POINT = (139.6, 38.4, 1.7)  # the hidden point: sandy bog edge looking out over the bay
+DUCK_BLIND = (127.5, 33.5, 0.6)  # an old plywood duck blind out on the bog mats
+INLET = (85.5, 2.5)              # where the river comes in at the top of the north arm: a riffle
+MAT_AREAS = [                    # big emergent mats (Google Earth), x0, y0, x1, y1 in tiles
+    (98, 22, 147, 62),           # NE bog bay: mostly mats now
+    (78, 0, 95, 24),             # the inlet end of the north arm
+    (144, 132, 172, 160),        # east arm
+    (88, 136, 108, 160),         # main pond by the culvert (floating mats on the lily side)
+]
+
+SPOTS = []                       # (kind, x, y, extra...) written as "# spot" lines
+CONTENT_LINES = []               # (kind, width, points)
+
+
+def add_content(grid, region):
+    """Cuts trails and clearings into the woods and lists the props the 3D world draws."""
+    def land(x, y):
+        return 0 <= x < W and 0 <= y < H and region[y][x] is None and grid[y][x] not in "=UZHWOX@B"
+
+    def along(pts, step=0.25):
+        for (xa, ya), (xb, yb) in zip(pts, pts[1:]):
+            n = max(1, int(math.hypot(xb - xa, yb - ya) / step))
+            for i in range(n + 1):
+                yield xa + (xb - xa) * i / n, ya + (yb - ya) * i / n
+
+    for pts in FOOT_TRAILS:
+        for fx, fy in along(pts):
+            x, y = int(fx), int(fy)
+            if land(x, y) and grid[y][x] not in "K":
+                grid[y][x] = "p"
+        CONTENT_LINES.append(("foot", 0.75, pts))
+    for pts in OVERGROWN:
+        for fx, fy in along(pts):
+            x, y = int(fx), int(fy)
+            if land(x, y) and grid[y][x] in "TCM,":
+                grid[y][x] = "."          # no trees on it, but brush closes in from the sides
+        CONTENT_LINES.append(("overgrown", 0.55, pts))
+    for cx, cy, r in CLEARINGS:
+        for y in range(int(cy - r - 1), int(cy + r + 2)):
+            for x in range(int(cx - r - 1), int(cx + r + 2)):
+                if land(x, y) and math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= r and grid[y][x] != "p":
+                    wet = any(0 <= x + dx < W and 0 <= y + dy < H and region[y + dy][x + dx]
+                              for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+                    grid[y][x] = "s" if wet else "."
+        SPOTS.append(("clearing", cx, cy, r))
+    for cx, cy, r in VERNAL_POOLS:
+        for y in range(int(cy - r - 2), int(cy + r + 3)):
+            for x in range(int(cx - r - 2), int(cx + r + 3)):
+                d = math.hypot(x + 0.5 - cx, y + 0.5 - cy)
+                if land(x, y) and d <= r + 1.4 and grid[y][x] in "TC,.p":
+                    grid[y][x] = "M" if d <= r + 0.3 else "."   # a wet hollow (no trees), open ground round it
+        SPOTS.append(("vernal", cx, cy, r))
+    px_, py_ = PARKING
+    for y in range(int(py_ - 1), int(py_ + 1) + 1):
+        for x in range(int(px_ - 2), int(px_ + 2) + 1):
+            if land(x, y):
+                grid[y][x] = "p"
+    CONTENT_LINES.append(("gravel", 1.9, [(px_ - 2.0, py_ + 0.3), (px_ + 2.0, py_ + 0.1)]))
+    # the island camp: a clearing with a fire ring ("K" draws the ring and two log seats)
+    cx, cy = ISLAND_CAMP
+    for y in range(int(cy - 3), int(cy + 3)):
+        for x in range(int(cx - 3), int(cx + 3)):
+            if land(x, y) and math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= 2.2:
+                grid[y][x] = "s" if math.hypot(x + 0.5 - cx, y + 0.5 - cy) > 1.6 else "."
+    grid[int(cy)][int(cx)] = "K"
+    # the jeeps
+    jx, jy, ja = JEEP_WOODS
+    for y in range(int(jy - 1), int(jy + 2)):
+        for x in range(int(jx - 1), int(jx + 2)):
+            if land(x, y) and grid[y][x] in "TC,":
+                grid[y][x] = "."
+    SPOTS.append(("jeep", jx, jy, ja))
+    for x, y in JEEP_SUNK:
+        grid[y][x] = "J"
+    SPOTS.append(("jeep_sunk", JEEP_SUNK[0][0] + 1.0, JEEP_SUNK[0][1] + 0.5, 0.35))
+    SPOTS.append(("spillway", SPILLWAY[0], SPILLWAY[1], 0.12))
+    SPOTS.append(("caution_sign", CAUTION_SIGN[0], CAUTION_SIGN[1], 0.12))
+    # the deer trail and its hidden point
+    for fx, fy in along(DEER_TRAIL):
+        x, y = int(fx), int(fy)
+        if land(x, y) and grid[y][x] in "TCM,":
+            grid[y][x] = ","          # flattened brush and ferns, no trees
+    CONTENT_LINES.append(("deer", 0.4, DEER_TRAIL[DEER_HIDDEN:]))
+    cx, cy, r = DEER_POINT
+    for y in range(int(cy - r - 1), int(cy + r + 2)):
+        for x in range(int(cx - r - 1), int(cx + r + 2)):
+            if land(x, y) and math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= r:
+                wet = any(0 <= x + dx < W and 0 <= y + dy < H and region[y + dy][x + dx]
+                          for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+                grid[y][x] = "s" if wet else "."
+    SPOTS.append(("clearing", cx, cy, r))
+    SPOTS.append(("deer_point", cx, cy, r))
+    SPOTS.append(("duck_blind", DUCK_BLIND[0], DUCK_BLIND[1], DUCK_BLIND[2]))
+    SPOTS.append(("riffle", INLET[0], INLET[1], 1.6))
+    for x0, y0, x1, y1 in MAT_AREAS:
+        SPOTS.append(("mats", x0, y0, x1, y1))
+    # junk: tires, bottles and cans, trash bags, scrap wood. Seeded, so it stays put between runs.
+    jr = random.Random(1966)
+    junk_at = [
+        ("tire", PARKING[0] + 2.6, PARKING[1] - 1.2), ("tire", PARKING[0] + 3.0, PARKING[1] - 0.6),
+        ("bag", PARKING[0] - 2.4, PARKING[1] - 1.0), ("cans", PARKING[0] + 0.8, PARKING[1] - 1.4),
+        ("tire", jx + 1.2, jy + 0.9), ("tire", jx - 1.0, jy - 0.8), ("scrap", jx + 0.6, jy - 1.2),
+        ("bottles", 55.0, 162.6), ("cans", 62.6, 163.6), ("scrap", 63.4, 164.0),
+        ("bottles", 54.6, 169.0), ("bag", 49.0, 196.0), ("tire", 57.4, 207.6),
+        ("scrap", 59.0, 205.0), ("cans", 66.4, 198.0), ("bottles", 70.0, 186.2), ("tire", 73.6, 183.0),
+        ("cans", 29.6, 168.4), ("bottles", 27.4, 170.6), ("scrap", 48.0, 216.6), ("tire", 68.6, 150.0),
+        ("bag", 71.0, 147.6), ("scrap", 80.2, 154.6), ("tire", 86.6, 164.0),
+    ]
+    for kind, x, y in junk_at:
+        SPOTS.append(("junk_" + kind, x, y, round(jr.uniform(0, 6.28), 2)))
+    # junk on the bottom, to snag and reel in (clean-the-lake): mostly where people fish
+    # from shore; the number after the point is its id in the save
+    wet_centers = [
+        ("tire", (56.0, 165.5)), ("bottle", (60.0, 166.5)), ("boot", (53.5, 168.0)),
+        ("tire", (63.0, 178.0)), ("bucket", (68.0, 190.0)), ("cart", (57.0, 192.0)),
+        ("board", (46.0, 204.0)), ("bottle", (44.5, 212.0)), ("tire", (38.0, 216.0)),
+        ("boot", (40.0, 214.0)), ("cart", (64.5, 136.0)), ("tire", (68.5, 135.0)),
+        ("bucket", (58.0, 150.0)), ("board", (75.0, 130.0)), ("bottle", (30.0, 175.0)),
+        ("tire", (110.0, 150.0)),
+    ]
+    n = 0
+    for kind, (cx, cy) in wet_centers:
+        for _ in range(60):
+            x, y = int(cx + jr.uniform(-2.5, 2.5)), int(cy + jr.uniform(-2.5, 2.5))
+            if 0 <= x < W and 0 <= y < H and region[y][x] and grid[y][x] in "1h2vgox":
+                SPOTS.append(("wjunk_" + kind, x + jr.uniform(0.2, 0.8), y + jr.uniform(0.2, 0.8), n))
+                n += 1
+                break
+
+
 def main():
     region = classify()
     drop_specks(region)
@@ -523,6 +694,8 @@ def main():
     place("house", 2, 2, (690, 1475))
     place("house", 2, 2, (905, 1335))
 
+    add_content(grid, region)
+
     # map border: cedar and pine all the way round (keep roads and streams)
     for y in range(H):
         for x in range(W):
@@ -530,7 +703,7 @@ def main():
                 grid[y][x] = "T"
 
     # every water area must connect (boats pass the culvert; the channel joins the Swimming Hole)
-    wet = lambda c: c in "1h234vglqoxrkUBF"
+    wet = lambda c: c in "1h234vglqoxrkUBFJ"
     q = deque([boat])
     seen = {boat}
     while q:
@@ -553,7 +726,8 @@ def main():
 # Cover:  v weeds (1)   g weeds (h)   l lily pads (1)   q blowdown (1)   o sunken log (2)   x stumps (h)
 #         r rocks (2)   k riprap (3)   U Shawmut Ave culvert (road over water, boats pass)   B boat start
 #         ^ hillside   u hilltop (road level)   X building (church, houses; drawn from "# prop" lines)
-#         K campsite (sand pit)
+#         K campsite (sand pit, island fire ring)   J sunken jeep (5 m, Bampy's lair)
+# Spots:  "# spot <kind> x,y a b": clearings, vernal pools, jeeps, dam spillway, signs, junk (pond_content.gd)
 # Legendary fish home (Swimming Hole deep end): tile {legend_t[0]},{legend_t[1]}
 """
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
@@ -569,6 +743,10 @@ def main():
             f.write(f"# prop {kind} {px:.2f},{py:.2f} {ang:.2f}\n")
         if SHACK_PATH:
             f.write("# line trail 0.9 " + " ".join(f"{x:.2f},{y:.2f}" for x, y in SHACK_PATH) + "\n")
+        for kind, width, pts in CONTENT_LINES:
+            f.write(f"# line {kind} {width} " + " ".join(f"{x:.2f},{y:.2f}" for x, y in pts) + "\n")
+        for sp in SPOTS:
+            f.write(f"# spot {sp[0]} {sp[1]:.2f},{sp[2]:.2f} " + " ".join(f"{v:g}" for v in sp[3:]) + "\n")
         for row in grid:
             f.write("".join(row) + "\n")
     print(f"wrote {OUT}: {W}x{H}, start {start}, boat {boat}, shack {'yes' if placed else 'NO'}, legend {legend_t}")
