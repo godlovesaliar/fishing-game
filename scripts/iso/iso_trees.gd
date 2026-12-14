@@ -146,61 +146,90 @@ func _load_meshes() -> void:
 # ------------------------------------------------------------ planting
 
 func _plant() -> void:
+	var winter := float(world.pal["snow"]) > 0.5
+	for y in range(-IsoWorld.MARGIN, world.map.height + IsoWorld.MARGIN):
+		for x in range(-IsoWorld.MARGIN, world.map.width + IsoWorld.MARGIN):
+			_plant_tile(x, y, winter)
+
+
+## Whatever grows on one map tile, added to the batches.
+func _plant_tile(x: int, y: int, winter: bool) -> void:
 	var map := world.map
 	var pal := world.pal
-	var winter := float(pal["snow"]) > 0.5
-	for y in range(-IsoWorld.MARGIN, map.height + IsoWorld.MARGIN):
-		for x in range(-IsoWorld.MARGIN, map.width + IsoWorld.MARGIN):
-			var t := Vector2i(x, y)
-			var tc := map.char_at(t)
-			if tc == "C":
-				# Atlantic white cedar swamp: narrow dark spires packed tight,
-				# with a red maple here and there and blueberry underneath
-				for k in 2:
-					if _rng.randf() < 0.35:
-						continue
-					var p := _spot(x, y, 0.35)
-					if _rng.randf() < 0.05:
-						_hardwood(MAPLES, "maple", p, _rng.randf_range(0.75, 1.0), winter)
-						continue
-					var cs := _rng.randf_range(0.8, 1.25)
-					var cg: Color = (pal["cedar"] as Color).lightened(_rng.randf_range(0.0, 0.08))
-					_add(_pick(CEDARS) + "_full", p, Vector3(cs * _rng.randf_range(0.9, 1.15), cs, cs * _rng.randf_range(0.9, 1.15)), cg)
-				if _rng.randf() < 0.18:
-					_shrub(_spot(x, y, 0.45), winter)
+	var t := Vector2i(x, y)
+	var tc := map.char_at(t)
+	if tc == "C":
+		# Atlantic white cedar swamp: narrow dark spires packed tight,
+		# with a red maple here and there and blueberry underneath
+		for k in 2:
+			if _rng.randf() < 0.35:
 				continue
-			if tc != "T":
-				# brush along the edge of the woods
-				if (tc == "." or tc == ",") and _rng.randf() < 0.22 and _near(t, "T"):
-					_shrub(_spot(x, y, 0.4), winter)
+			var p := _spot(x, y, 0.35)
+			if _rng.randf() < 0.05:
+				_hardwood(MAPLES, "maple", p, _rng.randf_range(0.75, 1.0), winter)
 				continue
-			if not map.in_bounds(t) and _rng.randf() < 0.35:
-				continue
-			var p := _spot(x, y, 0.22)
-			var s := _rng.randf_range(0.8, 1.2)
-			# Stands: the mix drifts between piney and leafy across the map, pitch pine
-			# takes the sandy ground, red maple the wet edge of the cedar swamp.
-			var piney := 0.5 + 0.5 * _stands.get_noise_2d(x, y)
-			var r := _rng.randf()
-			if _near(t, "C") and r < 0.55:
-				_hardwood(MAPLES, "maple", p, s, winter)
-			elif (_near(t, "s") or _near(t, "K")) and r < 0.6:
-				_conifer(PITCH, p, s)
-			elif r < lerpf(0.2, 0.75, piney):
-				if _rng.randf() < 0.5:
-					_conifer(PITCH, p, s)
-				else:
-					_conifer(WHITE, p, s * 0.95)
-			else:
-				var h := _rng.randf()
-				if h < 0.46:
-					_hardwood(MAPLES, "maple", p, s, winter)
-				elif h < 0.86:
-					_hardwood(OAKS, "oak", p, s, winter)
-				else:
-					_hardwood(["Birch"], "birch", p, s * 0.95, winter)
-			if _rng.randf() < 0.3:
-				_shrub(_spot(x, y, 0.45), winter)
+			var cs := _rng.randf_range(0.8, 1.25)
+			var cg: Color = (pal["cedar"] as Color).lightened(_rng.randf_range(0.0, 0.08))
+			_add(_pick(CEDARS) + "_full", p, Vector3(cs * _rng.randf_range(0.9, 1.15), cs, cs * _rng.randf_range(0.9, 1.15)), cg)
+		if _rng.randf() < 0.18:
+			_shrub(_spot(x, y, 0.45), winter)
+		return
+	if tc != "T":
+		# brush along the edge of the woods
+		if (tc == "." or tc == ",") and _rng.randf() < 0.22 and _near(t, "T"):
+			_shrub(_spot(x, y, 0.4), winter)
+		return
+	if not map.in_bounds(t) and _rng.randf() < 0.35:
+		return
+	var p := _spot(x, y, 0.22)
+	var s := _rng.randf_range(0.8, 1.2)
+	# Stands: the mix drifts between piney and leafy across the map, pitch pine
+	# takes the sandy ground, red maple the wet edge of the cedar swamp.
+	var piney := 0.5 + 0.5 * _stands.get_noise_2d(x, y)
+	var r := _rng.randf()
+	if _near(t, "C") and r < 0.55:
+		_hardwood(MAPLES, "maple", p, s, winter)
+	elif (_near(t, "s") or _near(t, "K")) and r < 0.6:
+		_conifer(PITCH, p, s)
+	elif r < lerpf(0.2, 0.75, piney):
+		if _rng.randf() < 0.5:
+			_conifer(PITCH, p, s)
+		else:
+			_conifer(WHITE, p, s * 0.95)
+	else:
+		var h := _rng.randf()
+		if h < 0.46:
+			_hardwood(MAPLES, "maple", p, s, winter)
+		elif h < 0.86:
+			_hardwood(OAKS, "oak", p, s, winter)
+		else:
+			_hardwood(["Birch"], "birch", p, s * 0.95, winter)
+	if _rng.randf() < 0.3:
+		_shrub(_spot(x, y, 0.45), winter)
+
+
+## What grows on a tile, for drawing the same woods somewhere else (the fishing view's
+## far bank): [[mesh key, Transform3D with the tree's spot inside the tile, leaf color], ...].
+## The kinds follow the same rules as the overworld; the individual trees are its own.
+func sample_tile(t: Vector2i) -> Array:
+	var keep_batches := _batches
+	var keep_state := _rng.state
+	_batches = {}
+	_rng.seed = hash(t)
+	_plant_tile(t.x, t.y, float(world.pal["snow"]) > 0.5)
+	var out: Array = []
+	for key in _batches:
+		for i in _batches[key]["x"].size():
+			var x: Transform3D = _batches[key]["x"][i]
+			x.origin -= Vector3(t.x, x.origin.y, t.y)
+			out.append([key, x, _batches[key]["c"][i]])
+	_batches = keep_batches
+	_rng.state = keep_state
+	return out
+
+
+func mesh(key: String, level: int) -> Mesh:
+	return _meshes[key][level]
 
 
 func _spot(x: int, y: int, wander: float) -> Vector3:
