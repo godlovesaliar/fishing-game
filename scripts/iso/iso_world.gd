@@ -17,10 +17,10 @@ const H_HILL := 0.65          # hillside below the road
 const H_UP := 1.05            # hilltop, the road's level where the pond sits below it
 const MARGIN := 10   # tiles of woods drawn past the map edge so the camera never sees the void
 
-const C_GRASS := Color(0.36, 0.42, 0.27)
-const C_GRASS2 := Color(0.38, 0.43, 0.28)
-const C_SAND := Color(0.62, 0.57, 0.45)
-const C_PATH := Color(0.52, 0.43, 0.32)
+const C_GRASS := Color(0.36, 0.56, 0.21)    # summer; the world itself uses SeasonLook colors
+const C_GRASS2 := Color(0.43, 0.61, 0.24)
+const C_SAND := Color(0.74, 0.66, 0.49)
+const C_PATH := Color(0.56, 0.44, 0.30)
 const C_RAMP := Color(0.55, 0.55, 0.52)
 const C_BED := Color(0.50, 0.46, 0.35)
 const C_BED_DEEP := Color(0.20, 0.23, 0.20)
@@ -55,6 +55,9 @@ const JITTER := 0.32         # how far tile corners wander, so the ground never 
 var _rng := RandomNumberGenerator.new()
 var _cam_target := Vector3.ZERO
 var _t := 0.0
+var pal: Dictionary = SeasonLook.palette(1)   # this season's colors (season_look.gd)
+var fog_fx: WeatherFog
+var trees: IsoTrees
 
 ## yaw 45°, pitch 30° (2:1 dimetric). Far enough back that, zoomed all the way out, the
 ## bottom edge of the orthographic view still starts above the ground and trees.
@@ -66,6 +69,7 @@ func build(overworld: Overworld) -> void:
 	ow = overworld
 	map = overworld.map
 	_rng.seed = 4242
+	pal = SeasonLook.palette(WorldClock.season)
 	_build_env()
 	_compute_corners()
 	_build_terrain()
@@ -120,6 +124,9 @@ func build(overworld: Overworld) -> void:
 	add_child(camera)
 	_cam_target = to3(ow.player.position)
 	_place_camera(1.0)
+	fog_fx = WeatherFog.new()
+	add_child(fog_fx)
+	fog_fx.setup(self, map)
 
 
 func set_active(on: bool) -> void:
@@ -257,14 +264,16 @@ func ground_h(x: float, z: float) -> float:
 func _build_env() -> void:
 	env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.7, 0.75, 0.78)
+	env.background_color = Color(0.45, 0.65, 0.9)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.55, 0.6, 0.65)
+	env.ambient_light_color = Color(0.5, 0.62, 0.8)
 	env.ambient_light_energy = 0.5
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.fog_enabled = true
-	env.fog_density = 0.02
-	env.fog_light_color = Color(0.72, 0.77, 0.8)
+	# Filmic flattened and greyed the colors; AgX keeps them rich without going neon. Weather fog is drawn by WeatherFog instead of
+	# Environment fog: with the orthographic camera every pixel is the same distance away,
+	# so distance fog was just a flat grey veil over the whole screen.
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.1
+	env.fog_enabled = false
 	world_env = WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)
@@ -284,17 +293,18 @@ func _build_env() -> void:
 
 func _update_lighting() -> void:
 	var h := WorldClock.hour()
-	# key times: [hour, sun color, sun energy, ambient color, fog color, fog density]
+	# key times: [hour, sun color, sun energy, ambient color, sky color, morning mist on the water]
 	var keys := [
-		[0.0, Color(0.55, 0.62, 0.9), 0.18, Color(0.16, 0.2, 0.32), Color(0.07, 0.09, 0.14), 0.01],
-		[4.5, Color(0.55, 0.62, 0.9), 0.15, Color(0.18, 0.21, 0.32), Color(0.1, 0.12, 0.18), 0.015],
-		[6.0, Color(1.0, 0.72, 0.52), 0.55, Color(0.5, 0.46, 0.52), Color(0.74, 0.71, 0.7), 0.05],
-		[8.0, Color(1.0, 0.9, 0.78), 0.95, Color(0.55, 0.57, 0.62), Color(0.72, 0.75, 0.77), 0.015],
-		[12.0, Color(1.0, 0.97, 0.9), 1.15, Color(0.58, 0.62, 0.67), Color(0.7, 0.75, 0.8), 0.004],
-		[17.0, Color(1.0, 0.9, 0.75), 1.0, Color(0.56, 0.57, 0.6), Color(0.7, 0.72, 0.75), 0.005],
-		[19.3, Color(1.0, 0.58, 0.38), 0.6, Color(0.46, 0.38, 0.44), Color(0.55, 0.45, 0.46), 0.012],
-		[21.0, Color(0.55, 0.62, 0.9), 0.2, Color(0.2, 0.22, 0.34), Color(0.12, 0.13, 0.2), 0.012],
-		[24.0, Color(0.55, 0.62, 0.9), 0.18, Color(0.16, 0.2, 0.32), Color(0.07, 0.09, 0.14), 0.01],
+		[0.0, Color(0.55, 0.62, 0.9), 0.18, Color(0.16, 0.2, 0.32), Color(0.05, 0.07, 0.13), 0.2],
+		[4.5, Color(0.55, 0.62, 0.9), 0.15, Color(0.18, 0.21, 0.32), Color(0.08, 0.1, 0.18), 0.45],
+		[6.0, Color(1.0, 0.72, 0.5), 0.7, Color(0.55, 0.52, 0.64), Color(0.9, 0.74, 0.66), 0.9],
+		[8.0, Color(1.0, 0.9, 0.76), 1.0, Color(0.5, 0.6, 0.76), Color(0.55, 0.72, 0.92), 0.5],
+		[10.0, Color(1.0, 0.95, 0.86), 1.1, Color(0.5, 0.62, 0.8), Color(0.45, 0.66, 0.92), 0.0],
+		[12.0, Color(1.0, 0.97, 0.9), 1.2, Color(0.5, 0.62, 0.8), Color(0.42, 0.64, 0.92), 0.0],
+		[17.0, Color(1.0, 0.9, 0.72), 1.05, Color(0.52, 0.6, 0.74), Color(0.5, 0.66, 0.88), 0.0],
+		[19.3, Color(1.0, 0.62, 0.4), 0.8, Color(0.52, 0.46, 0.6), Color(0.85, 0.6, 0.55), 0.1],
+		[21.0, Color(0.55, 0.62, 0.9), 0.2, Color(0.2, 0.22, 0.34), Color(0.1, 0.11, 0.2), 0.2],
+		[24.0, Color(0.55, 0.62, 0.9), 0.18, Color(0.16, 0.2, 0.32), Color(0.05, 0.07, 0.13), 0.2],
 	]
 	var a: Array = keys[0]
 	var b: Array = keys[1]
@@ -307,25 +317,43 @@ func _update_lighting() -> void:
 	var sun_col: Color = (a[1] as Color).lerp(b[1], k)
 	var sun_e := lerpf(a[2], b[2], k)
 	var amb: Color = (a[3] as Color).lerp(b[3], k)
-	var fog: Color = (a[4] as Color).lerp(b[4], k)
-	var dens := lerpf(a[5], b[5], k)
+	var sky: Color = (a[4] as Color).lerp(b[4], k)
+	var mist := lerpf(a[5], b[5], k)
+	var cloud := 0.0
 	if WorldClock.weather == &"overcast" or WorldClock.weather == &"rain":
-		sun_e *= 0.55
-		dens *= 1.5
-		var g := fog.get_luminance()
-		fog = fog.lerp(Color(g, g, g), 0.5)
+		sun_e *= 0.6
+		var g := sky.get_luminance()
+		sky = sky.lerp(Color(g, g, g * 1.04), 0.7)
+		var ga := amb.get_luminance() * 1.1
+		amb = amb.lerp(Color(ga, ga, ga * 1.05), 0.5)
+		cloud = 0.3 if WorldClock.weather == &"overcast" else 0.6
+	elif WorldClock.weather == &"foggy":
+		# a fog day: soft grey light, banks of fog rolling through all day, thickest on the water
+		sun_e *= 0.5
+		var gf := sky.get_luminance()
+		sky = sky.lerp(Color(gf, gf * 1.02, gf * 1.05), 0.8)
+		var gaf := amb.get_luminance() * 1.15
+		amb = amb.lerp(Color(gaf, gaf * 1.02, gaf * 1.06), 0.6)
+		cloud = 0.65
+		mist = maxf(mist, 0.75)
+	elif WorldClock.weather == &"cold_front":
+		mist *= 0.3   # dry, clear air behind the front
 	sun.light_color = sun_col
 	sun.light_energy = sun_e
 	env.ambient_light_color = amb
 	# with the headlamp on, your eyes get a bit more out of the dark: lift the night ambient
 	# so paths, trees and the shore keep their shapes beyond the beam
 	env.ambient_light_energy = 0.5 + LAMP_AMBIENT_LIFT * lamp
-	env.fog_light_color = fog
-	env.fog_density = dens * 0.2   # the Compatibility renderer's fog reads heavy (camera sits 33 units back)
-	env.background_color = fog
+	env.background_color = sky
 	if water_mat:
 		water_mat.set_shader_parameter("sky", clampf(sun_e, 0.0, 1.0))
-		water_mat.set_shader_parameter("sky_tint", fog)
+		water_mat.set_shader_parameter("sky_tint", sky)
+	if fog_fx:
+		fog_fx.mist = mist
+		fog_fx.cloud = cloud
+		var lightness := clampf(sun_e, 0.12, 1.0)
+		fog_fx.color = sky.lerp(Color(1, 1, 1), 0.6).lerp(sun_col, 0.25) * lerpf(0.3, 1.0, lightness)
+		fog_fx.shade = fog_fx.color.lerp(amb, 0.3) * 0.9
 	# sun path: rises east (+x), sets west; the moon stands in at night
 	# The sun steps every 6 game minutes (3 real seconds) instead of creeping every
 	# frame: a shadow map re-aimed each frame makes every shadow edge shimmer.
@@ -361,11 +389,16 @@ func _build_terrain() -> void:
 	# one color per tile, then each corner blends its four tiles so colors fade, not step
 	var tile_c := PackedColorArray()
 	tile_c.resize(tw * th)
+	var tile_k := PackedVector3Array()   # ground kind per tile (grass, sand, forest floor) for ground.gdshader
+	tile_k.resize(tw * th)
 	for y in th:
 		for x in tw:
 			tile_c[y * tw + x] = _tile_color(Vector2i(x + x0, y + y0))
+			tile_k[y * tw + x] = _tile_kind(Vector2i(x + x0, y + y0))
 	var corner_c := PackedColorArray()
 	corner_c.resize((tw + 1) * (th + 1))
+	var corner_k := PackedVector3Array()
+	corner_k.resize((tw + 1) * (th + 1))
 	for cy in th + 1:
 		for cx in tw + 1:
 			var c := Color(0, 0, 0)
@@ -373,6 +406,11 @@ func _build_terrain() -> void:
 				for dx in [-1, 0]:
 					c += tile_c[clampi(cy + dy, 0, th - 1) * tw + clampi(cx + dx, 0, tw - 1)]
 			corner_c[cy * (tw + 1) + cx] = c / 4.0
+			var kk := Vector3.ZERO
+			for dy in [-1, 0]:
+				for dx in [-1, 0]:
+					kk += tile_k[clampi(cy + dy, 0, th - 1) * tw + clampi(cx + dx, 0, tw - 1)]
+			corner_k[cy * (tw + 1) + cx] = kk / 4.0
 	# built in 16 x 16 tile chunks: the camera skips chunks it can't see, and the
 	# Compatibility renderer only lights a mesh with spot and omni lights (the headlamp,
 	# lanterns) when the mesh is small, not one sheet across the whole map
@@ -397,13 +435,19 @@ func _build_terrain() -> void:
 			var cb := corner_c[y * (tw + 1) + x + 1]
 			var cc := corner_c[(y + 1) * (tw + 1) + x + 1]
 			var cd := corner_c[(y + 1) * (tw + 1) + x]
-			var tris := [[a, ca], [c, cc], [b, cb], [a, ca], [d, cd], [c, cc]]
+			var ka := corner_k[y * (tw + 1) + x]
+			var kb := corner_k[y * (tw + 1) + x + 1]
+			var kc := corner_k[(y + 1) * (tw + 1) + x + 1]
+			var kd := corner_k[(y + 1) * (tw + 1) + x]
+			var tris := [[a, ca, ka], [c, cc, kc], [b, cb, kb], [a, ca, ka], [d, cd, kd], [c, cc, kc]]
 			if hash(Vector2i(gx, gy)) & 1:
-				tris = [[a, ca], [d, cd], [b, cb], [b, cb], [d, cd], [c, cc]]
+				tris = [[a, ca, ka], [d, cd, kd], [b, cb, kb], [b, cb, kb], [d, cd, kd], [c, cc, kc]]
 			for v in tris:
 				st.set_color(v[1])
+				st.set_uv(Vector2(v[2].x, v[2].y))
+				st.set_uv2(Vector2(v[2].z, 0.0))
 				st.add_vertex(v[0])
-	var mat := _vc_material()
+	var mat := _ground_material()
 	for key in tools:
 		var st: SurfaceTool = tools[key]
 		st.generate_normals()
@@ -413,39 +457,75 @@ func _build_terrain() -> void:
 		add_child(mi)
 
 
+## Ground kind for the detail shader: x = grass, y = sand, z = forest floor (rest is dirt).
+func _tile_kind(t: Vector2i) -> Vector3:
+	if _wet(t):
+		return Vector3(0, 0.6, 0)   # pond bottom: muddy sand
+	match map.char_at(t):
+		"s", "@", "K":
+			return Vector3(0, 1, 0)
+		"p":
+			return Vector3(0.3, 0, 0)
+		"=", "R", "Z", "U":
+			return Vector3.ZERO
+		"T":
+			return Vector3(0.25, 0, 0.75)
+		"C":
+			return Vector3(0.15, 0, 0.85)
+		_:
+			return Vector3(1, 0, 0)
+
+
+func _ground_material() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://assets/shaders/ground.gdshader")
+	m.set_shader_parameter("snow", float(pal["snow"]))
+	var lit: Array = pal["litter"]
+	m.set_shader_parameter("litter_a", lit[0])
+	m.set_shader_parameter("litter_b", lit[1])
+	m.set_shader_parameter("litter_c", lit[2])
+	m.set_shader_parameter("bloom", pal["bloom"])
+	m.set_shader_parameter("bloom_amount", float(pal["bloom_amount"]))
+	return m
+
+
 func _tile_color(t: Vector2i) -> Color:
 	var c := map.char_at(t)
-	var n := _rng.randf_range(-0.012, 0.012)
+	var n := _rng.randf_range(-0.02, 0.02)
 	var col: Color
 	if _wet(t):
 		var d := map.depth_at_tile(t) / 7.5
 		col = C_BED.lerp(C_BED_DEEP, clampf(d, 0.0, 1.0))
 		if map.cover_at_tile(t) == "weeds":
-			col = col.lerp(Color(0.25, 0.35, 0.2), 0.5)
+			col = col.lerp(pal["weed"], 0.5)
 	else:
+		var grass: Color = pal["grass"]
+		var grass2: Color = pal["grass2"]
 		match c:
 			"s", "@":
-				col = C_SAND
+				col = pal["sand"]
 			"p":
-				col = C_GRASS.lerp(C_PATH, 0.4)
+				col = grass.lerp(pal["path"], 0.55)
 			"R":
 				col = C_RAMP
 			",":
-				col = C_GRASS2
+				col = grass2
 			"=":
-				col = Color(0.42, 0.43, 0.33)   # road shoulder; the asphalt is drawn on top
+				col = grass.lerp(Color(0.45, 0.43, 0.38), 0.5)   # road shoulder; the asphalt is drawn on top
 			"Z":
-				col = Color(0.55, 0.54, 0.5)    # concrete dam
+				col = Color(0.6, 0.59, 0.55)    # concrete dam
 			"M":
-				col = Color(0.42, 0.42, 0.27)   # bog and shrub fen
+				col = pal["fen"]   # bog and shrub fen
 			"C":
-				col = Color(0.27, 0.33, 0.22)   # dark cedar-swamp moss
+				col = pal["moss"]   # dark cedar-swamp moss
 			"^":
-				col = C_GRASS2.lerp(C_SAND, 0.25)   # dry hillside grass
+				col = pal["hill"]   # dry hillside grass
 			"u", "X":
-				col = C_GRASS.lightened(0.05)       # mown lawns up top
+				col = pal["lawn"]   # mown lawns up top
 			_:
-				col = C_GRASS if _rng.randf() < 0.7 else C_GRASS2
+				col = grass if _rng.randf() < 0.7 else grass2
+		if float(pal["snow"]) > 0.0 and _rng.randf() < 0.12:
+			col = col.lerp(pal["fen"], 0.45)   # brown grass showing through the snow
 	return Color(col.r + n, col.g + n, col.b + n)
 
 
@@ -532,80 +612,11 @@ func _multimesh(mesh: Mesh, xforms: Array, colors: Array) -> void:
 		add_child(mmi)
 
 
+## The woods are their own node: models, placement and levels of detail in iso_trees.gd.
 func _build_trees() -> void:
-	var pine_lo := CylinderMesh.new()
-	pine_lo.top_radius = 0.0
-	pine_lo.bottom_radius = 0.5
-	pine_lo.height = 0.9
-	pine_lo.radial_segments = 6
-	pine_lo.rings = 1
-	var pine_hi := pine_lo.duplicate()
-	pine_hi.bottom_radius = 0.36
-	pine_hi.height = 0.75
-	var leafy := SphereMesh.new()
-	leafy.radius = 0.48
-	leafy.height = 0.8
-	leafy.radial_segments = 7
-	leafy.rings = 4
-	var trunk := CylinderMesh.new()
-	trunk.top_radius = 0.06
-	trunk.bottom_radius = 0.08
-	trunk.height = 0.6
-	trunk.radial_segments = 5
-	trunk.rings = 1
-	var x_lo := []
-	var c_lo := []
-	var x_hi := []
-	var c_hi := []
-	var x_leaf := []
-	var c_leaf := []
-	var x_trunk := []
-	var c_trunk := []
-	for y in range(-MARGIN, map.height + MARGIN):
-		for x in range(-MARGIN, map.width + MARGIN):
-			var tc := map.char_at(Vector2i(x, y))
-			if tc == "C":
-				# Atlantic white cedar: tall, narrow, dark blue-green spires, packed tight
-				for k in 2:
-					if _rng.randf() < 0.35:
-						continue
-					var cp := Vector3(x + _rng.randf_range(0.15, 0.85), 0.0, y + _rng.randf_range(0.15, 0.85))
-					cp.y = ground_h(cp.x, cp.z)
-					var cs := _rng.randf_range(0.8, 1.3)
-					var crot := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(cs * 0.55, cs * 1.5, cs * 0.55))
-					var cg := Color(0.13, 0.22, 0.19).lightened(_rng.randf_range(0.0, 0.08))
-					x_trunk.append(Transform3D(Basis.IDENTITY.scaled(Vector3(cs, cs, cs)), cp + Vector3(0, 0.3 * cs, 0)))
-					c_trunk.append(Color(0.38, 0.3, 0.24))
-					x_lo.append(Transform3D(crot, cp + Vector3(0, 0.9 * cs, 0)))
-					c_lo.append(cg)
-					x_hi.append(Transform3D(crot, cp + Vector3(0, 1.6 * cs, 0)))
-					c_hi.append(cg.lightened(0.04))
-				continue
-			if tc != "T":
-				continue
-			if not map.in_bounds(Vector2i(x, y)) and _rng.randf() < 0.35:
-				continue
-			var p := Vector3(x + 0.5 + _rng.randf_range(-0.2, 0.2), 0.0, y + 0.5 + _rng.randf_range(-0.2, 0.2))
-			p.y = ground_h(p.x, p.z)
-			var s := _rng.randf_range(0.85, 1.45)
-			var rot := Basis(Vector3.UP, _rng.randf() * TAU)
-			var birch := _rng.randf() < 0.12
-			x_trunk.append(Transform3D(rot.scaled(Vector3(s, s, s)), p + Vector3(0, 0.3 * s, 0)))
-			c_trunk.append(Color(0.85, 0.84, 0.78) if birch else Color(0.33, 0.25, 0.18))
-			if _rng.randf() < 0.6 and not birch:
-				var g := Color(0.17, 0.29, 0.21).lightened(_rng.randf_range(0.0, 0.12))
-				x_lo.append(Transform3D(rot.scaled(Vector3(s, s, s)), p + Vector3(0, 0.75 * s, 0)))
-				c_lo.append(g)
-				x_hi.append(Transform3D(rot.scaled(Vector3(s, s, s)), p + Vector3(0, 1.25 * s, 0)))
-				c_hi.append(g.lightened(0.05))
-			else:
-				var g2 := Color(0.33, 0.41, 0.22).lerp(Color(0.42, 0.45, 0.24), _rng.randf())
-				x_leaf.append(Transform3D(rot.scaled(Vector3(s, s * 1.1, s)), p + Vector3(0, 0.85 * s, 0)))
-				c_leaf.append(g2)
-	_multimesh(trunk, x_trunk, c_trunk)
-	_multimesh(pine_lo, x_lo, c_lo)
-	_multimesh(pine_hi, x_hi, c_hi)
-	_multimesh(leafy, x_leaf, c_leaf)
+	trees = IsoTrees.new()
+	add_child(trees)
+	trees.build(self)
 
 
 func _build_cover() -> void:
@@ -652,7 +663,7 @@ func _build_cover() -> void:
 							# out in the pond a rock sits on the bottom, under the surface
 							s = minf(s, maxf(0.12, (-gh - 0.06) / 0.35))
 						xr.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * 0.8, s * 0.9)), p))
-						cr.append(Color(0.45, 0.45, 0.43).lightened(_rng.randf_range(0.0, 0.15)))
+						cr.append(SeasonLook.snowed(pal, Color(0.45, 0.45, 0.43).lightened(_rng.randf_range(0.0, 0.15)), 0.5))
 				"weeds":
 					var emergent := _shoreline(t)   # grass along the edge stands out of the water
 					for i in 7:
@@ -665,13 +676,13 @@ func _build_cover() -> void:
 							b = b.scaled(Vector3(1, hgt / 0.55, 1))
 							p.y = gh2 + hgt * 0.5
 						xw.append(Transform3D(b, p))
-						cw.append(Color(0.3, 0.45, 0.26).lightened(_rng.randf_range(0.0, 0.15)))
+						cw.append((pal["weed"] as Color).lightened(_rng.randf_range(0.0, 0.15)))
 				"lily":
 					for i in 4:
 						var p := c + Vector3(_rng.randf_range(-0.38, 0.38), 0.015, _rng.randf_range(-0.38, 0.38))
 						var s := _rng.randf_range(0.7, 1.2)
 						xp.append(Transform3D(Basis.IDENTITY.scaled(Vector3(s, 1, s)), p))
-						cp.append(Color(0.33, 0.5, 0.28) if _rng.randf() < 0.85 else Color(0.85, 0.6, 0.7))
+						cp.append(pal["lily"] if _rng.randf() < 0.85 else pal["lily_flower"])
 				"wood":
 					if _rng.randf() < 0.6:
 						var ang := _rng.randf() * TAU
@@ -1034,6 +1045,8 @@ func _place_camera(_dt: float) -> void:
 	player_model.set_lamp(lamp)
 	camera.global_transform = Transform3D(Basis.IDENTITY, _cam_target + Basis(Vector3.UP, yaw) * CAM_OFFSET)
 	camera.look_at(_cam_target, Vector3.UP)
+	if fog_fx:
+		fog_fx.update_view(camera, _cam_target)
 
 
 func _draw_lines() -> void:
@@ -1187,7 +1200,7 @@ func _build_roadside() -> void:
 					p.y = ground_h(p.x, p.z) + 0.18
 					var tilt := Basis(Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)).normalized(), _rng.randf_range(0.0, 0.3))
 					xreed.append(Transform3D(tilt, p))
-					creed.append(Color(0.52, 0.5, 0.3).lerp(Color(0.35, 0.42, 0.25), _rng.randf()))
+					creed.append((pal["reed"][0] as Color).lerp(pal["reed"][1], _rng.randf()))
 	for pair in [[deck, xd, cd], [rail, xr, cr], [post, xpost, cpost], [stone, xs, cs], [reed, xreed, creed]]:
 		if not (pair[1] as Array).is_empty():
 			_multimesh(pair[0], pair[1], pair[2])

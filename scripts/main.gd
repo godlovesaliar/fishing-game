@@ -14,7 +14,13 @@ var tackle: TackleMenu
 var fish_log: FishLogMenu
 var catch_popup: CatchPopup
 var help: HelpMenu
+var map_menu: MapMenu
+## What the paper map remembers: where you've been, your pins and pencil.
+var explore: ExploreMap
 var _menu_return: Mode = Mode.OVERWORLD
+## The main menu, while it's up (over the pond, with the camera drifting).
+var title: TitleScreen
+var _loaded := false
 var _grace := 0.0
 
 # Isometric 3D prototype: the same simulation drawn as a 3D scene.
@@ -51,6 +57,10 @@ func _ready() -> void:
 	overworld.cast_landed.connect(_on_cast_landed)
 	overworld.toast.connect(func(t): hud.toast(t))
 	overworld.shop_requested.connect(func(): _open_menu(shop))
+	explore = ExploreMap.new()
+	explore.setup(map_data.id, overworld.map)
+	if loaded:
+		explore.load_state()   # (a new game starts with a blank sheet)
 
 	iso = IsoWorld.new()
 	add_child(iso)
@@ -89,6 +99,7 @@ func _ready() -> void:
 	population = FishPopulation.new()
 	population.generate(overworld.map, map_data, WorldClock.day, WorldClock.season)
 	underwater.population = population
+	overworld.cues.set("population", population)
 	WorldClock.day_changed.connect(func(d): population.generate(overworld.map, map_data, d, WorldClock.season))
 
 	var ui_layer := CanvasLayer.new()
@@ -118,6 +129,11 @@ func _ready() -> void:
 	fish_log.map_data = map_data
 	catch_popup = CatchPopup.new()
 	help = HelpMenu.new()
+	map_menu = MapMenu.new()
+	map_menu.explore = explore
+	map_menu.map = overworld.map
+	map_menu.map_data = map_data
+	map_menu.player = overworld.player
 	help.request.connect(_on_pause_request)
 	camp_menu = CampMenu.new()
 	camp_menu.map = overworld.map
@@ -128,7 +144,7 @@ func _ready() -> void:
 	fade.color = Color(0.02, 0.02, 0.05, 0.0)
 	fade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for m in [shop, tackle, fish_log, catch_popup, help, camp_menu]:
+	for m in [shop, tackle, fish_log, catch_popup, help, camp_menu, map_menu]:
 		ui_root.add_child(m)
 		m.closed.connect(_on_menu_closed.bind(m))
 	ui_root.add_child(fade)
@@ -137,7 +153,12 @@ func _ready() -> void:
 	set_view_3d(true)
 	set_look(1)
 	WorldClock.day_changed.connect(func(_d): GameState.save_game())
-	if loaded:
+	_loaded = loaded
+	if GameState.show_title:
+		_show_title()
+	elif GameState.free_fish:
+		hud.toast("Free Fish: %s" % map_data.display_name)
+	elif loaded:
 		hud.toast("Welcome back to %s." % map_data.display_name)
 	else:
 		_open_menu(help)
@@ -162,6 +183,7 @@ func _process(dt: float) -> void:
 		_sync_actor_camera()
 	match mode:
 		Mode.OVERWORLD:
+			explore.update(overworld.player.position, overworld.player.in_boat, dt)
 			hud.set_prompts(overworld.prompts())
 			hud.depth_label.text = _depth_readout()
 			hud.show_tag = overworld.player.state == Player.State.AIM
@@ -171,6 +193,8 @@ func _process(dt: float) -> void:
 			if idle and _grace <= 0.0:
 				if Input.is_action_just_pressed("tackle"):
 					_open_menu(tackle)
+				elif Input.is_action_just_pressed("map"):
+					_open_menu(map_menu)
 				elif Input.is_action_just_pressed("fish_log"):
 					_open_menu(fish_log)
 				elif Input.is_action_just_pressed("help"):
@@ -193,6 +217,8 @@ func _process(dt: float) -> void:
 			hud.anchor = Vector2.INF
 		Mode.MENU:
 			hud.set_prompts([])
+			if title:
+				iso.yaw = wrapf(iso.yaw + dt * TitleScreen.CAM_DRIFT, -PI, PI)
 
 
 ## Switches between the 3D isometric prototype and the 2D top-down slice.
@@ -360,6 +386,7 @@ func _on_underwater_finished(r: Dictionary) -> void:
 		catch_popup.length = float(r.length)
 		catch_popup.lure_name = lure.display_name
 		catch_popup.personal_best = pb and FishLog.caught_count(sp.id) > 1
+		catch_popup.legend = String(r.get("legend", ""))
 		_open_menu(catch_popup)
 		if r.has("legend"):
 			hud.toast("You caught %s, the legend of the Swimming Hole!" % r.legend, 6.0)
@@ -370,6 +397,7 @@ func _on_underwater_finished(r: Dictionary) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		GameState.save_game()
+		explore.save_state()
 
 
 ## The angler, rendered again on its own over the filtered world so it stays crisp.
@@ -421,4 +449,75 @@ func _on_pause_request(what: String) -> void:
 			help.refresh()
 		"quit":
 			GameState.save_game()
+			explore.save_state()
 			get_tree().quit()
+		"menu":
+			GameState.save_game()
+			explore.save_state()
+			if GameState.free_fish:
+				Camp.set_enabled(GameState.career_camp_enabled)
+				GameState.free_fish = false
+			GameState.show_title = true
+			get_tree().reload_current_scene()
+
+
+# ------------------------------------------------------------ main menu
+
+func _show_title() -> void:
+	title = TitleScreen.new()
+	title.has_save = _loaded
+	title.save_summary = "Day %d  ·  $%d" % [WorldClock.day, GameState.cash]
+	for id in GameState.unlocked_maps:
+		if DB.maps.has(id):
+			title.lakes.append([String(id), DB.maps[id].display_name])
+	title.chosen.connect(_on_title_chosen)
+	ui_root.add_child(title)
+	ui_root.move_child(fade, -1)
+	mode = Mode.MENU
+	hud.visible = false
+	overworld.player.locked = true
+	WorldClock.paused = true
+	iso.zoom = TitleScreen.CAM_ZOOM
+
+
+func _on_title_chosen(what: String, arg: String) -> void:
+	match what:
+		"quit":
+			get_tree().quit()
+		"continue":
+			_leave_title()
+			hud.toast("Welcome back to %s." % map_data.display_name)
+		"new":
+			GameState.show_title = false
+			if _loaded:
+				# start over: the save is erased and everything goes back to day one
+				GameState.new_game()
+				GameState.reset_progress()
+				GameState.show_title = false
+				get_tree().reload_current_scene()
+			else:
+				_leave_title()
+				_open_menu(help)
+		"free":
+			GameState.career_camp_enabled = Camp.enabled
+			GameState.free_fish = true
+			Camp.set_enabled(false)
+			GameState.show_title = false
+			if StringName(arg) != GameState.map_id:
+				GameState.map_id = StringName(arg)
+				WorldClock.paused = false
+				get_tree().reload_current_scene()
+			else:
+				_leave_title()
+				hud.toast("Free Fish: %s" % map_data.display_name)
+
+
+func _leave_title() -> void:
+	GameState.show_title = false
+	title.leave()
+	title = null
+	mode = Mode.OVERWORLD
+	hud.visible = true
+	WorldClock.paused = false
+	_grace = 0.4   # the button that picked shouldn't also cast
+	create_tween().tween_property(iso, "zoom", 12.0, 1.2).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
