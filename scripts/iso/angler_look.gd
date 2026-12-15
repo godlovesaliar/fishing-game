@@ -6,7 +6,7 @@ extends RefCounted
 ## from the career save, so a New game keeps the angler you made.
 ##
 ## A look is a plain Dictionary, e.g.
-##   {"body": "m", "build": "normal", "face": "", "skin": "Fair", "hair": "Short", "hair_color": "Brown",
+##   {"body": "m", "build": "normal", "skin": "Fair", "hair": "Short", "hair_color": "Brown",
 ##    "beard": "Stubble", "hat": "Cap", "hat_color": "Red", "top": "Flannel", "top_color": "Red",
 ##    "vest": "", "vest_color": "Khaki", "jacket": "", "jacket_color": "Green",
 ##    "bottom": "Waders", "bottom_color": "Olive"}
@@ -21,7 +21,6 @@ const TEST_PATH := "user://test_angler.json"
 const ROWS := [
 	{"key": "body", "label": "Body", "options": [["m", "Male"], ["f", "Female"]]},
 	{"key": "build", "label": "Build", "options": [["thin", "Thin"], ["normal", "Normal"], ["heavy", "Heavy"]]},
-	{"key": "face", "label": "Face", "options": [["", "Detailed"], ["Plain", "Plain"]]},
 	{"key": "skin", "label": "Skin", "options": [["Light", "Light"], ["Fair", "Fair"], ["Tan", "Tan"], ["Brown", "Brown"], ["Dark", "Dark"]]},
 	{"key": "hair", "label": "Hair", "color": "hair_color", "options": [["", "Bald"], ["Short", "Short"], ["Medium", "Medium"], ["Long", "Long"], ["Ponytail", "Ponytail"], ["Bun", "Bun"]]},
 	{"key": "beard", "label": "Facial hair", "color": "hair_color", "options": [["", "None"], ["Stubble", "Stubble"], ["Moustache", "Moustache"], ["Goatee", "Goatee"], ["Full", "Full beard"]]},
@@ -59,7 +58,7 @@ const CLOTH := {
 	"Overalls": [["Denim", Color(0.38, 0.48, 0.66)], ["Dark", Color(0.22, 0.28, 0.42)], ["Duck", Color(0.70, 0.52, 0.32)]],
 }
 
-const DEFAULT := {"body": "m", "build": "normal", "face": "", "skin": "Fair", "hair": "Short", "hair_color": "Brown",
+const DEFAULT := {"body": "m", "build": "normal", "skin": "Fair", "hair": "Short", "hair_color": "Brown",
 	"beard": "Stubble", "hat": "Cap", "hat_color": "Red", "top": "Flannel", "top_color": "Red",
 	"vest": "", "vest_color": "Khaki", "jacket": "", "jacket_color": "Green",
 	"bottom": "Waders", "bottom_color": "Olive"}

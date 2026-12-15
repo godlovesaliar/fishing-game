@@ -1,9 +1,9 @@
 shader_type spatial;
-// Beards and stubble (scripts/iso/angler_model.gd): one sheet over the lower face,
-// cut to shape by the texture's alpha, in the hair colour.
+// Hair and beards (scripts/iso/angler_model.gd, materials ending "_cut"): a sheet
+// cut to shape by its texture's alpha, in the hair colour.
 render_mode cull_disabled;
 
-uniform sampler2D tex : source_color, filter_linear_mipmap;
+uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform vec4 tint : source_color = vec4(1.0);
 uniform float roughness = 0.95;
 

@@ -20,7 +20,7 @@ const RULE0 := 18.0
 const STEP := Paper.STEP
 const PREVIEW := Rect2(214, 0, 266, 252)
 ## Rows that zoom the camera in on the face.
-const FACE_ROWS := ["face", "skin", "hair", "beard", "hat"]
+const FACE_ROWS := ["skin", "hair", "beard", "hat"]
 const TURN_SPEED := 2.4          # radians a second with L1 / R1 or the stick
 
 var look := {}
