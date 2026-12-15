@@ -13,3 +13,6 @@ native/.sconsign.dblite
 
 # Godot editor copy of the native extension while it is loaded
 addons/dualsense_fx/bin/~*
+
+# Python
+__pycache__/
