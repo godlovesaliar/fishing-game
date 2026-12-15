@@ -21,7 +21,7 @@ float _blot(vec2 p) {
 
 void light() {
 	float nl = dot(NORMAL, LIGHT);
-	float band = 0.55 * smoothstep(-0.10, 0.10, nl) + 0.45 * smoothstep(0.42, 0.58, nl);
+	float band = 0.55 * smoothstep(-0.25, 0.25, nl) + 0.45 * smoothstep(0.30, 0.70, nl);     // (softer steps on skin)
 	DIFFUSE_LIGHT += band * ATTENUATION * LIGHT_COLOR / PI;
 }
 

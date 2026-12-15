@@ -95,7 +95,7 @@ func _load_shape(body_shape: String) -> void:
 
 
 ## The game's material for one of the model's: its texture, found by name, in the
-## shader its suffix asks for. (The eyes are plain: glossy, never tinted.)
+## shader its suffix asks for. (The eyes are plain: matte, never tinted.)
 func _material(mname: String, rough: float, shaders: Dictionary) -> Material:
 	var tname := mname.trim_prefix("angler_")
 	var suffix := ""
@@ -107,7 +107,8 @@ func _material(mname: String, rough: float, shaders: Dictionary) -> Material:
 	if tname == "eyes":
 		var plain := StandardMaterial3D.new()
 		plain.albedo_texture = tex
-		plain.roughness = 0.25
+		plain.roughness = 1.0
+		plain.metallic_specular = 0.0
 		return plain
 	var sm := ShaderMaterial.new()
 	sm.shader = shaders[suffix]

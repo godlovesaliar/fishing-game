@@ -611,6 +611,7 @@ class Body:
         for f, _ in self.faces:
             used[f] = True
         self.used = used
+        self._simplify_face()
         W = base.w
 
         def wsum(names, sides=("Left", "Right")):
@@ -690,6 +691,49 @@ class Body:
 
     # The hairline: height above the eyes (in face sizes) against how far round from the
     # front (0 the middle of the forehead, 0.25 the ear, 0.5 the nape).
+    def _simplify_face(self, steps=14, soft_steps=14):
+        """A simpler face, to suit the game's painted look: the fine modelling of the
+        face (creases, lids, lips, nostrils) is smoothed down to its big shapes, and
+        v_soft, smoothed further, gives the skin its shading normals."""
+        base, v = self.base, self.v
+        eye = v[base.groups["helper-l-eye"]].mean(0)
+        ex, ey, ez = abs(eye[0]), eye[1], eye[2]
+        e = set()
+        for f, _ in self.faces:
+            for i in range(len(f)):
+                a, b = f[i], f[(i + 1) % len(f)]
+                e.add((min(a, b), max(a, b)))
+        E = np.array(sorted(e))
+        deg = np.zeros(len(v))
+        np.add.at(deg, E[:, 0], 1.0)
+        np.add.at(deg, E[:, 1], 1.0)
+        on_body = deg > 0                                           # (the helper vertices are in no body face)
+        deg = np.maximum(deg, 1.0)[:, None]
+        x, y, z = np.abs(v[:, 0]), v[:, 1], v[:, 2]
+        w = on_body * (base.w[:, base.bone_i[P + "Head"]] > 0.5) * ss(ez - 0.150, ez - 0.120, z) * ss(ez + 0.070, ez + 0.045, z) * ss(ey + 0.080, ey + 0.050, y)
+        near_eye = ss(0.012, 0.026, np.hypot(x - ex, z - ez))
+        lips = np.unique(np.concatenate([base.f[i] for i in face_set("lips")]))
+        mw, mz = float(np.abs(v[lips, 0]).max()), float(v[lips, 2].mean())
+        near_lips = ss(0.5, 1.6, np.hypot(x / (mw + 0.004), (z - mz) / 0.012))
+        w_pos = (w * (0.2 + 0.8 * near_eye) * (0.3 + 0.7 * near_lips))[:, None]     # (the lids stay put round the eyeballs, the lips stay closed)
+
+        def smooth(p, k, wt):
+            avg = np.zeros_like(p)
+            np.add.at(avg, E[:, 0], p[E[:, 1]])
+            np.add.at(avg, E[:, 1], p[E[:, 0]])
+            return p + k * wt * (avg / deg - p)
+
+        p = v.copy()
+        for _ in range(steps):                                      # (Taubin: smooths without shrinking)
+            p = smooth(smooth(p, 0.60, w_pos), -0.62, w_pos)
+        p[:, 2] += 0.0032 * w * gs(x, mw, 0.011) * gs(z, mz, 0.010)      # the corners of the mouth, up a touch: a friendlier rest
+        p[:, 2] = mz + (p[:, 2] - mz) * (1.0 - 0.7 * w * gs(z, mz, 0.004) * ss(mw + 0.004, mw - 0.004, x))   # lips pressed shut
+        self.v = p
+        q = p.copy()
+        for _ in range(soft_steps):
+            q = smooth(q, 0.5, w[:, None])
+        self.v_soft = q
+
     HAIRLINE = [(0.0, 0.068), (0.07, 0.071), (0.10, 0.066), (0.14, 0.050), (0.165, 0.012), (0.185, -0.012), (0.205, -0.012), (0.218, 0.016),
                 (0.25, 0.025), (0.29, 0.014), (0.31, -0.020), (0.35, -0.048), (0.5, -0.054)]
 
@@ -1016,9 +1060,8 @@ def skin_texture(B):
     tone(warm, 0.08 * gs(Z, 0.525, 0.035) * ss(0.0, -0.05, Y) * ss(0.02, 0.05, AX))           # knees
     # lips and eyelids, by the faces MakeHuman marks as such
     lips = blur2(np.isin(fid, face_set("lips")).astype(np.float64), 1.5) * gs(Z, B.mouth[2], 0.0105 * k)
-    tone((0.80, 0.42, 0.40) if f else (0.74, 0.48, 0.44), lips * (0.60 if f else 0.38))
+    tone((0.80, 0.42, 0.40) if f else (0.74, 0.48, 0.44), lips * (0.30 if f else 0.24))
     lids = blur2(np.isin(fid, face_set("eyelids")).astype(np.float64), 4.0) * gs(Z, eye[2] + 0.003 * k, 0.010 * k)
-    dark((0.08 if f else 0.05) * lids)
     # fine variation, then spread the paint past the UV islands' edges
     rng = np.random.default_rng(2)
     rgb *= 1.0 + (blur2(rng.random((SKIN_N, SKIN_N)), 1.2) - 0.5)[..., None] * 0.06
@@ -1033,7 +1076,7 @@ def build_skin(B, region):
     p.v = [B.v[i] for i in used]
     p.w = [B.base.w[i] for i in used]
     if not hasattr(B, "normals"):
-        B.normals = _vertex_normals(B.v, B.faces)
+        B.normals = _vertex_normals(B.v_soft, B.faces)
     p.custom_normals = B.normals[used]
     vt = B.base.vt
     for f, ft in faces:
@@ -2067,7 +2110,7 @@ def build_hair_long(B, hat=False):
     tc, lw = _hair(p, B, s, m_top=0.011, m_side=0.017, z_wide=B.eye[2] + 0.010, length=L, flare=0.10, n_cap=24, n_hang=18, fringe=0.004, hat=hat)
     strands(s, 9, 0.70, 1.18)
     s.shade(lambda A, C: 1.0 + 0.10 * gs(C, 0.14, 0.07))
-    _hairline(B, s, tc, lw, covers=cover, seed=5, ragged=0.04)
+    _hairline(B, s, tc, lw, covers=cover, seed=5, ragged=0.02)
     return p
 
 
@@ -2462,21 +2505,18 @@ def export(objs, path):
 
 
 def eye_texture(src, dst):
-    """MakeHuman's eye, toned for the game's flat light: a darker, browner iris and a
-    warm off-white (not blue) white."""
+    """MakeHuman's eye, repainted simply for the game's painted look."""
     img = bpy.data.images.load(src, check_existing=False)
     w, h = img.size
     px = np.empty(w * h * 4, dtype=np.float32)
     img.pixels.foreach_get(px)
     px = px.reshape(h, w, 4)
     rgb = px[..., :3]
-    lum = rgb.mean(axis=2, keepdims=True)
-    sat = rgb.max(axis=2, keepdims=True) - rgb.min(axis=2, keepdims=True)
-    white = ss(0.45, 0.70, lum) * ss(0.35, 0.15, sat)                    # the white of the eye
-    iris = lum + (rgb - lum) * 0.55                                       # less red
-    iris = iris * 0.78
-    rgb[:] = iris * (1 - white) + np.array([0.86, 0.84, 0.80]) * (0.75 + 0.25 * lum) * white
-    rgb[:h // 5, w * 4 // 5:] = (0.84, 0.82, 0.78)                       # (the corner patch the eye's rim uses)
+    lum = rgb.mean(axis=2)
+    sat = rgb.max(axis=2) - rgb.min(axis=2)
+    iris = blur2(((lum < 0.45) | (sat > 0.30)).astype(np.float64), 3.0)[..., None]      # painted simply: a dark eye in a plain white
+    rgb[:] = np.array([0.17, 0.11, 0.08]) * iris + np.array([0.92, 0.86, 0.78]) * (1 - iris)
+    rgb[:h // 5, w * 4 // 5:] = (0.92, 0.86, 0.78)                       # (the corner patch the eye's rim uses)
     px[..., 3] = 1.0
     out = bpy.data.images.new("eyes", w, h, alpha=True)
     out.pixels.foreach_set(px.ravel())
