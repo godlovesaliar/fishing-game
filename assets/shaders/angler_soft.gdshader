@@ -7,9 +7,28 @@ uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform vec4 tint : source_color = vec4(1.0);
 uniform float roughness = 0.95;
 
+
+// Painterly finish: matte, light in three soft steps, a little brush blotch in the colour.
+float _blot(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453);
+	float b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453);
+	float c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
+	float d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
+	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+void light() {
+	float nl = dot(NORMAL, LIGHT);
+	float band = 0.55 * smoothstep(-0.10, 0.10, nl) + 0.45 * smoothstep(0.42, 0.58, nl);
+	DIFFUSE_LIGHT += band * ATTENUATION * LIGHT_COLOR / PI;
+}
+
 void fragment() {
 	vec4 t = texture(tex, UV);
 	ALBEDO = t.rgb * tint.rgb;
 	ALPHA = t.a;
-	ROUGHNESS = roughness;
+	ROUGHNESS = 1.0;
+	SPECULAR = 0.0;
+	ALBEDO *= 0.95 + 0.10 * _blot(UV * 46.0) * _blot(UV * 13.0 + 3.7) * 2.0;
 }
