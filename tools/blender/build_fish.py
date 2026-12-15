@@ -23,7 +23,9 @@ How a fish is made
     strip under the side view.
 
     A second picture, a normal map made from the same painting, raises each scale,
-    fin ray and gill plate so they catch the light. The eyes are small domes.
+    fin ray and gill plate so they catch the light; a third says how wet or dull each
+    part is (matte back, slick belly, glassy eye). The eyes are small domes. The
+    mouth is real: the lower jaw is its own piece, dropped open, dark inside.
 
     Two materials share the texture: "<id>_body" is solid, "<id>_fins" is cut out.
     The game bends the mesh along X in a shader to swim it, so there are no bones;
@@ -41,7 +43,7 @@ EXPORT = globals().get("EXPORT", True)
 DEBUG_DIR = globals().get("DEBUG_DIR", None)
 SS = 2            # the texture is painted this many times larger, then averaged down
 RING = 16         # points round the body
-BUMP = 9.0        # how deep the normal map cuts (scales, fin rays, gill plates)
+BUMP = 7.0        # how deep the normal map cuts (scales, fin rays, gill plates)
 XL, XR = -0.012, 1.012
 
 
@@ -144,7 +146,9 @@ class Ctx:
 	def _scales(self, s):
 		"""Lays overlapping round scales over the fish like shingles: each pixel belongs
 		to the scale nearest the head that covers it, so only a scale's rear edge shows."""
-		X, Z = self.X, self.Z
+		# rows wander a little instead of running ruler-straight
+		X = self.X + 0.7 * s * (fbm(self.X, self.Z, 7 * s, 91, 2) - 0.5)
+		Z = self.Z + 0.7 * s * (fbm(self.X, self.Z, 7 * s, 92, 2) - 0.5)
 		r = 0.62 * s
 		j0 = np.floor(Z / (0.5 * s))
 		bx = np.full(X.shape, 1e9)
@@ -162,6 +166,9 @@ class Ctx:
 		self.sx, self.sz = bx, bz
 		self.sd = np.clip(np.hypot(X - bx, Z - bz) / r, 0.0, 1.0)     # 0 at the scale's middle, 1 at its rim
 		self.su = np.clip((X - bx) / r, -1.0, 1.0)                    # 1 at its rear edge
+		ix, iz = np.round(bx / s * 2).astype(np.int64), np.round(bz / s * 2).astype(np.int64)
+		self.sh = _hash(ix, iz, 77)                                   # a random number per scale
+		self.sh2 = _hash(ix, iz, 78)
 
 	def scaled(self):
 		"""Where scales show: the body, and fainter on the gill cover."""
@@ -245,10 +252,20 @@ def paint_base(c):
 		rim = sm(0.70, 1.0, c.sd)
 		c.rgb *= (1 - 1.5 * k * rim * on)[..., None]
 		glint = sm(-0.3, 0.7, c.su) * (1 - rim) * sm(0.97, 0.5, T)
-		c.rgb += (0.45 * k * glint * on)[..., None] * (1 - c.rgb)
-		c.h += on * (0.5 + 0.5 * c.su) * (1 - rim) * 0.6
+		c.rgb += (0.45 * k * glint * on * (0.4 + 1.2 * c.sh2))[..., None] * (1 - c.rgb)
+		c.h += on * (0.5 + 0.5 * c.su) * (1 - rim) * (0.35 + 0.4 * c.sh)
+		# no two scales quite alike: lighter, darker, a touch warmer; a few dull ones
+		c.rgb *= (1 + (c.sh - 0.5) * 0.20 * on)[..., None]
+		c.rgb[..., 0] *= 1 + (c.sh2 - 0.5) * 0.08 * on
+		c.rgb *= (1 - 0.22 * (c.sh2 < 0.02) * on)[..., None]
 	else:
 		c.h += 0.3 * c.fbm(0.012, 41, 2)       # bare skin, a little wrinkled
+	# living skin is uneven: broad cloudy patches, pepper-fine pigment on the back
+	# and sides, a faint warm flush low on the belly
+	c.rgb *= (1 + (c.fbm(0.10, 83, 3) - 0.5) * 0.20)[..., None]
+	c.rgb[..., 2] *= 1 + (c.fbm(0.16, 84, 2) - 0.5) * 0.12
+	c.mul(0.80, (vnoise(X, Z, 0.0026, 85) > 0.82) * sm(0.3, 0.7, T) * (0.45 + 0.55 * c.body()))
+	c.blend((0.93, 0.78, 0.70), sm(0.48, 0.30, c.fbm(0.06, 86, 2)) * sm(0.22, 0.05, T) * 0.16)
 
 
 def paint_head(c):
@@ -276,8 +293,8 @@ def paint_head(c):
 	z0 = float(c.topc(0.0) + c.botc(0.0)) / 2
 	gape = c.stroke(0.004, z0 - 0.002, mx, mz, mw)
 	c.rgb += (0.14 * c.stroke(0.006, z0 + mw * 1.7, mx, mz + mw * 1.9, mw * 1.2))[..., None] * (1 - c.rgb)
-	c.mul(0.30, gape)
-	c.h -= 0.9 * gape
+	c.blend((0.25, 0.13, 0.11), c.stroke(0.0, z0 - 0.0015, mx, mz - 0.0015, 0.0034))   # inside the mouth
+	c.h -= 0.5 * gape
 	c.mul(0.88, c.stroke(mx * 0.45, mz * 0.45 + 0.012, mx * 1.02, mz + 0.009, 0.004))
 	jx = xg * 0.72
 	c.mul(0.88, c.stroke(mx * 0.5, mz * 0.5 - 0.014, jx, float(c.botc(jx)) + 0.02, 0.003))
@@ -316,7 +333,10 @@ def _rays(u, v, n, split=0.55, width=0.11):
 def _membrane(c_, v, X, Z, ray, spine):
 	"""Shades a fin: darker rays, pale spines, a dusky rim, a little unevenness."""
 	c_ = c_ * np.where(ray, 0.78, 1.0)[..., None] * np.where(spine, 1.32, 1.0)[..., None]
+	thin = (0.20 * sm(0.35, 0.95, v) * ~ray)[..., None]          # the web between rays lets light through
+	c_ = c_ * (1 - thin) + col((0.80, 0.78, 0.64)) * thin
 	c_ = c_ * (1 - 0.24 * sm(0.9, 1.0, v))[..., None]
+	c_ = c_ * (0.84 + 0.32 * fbm(X, Z, 0.035, 56, 2))[..., None]
 	return np.clip(c_ * (0.92 + 0.16 * fbm(X, Z, 0.01, 55, 2))[..., None], 0.0, 1.0)
 
 
@@ -330,7 +350,8 @@ def paint_fin(c, f, rgb, A, B, Hm):
 	hg = side * (Z - base(xs))
 	s = (xs - f["x0"]) / (f["x1"] - f["x0"])
 	sc = np.clip(s, 0.0, 1.0)
-	env = Curve(f["env"])(sc) * (1 + 0.035 * (vnoise(sc * 60.0, sc * 0.0, 1.0, 13) - 0.5))   # a slightly ragged rim
+	env = Curve(f["env"])(sc) * (1 + 0.07 * (vnoise(sc * 60.0, sc * 0.0, 1.0, 13) - 0.5))    # a ragged rim
+	env = env * (1 - 0.14 * sm(0.86, 0.95, vnoise(sc * 23.0, sc * 0.0, 1.0, 14)))                     # with a nick or two
 	n, s_end, notch = f.get("spines", (0, 0.0, 0.0))
 	spiny = sc < s_end
 	H = env
@@ -359,7 +380,7 @@ def paint_tail(c, cau, cz, hp, rgb, A, B, Hm):
 	q = (Z - cz) / np.maximum(hh, 1e-5)
 	qa = np.clip(np.abs(Z - cz) / th, 0.0, 1.0)
 	rtr = 1 - cau.get("fork", 0.2) * (1 - qa) ** cau.get("fp", 1.4) - cau.get("rnd", 0.08) * qa ** 3
-	rtr = rtr * (1 + 0.02 * (vnoise(q * 40.0, q * 0.0, 1.0, 17) - 0.5))
+	rtr = rtr * (1 + 0.04 * (vnoise(q * 40.0, q * 0.0, 1.0, 17) - 0.5)) * (1 - 0.06 * sm(0.86, 0.95, vnoise(q * 9.0, q * 0.0, 1.0, 18)))
 	M = (r > -0.2) & (r <= rtr) & (np.abs(q) <= 1.0) & ~B
 	v = np.clip(r / np.maximum(rtr, 1e-5), 0.0, 1.0)
 	ray = _rays(q * 0.5 + 0.5, v, cau.get("rays", 17), 0.5) & (r > 0.1)
@@ -482,6 +503,17 @@ def build_fish(name, sp):
 	dilate(img, 12 * W // 512)
 	img = np.clip(img.reshape(Hh, SS, W, SS, 4).mean(axis=(1, 3)), 0.0, 1.0)
 	nrm = normal_map(hmap, SS)
+	# how wet each part looks: matte back, slick belly, cloudy patches of slime, a glassy eye
+	rb = np.interp(c.T, [0.0, 0.3, 0.7, 1.0], [0.36, 0.46, 0.62, 0.72]) + (c.fbm(0.05, 61, 3) - 0.5) * 0.36
+	if sp.get("scale"):
+		rb = rb + (c.sh - 0.5) * 0.24 * c.scaled()
+	rb = np.where(c.disk(sp["eye"][0], sp["eye"][1], sp["eye"][2]) < 1.0, 0.08, rb)
+	rough = np.full((Hh * SS, w), 0.66)
+	rough[:hm][B] = np.clip(rb, 0.05, 0.95)[B]
+	orm = np.zeros((Hh, W, 4))
+	orm[..., 0] = 1.0
+	orm[..., 1] = rough.reshape(Hh, SS, W, SS).mean(axis=(1, 3))
+	orm[..., 3] = 1.0
 
 	def uv(x, z):
 		return ((x - XL) / (XR - XL), (Hs + (z - zlo) / (zhi - zlo) * Hm) / Hh)
@@ -496,21 +528,47 @@ def build_fish(name, sp):
 	e = sp.get("sect", 0.9)
 	st = [k * xpe for k in (0.01, 0.03, 0.06, 0.095, 0.135, 0.18, 0.23, 0.285, 0.34, 0.40, 0.46, 0.52, 0.58, 0.64, 0.70, 0.76, 0.82, 0.87, 0.92, 0.96, 0.985, 1.0)]
 	z0 = float(top(0.0) + bot(0.0)) / 2
-	nose = m.add((0.0, 0.0, z0))
-	uvs = {nose: uv(0.004, z0)}
-	rings = []
+	# The mouth is cut in: forward of its corner the head keeps only what lies above
+	# the mouth line (flat underneath, the roof of the mouth), and the lower jaw is a
+	# piece of its own holding what lies below, dropped open and pushed forward a
+	# little. Roof and jaw top take the dark inside-of-the-mouth paint.
+	mx, mz = sp["mouth"]
+	gape, jut = sp.get("gape", 0.01), sp.get("jut", 0.003)
+
+	def zmouth(x):
+		return z0 + (mz - z0) * min(1.0, max(0.0, x) / mx)
+
+	nose = m.add((0.0, 0.0, z0 + 0.002))
+	uvs = {nose: uv(0.004, z0 + 0.003)}
+	jaw_tip = m.add((-jut, 0.0, z0 - gape - 0.004))
+	uvs[jaw_tip] = uv(0.004, z0 - 0.006)
+	rings, jaws = [], []
+	jaw_done = False
 	for x in st:
 		t_, b_, w_ = float(top(x)), float(bot(x)), float(wid(x))
 		zc, hh = (t_ + b_) / 2, (t_ - b_) / 2
-		ring = []
+		in_mouth = x < mx
+		zm = zmouth(x)
+		open_ = gape * max(0.0, 1 - x / mx)
+		ring, jaw = [], []
+		jaw_end = not in_mouth and not jaw_done
+		jaw_done = not in_mouth
 		for k in range(RING):
 			th = 2 * math.pi * k / RING
 			sn, cs = math.sin(th), math.cos(th)
 			y = w_ * math.copysign(abs(sn) ** e, sn) * (1 + sp.get("shoulder", 0.12) * cs)
 			z = zc + hh * math.copysign(abs(cs) ** e, cs)
-			i = m.add((x, y, z))
-			uvs[i] = uv(x, zc + (z - zc) * 0.95)
+			skin = uv(x, zc + (z - zc) * 0.95)
+			inside = uv(max(x, 0.004), zm - 0.0015)
+			i = m.add((x, y, max(z, zm) if in_mouth else z))
+			uvs[i] = inside if in_mouth and z < zm else skin
 			ring.append(i)
+			if in_mouth or jaw_end:                      # the jaw runs one ring past the corner, into the head
+				j = m.add((x - jut * max(0.0, 1 - x / mx), y, min(z, zm) - open_))
+				uvs[j] = inside if z > zm else skin
+				jaw.append(j)
+		if jaw:
+			jaws.append(jaw)
 		rings.append(ring)
 	tailv = m.add((xpe + 0.012, 0.0, cz))
 	uvs[tailv] = uv(xpe + 0.008, cz)
@@ -522,6 +580,10 @@ def build_fish(name, sp):
 			m.face(idx, [uvs[i] for i in idx])
 		idx = (rings[-1][k], tailv, rings[-1][k2])
 		m.face(idx, [uvs[i] for i in idx])
+		m.face((jaw_tip, jaws[0][k], jaws[0][k2]), [uvs[jaw_tip], uvs[jaws[0][k]], uvs[jaws[0][k2]]])
+		for a, b in zip(jaws, jaws[1:]):
+			idx = (a[k], b[k], b[k2], a[k2])
+			m.face(idx, [uvs[i] for i in idx])
 
 	# ---- eyes: a low dome each side, so they bulge and catch a real highlight
 	def surf_y(x, z):
@@ -614,7 +676,7 @@ def build_fish(name, sp):
 	# centre on the body and turn the nose to +X (everything above counts x back from the nose)
 	zmid = float((top(xd) + bot(xd))[np.argmax(top(xd) - bot(xd))]) / 2
 	m.v = [(0.5 - x, y, z - zmid) for x, y, z in m.v]
-	return m, img, nrm
+	return m, img, nrm, orm
 
 
 # ------------------------------------------------------------------ markings
@@ -982,6 +1044,14 @@ SPECIES["lures/mumpers"] = dict(
 )
 
 
+# How far each mouth hangs open, and how far the lower jaw sticks out past the snout.
+for _k, _gape, _jut in (("species/largemouth_bass", 0.014, 0.006), ("species/bampy", 0.018, 0.007), ("species/smallmouth_bass", 0.010, 0.004),
+		("species/black_crappie", 0.011, 0.006), ("species/chain_pickerel", 0.007, 0.004), ("species/yellow_perch", 0.007, 0.001),
+		("species/brown_bullhead", 0.008, -0.003), ("species/banded_sunfish", 0.006, 0.002), ("lures/shiners", 0.004, 0.001),
+		("lures/mumpers", 0.004, 0.002)):
+	SPECIES[_k]["gape"], SPECIES[_k]["jut"] = _gape, _jut
+
+
 # ------------------------------------------------------------------ crayfish
 
 def build_crayfish():
@@ -1063,7 +1133,7 @@ def build_crayfish():
 	c0 = (max(xs_) + min(xs_)) / 2
 	k = 1.0 / (max(xs_) - min(xs_))
 	m.v = [((x - c0) * k, y * k * 1.35, z * k * 1.35) for x, y, z in m.v]
-	return m, img, None
+	return m, img, None, None
 
 
 # ------------------------------------------------------------------ blender
@@ -1085,7 +1155,7 @@ def drop(name):
 			bpy.data.meshes.remove(me)
 	for mat in [mt for mt in bpy.data.materials if mt.name in (name + "_body", name + "_fins")]:
 		bpy.data.materials.remove(mat)
-	for suffix in ("_tex", "_nrm"):
+	for suffix in ("_tex", "_nrm", "_orm"):
 		img = bpy.data.images.get(name + suffix)
 		if img:
 			bpy.data.images.remove(img)
@@ -1101,7 +1171,7 @@ def image(name, a, data=False):
 	return img
 
 
-def material(name, img, cut, nrm=None):
+def material(name, img, cut, nrm=None, orm=None):
 	mat = bpy.data.materials.new(name)
 	try:
 		mat.use_nodes = True
@@ -1122,6 +1192,15 @@ def material(name, img, cut, nrm=None):
 		nm.location = (-300, -300)
 		nt.links.new(nt_img.outputs["Color"], nm.inputs["Color"])
 		nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
+	if orm is not None:
+		o_img = nt.nodes.new("ShaderNodeTexImage")
+		o_img.image = orm
+		o_img.location = (-700, -50)
+		sep = nt.nodes.new("ShaderNodeSeparateColor")
+		sep.location = (-300, -50)
+		nt.links.new(o_img.outputs["Color"], sep.inputs[0])
+		nt.links.new(sep.outputs[1], bsdf.inputs["Roughness"])
+		nt.links.new(sep.outputs[2], bsdf.inputs["Metallic"])
 	if cut:
 		rnd = nt.nodes.new("ShaderNodeMath")     # round(alpha): the glTF exporter reads this as a cut-out
 		rnd.operation = "ROUND"
@@ -1135,10 +1214,11 @@ def material(name, img, cut, nrm=None):
 	return mat
 
 
-def to_object(name, m, img_a, nrm_a, coll, two=True):
+def to_object(name, m, img_a, nrm_a, orm_a, coll, two=True):
 	drop(name)
 	img = image(name + "_tex", img_a)
 	nrm = image(name + "_nrm", nrm_a, True) if nrm_a is not None else None
+	orm = image(name + "_orm", orm_a, True) if orm_a is not None else None
 	me = bpy.data.meshes.new(name)
 	me.from_pydata(m.v, [], [f[0] for f in m.f])
 	uvl = me.uv_layers.new(name="UVMap")
@@ -1147,9 +1227,9 @@ def to_object(name, m, img_a, nrm_a, coll, two=True):
 			uvl.data[li].uv = uvc
 		poly.material_index = f[2] if two else 0
 		poly.use_smooth = f[3]
-	me.materials.append(material(name + "_body", img, False, nrm))
+	me.materials.append(material(name + "_body", img, False, nrm, orm))
 	if two:
-		me.materials.append(material(name + "_fins", img, True, nrm))
+		me.materials.append(material(name + "_fins", img, True, nrm, orm))
 	bm = bmesh.new()
 	bm.from_mesh(me)
 	bmesh.ops.recalc_face_normals(bm, faces=[f for f in bm.faces if f.material_index == 0])
@@ -1158,23 +1238,23 @@ def to_object(name, m, img_a, nrm_a, coll, two=True):
 	me.update()
 	ob = bpy.data.objects.new(name, me)
 	coll.objects.link(ob)
-	return ob, img, nrm
+	return ob, (img, nrm, orm)
 
 
-def export(ob, img, nrm, path):
+def export(ob, imgs, path):
 	os.makedirs(os.path.dirname(path), exist_ok=True)
-	keep = img.name
-	img.name = "tex"          # Godot names the extracted pictures <file>_<image>.png
-	if nrm:
-		nrm.name = "nrm"
+	keep = [i.name if i else "" for i in imgs]
+	for i, short in zip(imgs, ("tex", "nrm", "orm")):      # Godot names the extracted pictures <file>_<image>.png
+		if i:
+			i.name = short
 	bpy.ops.object.select_all(action="DESELECT")
 	ob.hide_set(False)
 	ob.select_set(True)
 	bpy.context.view_layer.objects.active = ob
 	bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_animations=False, export_yup=True)
-	img.name = keep
-	if nrm:
-		nrm.name = keep[:-4] + "_nrm"
+	for i, name in zip(imgs, keep):
+		if i:
+			i.name = name
 
 
 def main():
@@ -1190,15 +1270,16 @@ def main():
 		name = key.split("/")[1]
 		if only and name not in only:
 			continue
-		m, img_a, nrm_a = build_crayfish() if kind else build_fish(name, SPECIES[key])
-		ob, img, nrm = to_object(name, m, img_a, nrm_a, coll, two=kind is None)
+		m, img_a, nrm_a, orm_a = build_crayfish() if kind else build_fish(name, SPECIES[key])
+		ob, imgs = to_object(name, m, img_a, nrm_a, orm_a, coll, two=kind is None)
+		img = imgs[0]
 		if DEBUG_DIR:
 			img.filepath_raw = os.path.join(DEBUG_DIR, name + ".png")
 			img.file_format = "PNG"
 			img.save()
 			img.pack()
 		if EXPORT:
-			export(ob, img, nrm, os.path.join(OUT, key + ".glb"))
+			export(ob, imgs, os.path.join(OUT, key + ".glb"))
 		ob.location = (-6.0, 0.0, 6.0 - i * 0.6)      # set aside from the trees, stacked to look at
 		done.append((name, len(m.v), sum(len(f[0]) - 2 for f in m.f)))
 	bpy.ops.object.select_all(action="DESELECT")
