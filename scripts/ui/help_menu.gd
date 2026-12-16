@@ -49,6 +49,7 @@ func _rows() -> Array:
 			["Drag - / +", ["drag_down", "drag_up"]],
 			["Boat, shop", ["interact"]],
 			["Tackle box", ["tackle"]],
+			["Pack", ["pack"]],
 			["Fish log", ["cancel"]],
 			["Map", ["map"]],
 			["Camp", ["camp"]],

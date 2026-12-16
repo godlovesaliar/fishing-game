@@ -92,6 +92,7 @@ func prompts() -> Array:
 			if player.near_shore_from_boat():
 				p.append(["interact", "Step ashore"])
 			p.append(["tackle", "Tackle"])
+			p.append(["pack", "Pack"])
 			return p
 	var p2 := [["move", "Walk"], ["jog", "Jog"], ["cast", "Cast"]]
 	if player.near_boat():
@@ -103,5 +104,6 @@ func prompts() -> Array:
 		if not t.is_empty():
 			p2.append(["interact", String(t.label)])
 	p2.append(["tackle", "Tackle"])
+	p2.append(["pack", "Pack"])
 	p2.append(["camp", "Camp"])
 	return p2
