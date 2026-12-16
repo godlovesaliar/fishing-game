@@ -53,6 +53,7 @@ var show_rod := true
 ## +X is their left).
 var stowed := false
 var _stow_w := 0.0
+var stow_shift := Vector3.ZERO   # moved off the back by what's worn there (WornGear)
 const STOW_AT := Vector3(-0.14, -0.33, -0.16)
 const STOW_DIR := Vector3(0.40, 0.91, -0.02)
 
@@ -463,7 +464,7 @@ func _stowed_rod(sk: Skeleton3D) -> Transform3D:
 	var out := Vector3(0, 0, -1)                              # away from the back
 	out = (out - d * out.dot(d)).normalized()
 	var z := -out if (rod == null or rod.spinning) else out   # the reel (under a spinning rod, on top of a baitcaster) faces out
-	var rest := Transform3D(Basis(d.cross(z), d, z), sk.get_bone_global_rest(b).origin + STOW_AT)
+	var rest := Transform3D(Basis(d.cross(z), d, z), sk.get_bone_global_rest(b).origin + STOW_AT + stow_shift)
 	return sk.get_bone_global_pose(b) * sk.get_bone_global_rest(b).affine_inverse() * rest
 
 

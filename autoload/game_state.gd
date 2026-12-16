@@ -5,6 +5,7 @@ signal cash_changed(cash: int)
 signal tackle_changed
 signal equipment_changed
 signal creel_changed
+signal worn_changed
 
 const SAVE_PATH := "user://save.json"
 ## Tests run with their own save so they never touch the player's.
@@ -36,6 +37,7 @@ var map_id: StringName = &"turner_pond"
 var owned_reels: Array[StringName] = [&"basic_spinning"]
 var rod_reels: Dictionary = {&"medium_spinning": &"basic_spinning"}   # rod id -> reel id
 var gear: Dictionary = {&"tent": 1}   # gear id -> count (1 for owned items, packs for leaders)
+var worn: Dictionary = {}             # slot ("back", "torso", "waist", "legs") -> gear id (see Wear)
 var headlamp_on := true    # the headlamp lights up at night when you own one
 var use_leader := false               # tie on a wire leader (uses one when the lure is lost)
 ## Line on the reel (Booker's design, 2026-12-13): each reel and line holds so much
@@ -160,8 +162,31 @@ func buy_gear(id: StringName) -> bool:
 	gear[id] = int(gear.get(id, 0)) + g.pack_count
 	if id == &"wire_leader":
 		use_leader = true
+	if Wear.slot_of(id) != "" and not worn.has(Wear.slot_of(id)):
+		put_on(Wear.slot_of(id), id)   # (you walk out of the shop in it)
 	equipment_changed.emit()
 	return true
+
+
+func wearing(id: StringName) -> bool:
+	return StringName(worn.get(Wear.slot_of(id), &"")) == id
+
+
+## Puts a thing you own on in its slot; &"" takes off what's there.
+func put_on(slot: String, id: StringName) -> void:
+	if id == &"":
+		worn.erase(slot)
+	elif has_gear(id) and Wear.slot_of(id) == slot:
+		worn[slot] = id
+	else:
+		return
+	worn_changed.emit()
+
+
+## The next rod you own (a quiver on your back, L2).
+func next_rod() -> void:
+	if owned_rods.size() > 1:
+		equip_rod(owned_rods[(owned_rods.find(equipped_rod) + 1) % owned_rods.size()])
 
 
 ## Buys a reel and puts it on the equipped rod (it must match the rod's type).
@@ -360,6 +385,7 @@ func save_game() -> void:
 		"rod_reels": _keys_to_str(rod_reels),
 		"gear": _keys_to_str(gear),
 		"use_leader": use_leader,
+		"worn": _keys_to_str(worn),
 		"headlamp_on": headlamp_on,
 		"rod_spooled": _keys_to_str(rod_spooled),
 		"rod_knot": _keys_to_str(rod_knot),
@@ -408,6 +434,12 @@ func load_game() -> bool:
 	for k in gear:
 		gear[k] = int(gear[k])
 	use_leader = bool(data.get("use_leader", false))
+	worn.clear()
+	for slot in data.get("worn", {}):
+		var w := StringName(data.worn[slot])
+		if has_gear(w) and Wear.slot_of(w) == slot:
+			worn[slot] = w
+	worn_changed.emit()
 	headlamp_on = bool(data.get("headlamp_on", true))
 	rod_spooled = _keys_to_sn(data.get("rod_spooled", {}), false)
 	rod_knot = _keys_to_sn(data.get("rod_knot", {}), false)

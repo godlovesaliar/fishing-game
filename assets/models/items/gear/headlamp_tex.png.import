@@ -2,13 +2,10 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://tiy530m1fpyi"
+uid="uid://ke8sssnqqtvt"
 path="res://.godot/imported/headlamp_tex.png-bb6e89bbcb605a8bb322a1ad3d9144f7.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "c0dea70773c0f900ae700fa84efd852e"
 }
 
 [deps]
@@ -26,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

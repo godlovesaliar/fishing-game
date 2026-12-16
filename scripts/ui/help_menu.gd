@@ -50,6 +50,7 @@ func _rows() -> Array:
 			["Boat, shop", ["interact"]],
 			["Tackle box", ["tackle"]],
 			["Pack", ["pack"]],
+			["Swap rod (quiver)", ["swap_rod"]],
 			["Fish log", ["cancel"]],
 			["Map", ["map"]],
 			["Camp", ["camp"]],

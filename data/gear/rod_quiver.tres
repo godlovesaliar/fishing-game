@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="GearData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/gear_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"rod_quiver"
+display_name = "Rod Quiver"
+description = "[Booker: rods on your back, L2 swaps them]"
+category = "clothing"
+price = 30
+consumable = false
+pack_count = 1
+starter = false

@@ -617,4 +617,5 @@ def main():
     print("exported", OUT, os.path.getsize(OUT) // 1024, "KB")
 
 
-main()
+if globals().get("RUN", True):      # (build_wear.py borrows the paint and shapes)
+    main()

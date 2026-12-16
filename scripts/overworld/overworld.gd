@@ -103,6 +103,8 @@ func prompts() -> Array:
 		var t: Dictionary = player.world_action.call()
 		if not t.is_empty():
 			p2.append(["interact", String(t.label)])
+	if GameState.wearing(&"rod_quiver") and GameState.owned_rods.size() > 1:
+		p2.append(["swap_rod", "Swap rod"])
 	p2.append(["tackle", "Tackle"])
 	p2.append(["pack", "Pack"])
 	p2.append(["camp", "Camp"])

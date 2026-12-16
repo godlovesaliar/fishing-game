@@ -2,7 +2,7 @@ class_name PackView
 extends TextureRect
 ## The pack menu's 3D scene (models in assets/models/pack/pack.glb, built by
 ## tools/blender/build_pack.py): a canvas groundsheet with your rucksack stood on it and
-## what you carry laid out around it, and your angler standing behind. Opening it throws
+## what you carry laid out around it, and your angler standing behind in what they wear. Opening it throws
 ## the flap back and everything comes out of the bag to its place. `gear` lifts the
 ## camera off the groundsheet and up to the angler (the Gear view).
 ##
@@ -96,7 +96,7 @@ func setup(px: Vector2) -> void:
 	var bag := Node3D.new()
 	bag.position = BAG_AT
 	bag.rotation.y = 0.06
-	bag.scale = Vector3.ONE * BAG_SIZE
+	bag.scale = Vector3.ONE * (1.0 if GameState.wearing(&"big_pack") else BAG_SIZE)
 	_vp.add_child(bag)
 	bag.add_child(part("PK_Bag"))
 	_flap = part("PK_Flap")
@@ -107,9 +107,7 @@ func setup(px: Vector2) -> void:
 	angler.position = ANGLER_AT
 	_vp.add_child(angler)
 	angler.play("idle", 0.0)
-	if angler.rod:
-		for m in angler.rod.find_children("*", "VisualInstance3D", true, false):
-			(m as VisualInstance3D).layers = 0   # (put down while you go through the bag)
+	WornGear.dress(angler, GameState.worn)
 	var tm := TorusMesh.new()
 	tm.inner_radius = 0.955
 	tm.outer_radius = 1.0
@@ -176,35 +174,34 @@ static func fitted(model: Node3D, room: Vector3) -> Node3D:
 	return root
 
 
-## `n` stones heaped up: seven round the bottom, four on those, one on top.
+## `n` stones heaped up in three layers (the big pack's load starts from a wider bottom).
 func stones(n: int) -> Node3D:
 	var root := Node3D.new()
-	for i in n:
-		var s := part("PK_Stone_%d" % (i % 3))
-		var a := 0.0
-		if i < 7:
-			a = TAU * i / 6.0 + 0.2
-			s.position = Vector3(cos(a), 0, sin(a) * 0.85) * 0.098 if i < 6 else Vector3.ZERO
-		elif i < 11:
-			a = TAU * (i - 7) / 4.0 + 0.5
-			s.position = Vector3(cos(a) * 0.055, 0.047, sin(a) * 0.05)
-		else:
-			s.position = Vector3(0, 0.09, 0)
-		s.rotation = Vector3(0.12 * sin(i * 2.1), i * 2.4, 0.12 * cos(i * 1.3))
-		root.add_child(s)
+	var wide := n > 12
+	var layers := [[8, 0.125], [5, 0.068], [1, 0.0], [3, 0.045], [1, 0.0]] if wide else [[6, 0.098], [1, 0.0], [4, 0.055], [1, 0.0]]
+	var heights := [0.0, 0.0, 0.0, 0.047, 0.09] if wide else [0.0, 0.0, 0.047, 0.09]
+	var i := 0
+	for k in layers.size():
+		for j in layers[k][0]:
+			if i >= n:
+				return root
+			var s := part("PK_Stone_%d" % (i % 3))
+			var a: float = TAU * j / float(layers[k][0]) + 0.2 + k * 0.4
+			s.position = Vector3(cos(a), 0, sin(a) * 0.85) * float(layers[k][1]) + Vector3(0, heights[k], 0)
+			s.rotation = Vector3(0.12 * sin(i * 2.1), i * 2.4, 0.12 * cos(i * 1.3))
+			root.add_child(s)
+			i += 1
 	return root
 
 
 ## `n` sticks in a loose bundle.
 func sticks(n: int) -> Node3D:
 	var root := Node3D.new()
-	var rows := [5, 4, 3]
+	var rows := [7, 6, 5] if n > 12 else [5, 4, 3]
 	var i := 0
 	for r in rows.size():
-		for k in rows[r]:
-			if i >= n:
-				return root
-			var across: int = mini(rows[r], n - (i - k))
+		var across: int = mini(rows[r], n - i)
+		for k in across:
 			var s := part("PK_Stick_%d" % (i % 3))
 			s.position = Vector3(0.018 * sin(i * 2.7), 0.010 + r * 0.017, (k - (across - 1) * 0.5) * 0.024)
 			s.rotation = Vector3(i * 1.9, 0.09 * sin(i * 3.3) + (PI if i % 2 else 0.0), 0.0)
@@ -213,15 +210,16 @@ func sticks(n: int) -> Node3D:
 	return root
 
 
-## `n` logs: two side by side, the third on top.
+## `n` logs: two (or three) side by side, the rest on top.
 func logs(n: int) -> Node3D:
 	var root := Node3D.new()
+	var base := n if n <= 2 else (2 if n == 3 else 3)
 	for i in n:
 		var s := part("PK_Log")
-		s.position = [Vector3(0, 0, 0.051), Vector3(0.012, 0, -0.051), Vector3(-0.01, 0.083, 0)][i % 3]
-		if n == 1:
-			s.position.z = 0.0
-		s.rotation.y = [PI + 0.03, 0.04, 0.06][i % 3]
+		var top := i >= base
+		var of := n - base if top else base
+		s.position = Vector3(0.012 * sin(i * 2.3), 0.083 if top else 0.0, ((i - base if top else i) - (of - 1) * 0.5) * 0.102)
+		s.rotation.y = (PI if i % 2 == 0 else 0.0) + 0.05 * sin(i * 1.9)
 		root.add_child(s)
 	return root
 
@@ -229,11 +227,13 @@ func logs(n: int) -> Node3D:
 ## The junk you're hauling, each piece cut down to size, three to a row.
 func junk(kinds: Array) -> Node3D:
 	var root := Node3D.new()
+	var rows := ceili(kinds.size() / 3.0)
+	var room := 0.125 if rows < 3 else 0.1
 	for i in kinds.size():
 		var kind := String(kinds[i])
 		var m: Node3D = part("PK_Junk_" + kind) if has_part("PK_Junk_" + kind) else PondContent.junk_model(kind)
-		var f := fitted(m, Vector3(0.125, 0.13, 0.125))
-		f.position = Vector3((i % 3 - (mini(kinds.size(), 3) - 1) * 0.5) * 0.146, 0, 0.0 if kinds.size() <= 3 else (-0.075 if i < 3 else 0.075))
+		var f := fitted(m, Vector3(room, room, room))
+		f.position = Vector3((i % 3 - (mini(kinds.size(), 3) - 1) * 0.5) * 0.146, 0, (i / 3 - (rows - 1) * 0.5) * (room + 0.02))
 		f.rotation.y = -0.35 + 0.4 * sin(i * 2.3)
 		root.add_child(f)
 	return root

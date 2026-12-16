@@ -2,13 +2,10 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://jsu1violksb6"
+uid="uid://dkie7f2el04ch"
 path="res://.godot/imported/tent_tex.png-511dcbd08daf0a97705205d569f88294.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "16cdfc99a0909a8538c1f16989a834cf"
 }
 
 [deps]
@@ -26,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

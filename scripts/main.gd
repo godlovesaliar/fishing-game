@@ -133,6 +133,7 @@ func _ready() -> void:
 	shop = ShopMenu.new()
 	tackle = TackleMenu.new()
 	pack_menu = PackMenu.new()
+	pack_menu.player = overworld.player
 	fish_log = FishLogMenu.new()
 	fish_log.map_data = map_data
 	catch_popup = CatchPopup.new()
@@ -161,6 +162,11 @@ func _ready() -> void:
 	overworld.set_active(true)
 	set_view_3d(true)
 	set_look(1)
+	GameState.worn_changed.connect(_dress_anglers)
+	GameState.equipment_changed.connect(func():
+		if GameState.wearing(&"rod_quiver"):   # (the rods on your back changed)
+			_dress_anglers())
+	_dress_anglers()
 	WorldClock.day_changed.connect(func(_d): GameState.save_game())
 	_loaded = loaded
 	Music.set_mode("menu" if GameState.show_title else "game")
@@ -207,6 +213,11 @@ func _process(dt: float) -> void:
 					_open_menu(tackle)
 				elif Input.is_action_just_pressed("pack"):
 					_open_menu(pack_menu)
+				elif Input.is_action_just_pressed("swap_rod") and overworld.player.state == Player.State.WALK and GameState.wearing(&"rod_quiver") and GameState.owned_rods.size() > 1:
+					GameState.next_rod()
+					iso.player_model.refresh_rod()
+					Sfx.play("rod_bail_close_01", 0.5)
+					hud.toast(GameState.rod().display_name, 2.0)
 				elif Input.is_action_just_pressed("map"):
 					_open_menu(map_menu)
 				elif Input.is_action_just_pressed("fish_log") or (Input.is_action_just_pressed("cancel") and overworld.player.state == Player.State.WALK):   # (Circle on foot: nothing else uses it there)
@@ -473,6 +484,12 @@ func _on_slept(hours: float) -> void:
 	GameState.save_game()
 
 
+## What you wear, on the angler out in the world and the one in the side view.
+func _dress_anglers() -> void:
+	WornGear.dress(iso.player_model, GameState.worn)
+	WornGear.dress(slice.angler, GameState.worn)
+
+
 func _open_menu(m: MenuBase) -> void:
 	if mode == Mode.MENU:
 		return
@@ -650,6 +667,7 @@ func _leave_title() -> void:
 	GameState.show_title = false
 	title.leave()
 	title = null
+	_dress_anglers()   # (Create an Angler may have changed the build the gear is fitted to)
 	Music.set_mode("game")
 	mode = Mode.OVERWORLD
 	hud.visible = true

@@ -114,8 +114,8 @@ func _walk(dt: float) -> void:
 	var v := GameInput.move_vector()
 	if v.length() > 0.1:
 		_face(v)
-		var wm := map.walk_mult(LakeMap.to_tile(position))
-		jogging = Input.is_action_pressed("jog") and (Camp.energy > JOG_MIN_ENERGY or not Camp.enabled)
+		var wm := ground_mult()
+		jogging = not wading() and Input.is_action_pressed("jog") and (Camp.energy > JOG_MIN_ENERGY or not Camp.enabled)
 		var step := v.limit_length(1.0) * WALK_SPEED * wm * dt * (JOG_MULT if jogging else 1.0)
 		Camp.drain(Camp.DRAIN_WALK * dt / wm * (JOG_DRAIN if jogging else 1.0))   # rough ground is harder going
 		if _feet_ok(position + Vector2(step.x, 0)):
@@ -142,7 +142,7 @@ func _walk_to(dt: float) -> void:
 		_approach = Vector2.INF   # the player took over (or it's taking too long): never mind
 		return
 	var d := _approach - position
-	var step := WALK_SPEED * map.walk_mult(LakeMap.to_tile(position)) * dt
+	var step := WALK_SPEED * ground_mult() * dt
 	if d.length() <= step:
 		if _feet_ok(_approach):
 			position = _approach
@@ -160,9 +160,29 @@ func _walk_to(dt: float) -> void:
 
 func _feet_ok(p: Vector2) -> bool:
 	for off in [Vector2(-4, 0), Vector2(4, 0), Vector2(-4, 4), Vector2(4, 4)]:
-		if not map.is_walkable(LakeMap.to_tile(p + off)):
+		var t := LakeMap.to_tile(p + off)
+		if not map.is_walkable(t) and not _can_wade(t):
 			return false
 	return true
+
+
+## In waders the metre-deep shallows are walkable, slowly.
+func _can_wade(t: Vector2i) -> bool:
+	return GameState.wearing(&"waders") and map.is_water(t) and map.depth_at_tile(t) <= Wear.WADE_DEPTH
+
+
+## Standing in the water (so the waders stay on).
+func wading() -> bool:
+	if in_boat:
+		return false
+	for off in [Vector2(-4, 0), Vector2(4, 0), Vector2(-4, 4), Vector2(4, 4)]:
+		if not map.is_walkable(LakeMap.to_tile(position + off)):
+			return true
+	return false
+
+
+func ground_mult() -> float:
+	return Wear.WADE_MULT if wading() else map.walk_mult(LakeMap.to_tile(position))
 
 
 func _face(v: Vector2) -> void:

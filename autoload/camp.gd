@@ -89,6 +89,8 @@ func _mult() -> float:
 func drain(amount: float) -> void:
 	if not enabled or amount <= 0.0:
 		return
+	if WorldClock.weather == &"rain" and GameState.wearing(&"rain_jacket"):
+		amount *= Wear.RAIN_DRAIN
 	energy = maxf(0.0, energy - amount)
 	changed.emit()
 
@@ -192,7 +194,7 @@ func food_count() -> int:
 
 
 func food_capacity() -> int:
-	return PACK_FOOD + (6 if GameState.has_gear(&"cooler") else 0)
+	return PACK_FOOD + (6 if GameState.has_gear(&"cooler") else 0) + (Wear.FANNY_MEALS if GameState.wearing(&"fanny_pack") else 0)
 
 
 func add_food(id: StringName) -> bool:

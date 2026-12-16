@@ -61,7 +61,7 @@ func build() -> void:
 		Paper.on_line(canvas, left, i, 26, "Energy and hunger are off.", 9, Paper.INK_SOFT)
 		i += 1
 	var pk := HomeBase.pack
-	Paper.on_line(canvas, left, i, 26, "Stones %d   Sticks %d   Logs %d%s" % [pk.stones, pk.sticks, pk.logs, ("   Junk %d/%d" % [HomeBase.haul.size(), HomeBase.HAUL_MAX]) if not HomeBase.haul.is_empty() else ""], 8, Paper.INK)
+	Paper.on_line(canvas, left, i, 26, "Stones %d   Sticks %d   Logs %d%s" % [pk.stones, pk.sticks, pk.logs, ("   Junk %d/%d" % [HomeBase.haul.size(), HomeBase.haul_max()]) if not HomeBase.haul.is_empty() else ""], 8, Paper.INK)
 	i += 1
 	if HomeBase.has_home() and HomeBase.near_home(tile):
 		var pl := HomeBase.pile

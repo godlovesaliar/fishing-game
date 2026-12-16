@@ -32,6 +32,8 @@ const BINDINGS := {
 	# Prototype comparison keys: the 3D look, and skipping ahead in time.
 	"cycle_look": [[KEY_C], [], [JOY_BUTTON_RIGHT_STICK], []],
 	"time_skip": [[KEY_T], [], [], []],
+	# On foot with a quiver on: swap to your next rod.
+	"swap_rod": [[KEY_R], [], [], [JOY_AXIS_TRIGGER_LEFT, 1.0]],
 	# Boat reverse on L2 (R2 is the throttle, shared with reeling).
 	"reverse": [[], [], [], [JOY_AXIS_TRIGGER_LEFT, 1.0]],
 	# Camp and bait: make camp, sleep, cook, dig, seine and trap.
@@ -47,13 +49,13 @@ const BINDINGS := {
 # Circle is B, Square is X, Triangle is Y, Create is BACK and Options is START.
 const PAD_NAMES := {
 	"cast": "Cross", "reel": "R2", "rod": "R-Stick", "drag_down": "L1", "drag_up": "R1",
-	"interact": "Square", "tackle": "Triangle", "pack": "L3", "fish_log": "Circle", "map": "Create", "cancel": "Circle", "help": "Options",
+	"interact": "Square", "tackle": "Triangle", "pack": "L3", "swap_rod": "L2", "fish_log": "Circle", "map": "Create", "cancel": "Circle", "help": "Options",
 	"move": "L-Stick", "aim": "L-Stick", "hookset": "Cross / R-Stick", "accept": "Cross",
 	"cycle_look": "R3", "time_skip": "T", "camp": "Touchpad", "throttle": "R2", "reverse": "L2", "steer": "L-Stick", "jog": "R2", "cam_left": "R-Stick",
 }
 const KBM_NAMES := {
 	"cast": "Hold LMB", "reel": "LMB", "rod": "RMB", "drag_down": "Q", "drag_up": "E",
-	"interact": "F", "tackle": "Tab", "pack": "I", "fish_log": "L", "map": "M", "cancel": "Esc", "help": "F1",
+	"interact": "F", "tackle": "Tab", "pack": "I", "swap_rod": "R", "fish_log": "L", "map": "M", "cancel": "Esc", "help": "F1",
 	"move": "WASD", "aim": "Mouse", "hookset": "RMB", "accept": "Enter",
 	"cycle_look": "C", "time_skip": "T", "camp": "K", "throttle": "W / S", "reverse": "S", "steer": "A / D", "jog": "Shift", "cam_left": "Wheel, Z / X",
 }

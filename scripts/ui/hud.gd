@@ -14,7 +14,7 @@ extends Control
 const IDLE_PEEK := 4.0       # seconds with no input before everything fades in
 const SHOW_FOR := 4.0        # how long a change (lure, cash) stays up
 ## Prompts the player learns in the first minute: shown only when peeking.
-const FAMILIAR := ["Walk", "Jog", "Cast", "Tackle", "Pack", "Camp", "Steer", "Throttle", "Paddle", "Aim",
+const FAMILIAR := ["Walk", "Jog", "Cast", "Tackle", "Pack", "Swap rod", "Camp", "Steer", "Throttle", "Paddle", "Aim",
 	"Release to cast", "Cancel", "Reel", "Twitch", "Reel in", "Drag -", "Drag +",
 	"Lower rod on jumps"]
 

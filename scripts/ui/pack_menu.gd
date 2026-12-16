@@ -9,8 +9,9 @@ extends MenuBase
 ## the headlamp.
 ##
 ## Gear: Triangle lifts the camera to your angler. Up / Down goes through the places you
-## can wear something (back, torso, waist, legs) and the angler turns to show it; L1 / R1
-## turns them by hand. Nothing can be put on here yet: the slots show what you have on.
+## can wear something (back, torso, waist, legs) and the angler turns to show it; Left /
+## Right (or Cross) goes through the gear you own for it (Wear) and they put it on. L1 / R1
+## turns them by hand.
 
 ## Lines with voice are Booker's to write; these stand in until then.
 const TEXT := {
@@ -30,10 +31,11 @@ const CELL := Vector3(0.112, 0.10, 0.112)
 const FACE_FRONT := ["food:trail_mix", "gear:depth_finder"]
 ## Gear kept in the pack, in the order it's laid out.
 const GEAR_ORDER := [&"tent", &"sleeping_bag", &"cook_kit", &"headlamp", &"cooler", &"depth_finder", &"wire_leader"]
-const SLOTS := [["back", "Back"], ["torso", "Torso"], ["waist", "Waist"], ["legs", "Legs"]]
+const SLOTS := Wear.SLOTS
 const TURN_SPEED := 2.4
 
 var view: PackView
+var player: Player          # (set by main: waders stay on while you stand in the water)
 var _entries := {}          # key -> {name, n, cap, desc, res, act}
 var _sel := ""
 var _gear := false
@@ -93,10 +95,10 @@ func _lay_out() -> void:
 	_entries.clear()
 	var pk := HomeBase.pack
 	if int(pk.logs) > 0:
-		_add("logs", "Logs", pk.logs, HomeBase.CARRY.logs, TEXT.logs)
+		_add("logs", "Logs", pk.logs, HomeBase.carry("logs"), TEXT.logs)
 		view.lay("logs", view.logs(pk.logs), Vector2(-0.45, -0.28), Vector2(0.215, 0.135))
 	if int(pk.sticks) > 0:
-		_add("sticks", "Sticks", pk.sticks, HomeBase.CARRY.sticks, TEXT.sticks)
+		_add("sticks", "Sticks", pk.sticks, HomeBase.carry("sticks"), TEXT.sticks)
 		view.lay("sticks", view.sticks(pk.sticks), Vector2(-0.465, 0.0), Vector2(0.21, 0.105))
 	if HomeBase.has_axe:
 		_add("axe", "Wood Axe", 1, 0, TEXT.axe)
@@ -105,11 +107,11 @@ func _lay_out() -> void:
 		axe.rotation.y = 0.5
 		view.lay("axe", axe, Vector2(-0.465, 0.29), Vector2(0.2, 0.15))
 	if int(pk.stones) > 0:
-		_add("stones", "Stones", pk.stones, HomeBase.CARRY.stones, TEXT.stones)
+		_add("stones", "Stones", pk.stones, HomeBase.carry("stones"), TEXT.stones)
 		view.lay("stones", view.stones(pk.stones), Vector2(0.45, -0.29), Vector2(0.175, 0.155))
 	if not HomeBase.haul.is_empty():
 		var kinds: Array = HomeBase.haul.map(func(h): return String(h.kind))
-		_add("junk", "Junk", kinds.size(), HomeBase.HAUL_MAX, TEXT.junk)
+		_add("junk", "Junk", kinds.size(), HomeBase.haul_max(), TEXT.junk)
 		view.lay("junk", view.junk(kinds), Vector2(0.47, 0.03), Vector2(0.23, 0.155))
 	if not GameState.creel.is_empty():
 		_add("fish", "Kept Fish", GameState.creel.size(), GameState.CREEL_LIMIT, TEXT.fish)
@@ -222,6 +224,8 @@ func _move(dir: Vector2i) -> void:
 		if dir.y != 0:
 			_slot = clampi(_slot + dir.y, 0, SLOTS.size() - 1)
 			view.turn = 0.0
+		else:
+			_change(dir.x)
 	elif _sel != "":
 		# the nearest thing that way, counting distance off to the side double
 		var from := view.place_of(_sel)
@@ -241,8 +245,32 @@ func _move(dir: Vector2i) -> void:
 	_update()
 
 
+## What can go in the slot picked: nothing, then each thing you own for it.
+func _choices() -> Array:
+	return [&""] + Wear.choices(SLOTS[_slot][0], GameState.gear)
+
+
+func _stuck() -> bool:
+	return SLOTS[_slot][0] == "legs" and GameState.wearing(&"waders") and player != null and player.wading()
+
+
+func _change(dir: int) -> void:
+	var slot: String = SLOTS[_slot][0]
+	var all := _choices()
+	if all.size() < 2 or _stuck():
+		return
+	var i := all.find(StringName(GameState.worn.get(slot, &"")))
+	GameState.put_on(slot, all[(i + dir + all.size()) % all.size()])
+	WornGear.dress(view.angler, GameState.worn)
+	Sfx.play("rod_bail_open_01", 0.3)
+
+
 func _press() -> void:
-	if _gear or not _entries.has(_sel):
+	if _gear:
+		_change(1)
+		_update()
+		return
+	if not _entries.has(_sel):
 		return
 	var e: Dictionary = _entries[_sel]
 	match e.act:
@@ -298,9 +326,17 @@ func _build_note() -> void:
 		var look := AnglerLook.current()
 		for i in SLOTS.size():
 			var lab := Paper.text(col, Vector2.ZERO, SLOTS[i][1], 10, ink, true, w - 16)
-			Paper.text(col, Vector2.ZERO, _worn(SLOTS[i][0], look), 8, soft, false, w - 16)
+			var on := _worn(SLOTS[i][0], look)
 			if i == _slot:
 				picked = lab
+				if _choices().size() > 1 and not _stuck():
+					on = "<  %s  >" % on
+			Paper.text(col, Vector2.ZERO, on, 8, soft, false, w - 16)
+			var id := StringName(GameState.worn.get(SLOTS[i][0], &""))
+			if i == _slot and DB.gear.has(id):
+				Paper.text(col, Vector2.ZERO, DB.gear[id].description, 7, soft, false, w - 16)
+			if i == _slot and _stuck():
+				Paper.text(col, Vector2.ZERO, "In water", 7, soft)
 	elif _entries.has(_sel):
 		var e: Dictionary = _entries[_sel]
 		Paper.text(col, Vector2.ZERO, e.name, 11, ink, true, w - 16)
@@ -341,11 +377,14 @@ func _build_note() -> void:
 	_note.add_child(tape)
 
 
-## What's on in a slot now, by the names Create an Angler uses.
+## What's on in a slot now: gear, or the clothes picked in Create an Angler.
 func _worn(slot: String, look: Dictionary) -> String:
+	var g: GearData = DB.gear.get(StringName(GameState.worn.get(slot, &"")))
+	if g:
+		return g.display_name
 	match slot:
 		"torso":
-			for k in ["jacket", "vest", "top"]:
+			for k in ["vest", "top"]:
 				if look[k] != "":
 					return _label(k, look[k])
 		"legs":
@@ -363,7 +402,10 @@ func _label(key: String, value: String) -> String:
 func _draw_marks() -> void:
 	var pairs := []
 	if _gear:
-		pairs = [["move", "pick"], ["drag_down", ""], ["drag_up", "turn"], ["tackle", "pack"]]
+		pairs = [["move", "pick"]]
+		if _choices().size() > 1 and not _stuck():
+			pairs.append(["accept", "change"])
+		pairs.append_array([["drag_down", ""], ["drag_up", "turn"], ["tackle", "pack"]])
 	else:
 		pairs = [["move", "pick"]]
 		var act: String = _entries[_sel].act if _entries.has(_sel) else ""

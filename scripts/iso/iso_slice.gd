@@ -20,6 +20,7 @@ const INTRO_TIME := 0.7
 const STEP := 4.0           # px between bed profile samples
 ## The angler and boat at life size next to the fish: about 1.8 m tall at the
 ## view's 21 px per meter, so roughly four bass lengths.
+const WADE_PX := 18.0          # how deep the angler stands when wading, in this view
 const PEOPLE_SCALE := 1.1
 
 const FISH_SHADER := preload("res://assets/shaders/fish.gdshader")
@@ -124,7 +125,13 @@ func begin(view: UnderwaterView) -> void:
 func _bed_top(x: float) -> float:
 	if uw.depth_at_x(x) <= 0.05:
 		return UnderwaterView.SURF_Y - 8.0   # land above the waterline, as in the 2D view
-	return uw.bottom_y(x)
+	var y := uw.bottom_y(x)
+	if not uw.in_boat and iso.ow.player.wading():
+		# Shallow water is drawn taller than life in this view (uw.vppm) and the angler
+		# isn't, so the bottom rises to a shoal under their feet, thigh deep.
+		var k := 1.0 - smoothstep(16.0, 70.0, absf(x - uw.angler_x))
+		y = lerpf(y, minf(y, UnderwaterView.SURF_Y + WADE_PX), k)
+	return y
 
 
 func _build_bed() -> void:
@@ -455,6 +462,8 @@ func _place_angler() -> void:
 		for dx in [-24.0, 20.0]:
 			_cyl(scene, 0.03, 40.0 * S, px(Vector2(base.x + dx, UnderwaterView.SURF_Y + 14.0), 0.15), IsoWorld.C_POST)
 		base.y -= 6.0
+	elif iso.ow.player.wading():
+		base.y = _bed_top(uw.angler_x)   # wading: feet on the bottom (see _bed_top)
 	else:
 		base.y = UnderwaterView.SURF_Y - 8.0
 	angler.position = px(base, 0.15)

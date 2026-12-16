@@ -224,8 +224,17 @@ func _on_day(_d: int) -> void:
 
 # ------------------------------------------------------------ the pack
 
+## How many of a thing fit in the pack, and how much junk you can haul (more with the big pack on).
+func carry(what: String) -> int:
+	return int((Wear.BIG_PACK if GameState.wearing(&"big_pack") else CARRY)[what])
+
+
+func haul_max() -> int:
+	return Wear.BIG_HAUL if GameState.wearing(&"big_pack") else HAUL_MAX
+
+
 func space(what: String) -> int:
-	return int(CARRY[what]) - int(pack[what])
+	return maxi(0, carry(what) - int(pack[what]))
 
 
 func add(what: String, n: int) -> int:
@@ -507,7 +516,7 @@ func act(target: Dictionary) -> String:
 			taken.append(target.id)
 			Camp.acted.emit("pickup")
 			world_changed.emit()
-			return "Stones %d/%d" % [pack.stones, CARRY.stones]
+			return "Stones %d/%d" % [pack.stones, carry("stones")]
 		"sticks":
 			var s := _find(sticks, target.id)
 			if space("sticks") <= 0:
@@ -516,7 +525,7 @@ func act(target: Dictionary) -> String:
 			sticks_taken.append(target.id)
 			Camp.acted.emit("pickup")
 			world_changed.emit()
-			return "Sticks %d/%d" % [pack.sticks, CARRY.sticks]
+			return "Sticks %d/%d" % [pack.sticks, carry("sticks")]
 		"log":
 			if space("logs") <= 0:
 				return "Pack full"
@@ -524,9 +533,9 @@ func act(target: Dictionary) -> String:
 			_drop_remove(target.id)
 			Camp.acted.emit("pickup")
 			world_changed.emit()
-			return "Logs %d/%d" % [pack.logs, CARRY.logs]
+			return "Logs %d/%d" % [pack.logs, carry("logs")]
 		"junk":
-			if haul.size() >= HAUL_MAX:
+			if haul.size() >= haul_max():
 				return "Haul full"
 			var kind := ""
 			var dr := _find(dropped, target.id)
@@ -540,7 +549,7 @@ func act(target: Dictionary) -> String:
 			Camp.acted.emit("pickup")
 			changed.emit()
 			world_changed.emit()
-			return "Junk %d/%d" % [haul.size(), HAUL_MAX]
+			return "Junk %d/%d" % [haul.size(), haul_max()]
 		"axe":
 			has_axe = true
 			taken.append("axe")
@@ -627,7 +636,7 @@ func clear_culvert() -> void:
 ## Junk reeled out of the pond: into the haul, or set down on the bank when the haul's
 ## full. Returns false when it was set down.
 func pulled_from_water(id: String, kind: String, at: Vector2) -> bool:
-	if haul.size() < HAUL_MAX:
+	if haul.size() < haul_max():
 		haul.append({"id": id, "kind": kind})
 		changed.emit()
 		return true
