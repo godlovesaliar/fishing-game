@@ -173,7 +173,7 @@ func _logo(c: Vector2, sz: Vector2) -> void:
 		"rising":        # a round red name climbing to the right, underlined
 			_word(self, _cut(round, 1.5, 0.20, -1), nm, c - Vector2(0, sz.y * 0.03), Vector2(sz.x * 0.82, sz.y * 0.62), a, [[Color("f0e6c8"), 12]], -0.13)
 			draw_line(c + Vector2(-sz.x * 0.36, sz.y * 0.50), c + Vector2(sz.x * 0.40, sz.y * 0.28), a, sz.y * 0.07, true)
-		"claw":          # white capitals and three talons
+		"claw":          # white capitals and a falcon's three talons
 			for k in 3:
 				var o := c + Vector2(-sz.x * 0.43 + k * sz.x * 0.062, -sz.y * 0.30 + k * sz.y * 0.03)
 				var r := sz.y * 0.62
