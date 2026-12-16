@@ -32,7 +32,13 @@ func _lineup(looks: Array, anim := "idle", t := 0.5, gap := 0.62) -> Array:
 		var a = load("res://scripts/iso/angler.gd").new()
 		world.add_child(a)
 		a.position = Vector3((i - (looks.size() - 1) * 0.5) * gap, 0, 0)
-		a.restyle(load("res://scripts/iso/angler_look.gd").complete(looks[i]))
+		var gear := {}                       # waders and the rain jacket are gear, worn over the look
+		if looks[i].get("bottom", "") == "Waders":
+			gear["bottom"] = "Waders"
+		if looks[i].get("jacket", "") == "Rain":
+			gear["jacket"] = "Rain"
+			gear["jacket_color"] = looks[i].get("jacket_color", "")
+		a.restyle(load("res://scripts/iso/angler_look.gd").complete(looks[i]), gear)
 		a.play(anim, 0.0)
 		a.anim.seek(t, true)
 		a.anim.speed_scale = 0.0
@@ -79,6 +85,44 @@ func _run() -> void:
 		_lineup(looks)
 		cam.look_at_from_position(Vector3(0, 0.45, 4.4), Vector3(0, 0.40, 0))
 		await _shot("bodies_tank")
+
+	if only == "" or only == "fit":
+		# every body in a tank top and shorts, from four sides: posture, chest, neck, hands, clipping
+		var looks := []
+		for body in ["m", "f"]:
+			for build in ["thin", "normal", "heavy"]:
+				looks.append({"body": body, "build": build, "top": OS.get_environment("LOOK_TOP") if OS.get_environment("LOOK_TOP") != "" else "Tank",
+					"bottom": OS.get_environment("LOOK_BOTTOM") if OS.get_environment("LOOK_BOTTOM") != "" else "Shorts",
+					"vest": OS.get_environment("LOOK_VEST"), "jacket": OS.get_environment("LOOK_JACKET"),
+					"hat": "", "beard": "", "hair": "Short" if body == "m" else "Bun", "top_color": "White", "bottom_color": "Khaki"})
+		var team := _lineup(looks, "idle", 0.5, 0.5)
+		cam.fov = 20.0
+		var i := 0
+		for at in [Vector3(0, 0.5, 4.4), Vector3(4.4, 0.5, 0), Vector3(0, 0.5, -4.4), Vector3(-3.1, 0.5, 3.1)]:
+			for a in team:
+				a.rotation.y = 0.0 if i != 1 else PI * 0.5
+				a.position = Vector3(a.position.x + a.position.z, 0, 0)
+			if i == 1:
+				at = Vector3(0, 0.5, 4.4)
+			cam.look_at_from_position(at, Vector3(0, 0.44, 0))
+			await _shot("fit_" + ["front", "side", "back", "quarter"][i])
+			i += 1
+		cam.fov = 30.0
+
+	if only == "" or only == "rod":
+		# the rod: in the hand (reel under a spinning rod), and slung on the back on a thin and a heavy body
+		var looks := [{"top": "Tee", "top_color": "Gray", "hat": ""}, {"top": "Tee", "top_color": "Gray", "hat": "", "build": "thin"},
+			{"top": "Flannel", "jacket": "Rain", "build": "heavy", "hat": "Cap"}, {"body": "f", "top": "Tank", "bottom": "Shorts", "hair": "Ponytail", "hat": ""}]
+		var team := _lineup(looks, "idle", 0.5, 0.7)
+		team[1].set_rod_stowed(false)
+		cam.fov = 20.0
+		await _f(40)
+		var i := 0
+		for at in [Vector3(0, 0.5, 4.4), Vector3(-3.1, 0.6, 3.1), Vector3(0, 0.5, -4.4), Vector3(3.1, 0.6, -3.1)]:
+			cam.look_at_from_position(at, Vector3(0, 0.44, 0))
+			await _shot("rod_" + ["front", "quarter", "back", "back_quarter"][i])
+			i += 1
+		cam.fov = 30.0
 
 	if only == "" or only == "outfits":
 		var looks := [

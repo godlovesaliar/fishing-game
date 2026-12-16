@@ -136,8 +136,9 @@ static func slot_of(part: String) -> String:
 
 
 ## Dresses the angler: body shape, skin, hair and every piece of clothing.
-func apply(new_look: Dictionary) -> void:
-	look = AnglerLook.complete(new_look)
+## `worn` is gear put on over it (AnglerLook.dressed): {"bottom": "Waders", "jacket": "Rain"}.
+func apply(new_look: Dictionary, worn: Dictionary = {}) -> void:
+	look = AnglerLook.dressed(new_look, worn)
 	_load_shape("%s_%s" % [look.body, look.build])
 	for k in SLOTS:
 		wear(SLOTS[k], look[k])
@@ -154,6 +155,14 @@ func apply(new_look: Dictionary) -> void:
 	_show("Body_Arms", look.top in ["Tank", "Tee"] and no_jacket)
 	_show("Body_Forearms", look.top in ["Tank", "Tee", "Flannel"] and no_jacket)
 	_show("Body_Legs", look.bottom == "Shorts")
+	# a top under a bib or a closed jacket drops what they cover, so it can never poke through
+	for key in _mats:
+		if slot_of(key) == "Top" and _mats[key] is ShaderMaterial:
+			_mats[key].set_shader_parameter("tuck_below", 1.04 if look.bottom in ["Waders", "Overalls"] else 0.0)
+			_mats[key].set_shader_parameter("neck_only", 0.0 if no_jacket else 1.0)
+		elif slot_of(key) == "Body" and _mats[key] is ShaderMaterial:
+			_mats[key].set_shader_parameter("covered", 1.0 if look.top == "Tank" else 0.0)
+			_mats[key].set_shader_parameter("cover", load(DIR + "tex/tank.png") if look.top == "Tank" else null)
 	# colours
 	var skin := AnglerLook.skin_color(look)
 	var hair := AnglerLook.color_of("hair_color", look)

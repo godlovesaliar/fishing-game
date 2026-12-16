@@ -9,6 +9,9 @@ render_mode cull_disabled;
 uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform vec4 tint : source_color = vec4(1.0);
 uniform float roughness = 0.9;
+// A top worn under something (its UV2 says where each bit is: x 1 at the neck, y one minus half its height):
+uniform float tuck_below = 0.0;      // under a bib: nothing lower than this (metres)
+uniform float neck_only = 0.0;       // under a closed jacket: only the collar
 
 
 // Painterly finish: matte, light in three soft steps, a little brush blotch in the colour.
@@ -28,6 +31,9 @@ void light() {
 }
 
 void fragment() {
+	if ((1.0 - UV2.y) * 2.0 < tuck_below || (neck_only > 0.5 && UV2.x < 0.5)) {
+		discard;
+	}
 	vec4 t = texture(tex, UV);
 	ALBEDO = mix(t.rgb * tint.rgb, t.rgb, smoothstep(0.7, 0.9, t.a));
 	ALPHA = t.a;

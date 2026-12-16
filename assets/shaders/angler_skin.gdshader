@@ -7,6 +7,10 @@ render_mode cull_back;
 uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform vec4 tint : source_color = vec4(1.0);
 uniform float roughness = 0.75;
+// Under a tank top (which is laid out like the skin) the skin it covers is not drawn,
+// so none can show through it: `cover` is the tank's texture.
+uniform sampler2D cover : filter_linear, repeat_enable;
+uniform float covered = 0.0;
 
 
 // Painterly finish: matte, light in three soft steps, a little brush blotch in the colour.
@@ -26,6 +30,9 @@ void light() {
 }
 
 void fragment() {
+	if (covered > 0.5 && texture(cover, UV).a > 0.5) {
+		discard;
+	}
 	vec4 t = texture(tex, UV);
 	ALBEDO = mix(t.rgb * tint.rgb, t.rgb, smoothstep(0.7, 0.9, t.a));
 	ROUGHNESS = 1.0;
