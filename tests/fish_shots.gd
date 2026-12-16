@@ -38,7 +38,7 @@ func _run() -> void:
 	if only != "":
 		list = list.filter(func(p): return String(p).ends_with("/" + only))
 	# one sheet side-on, one turned toward the camera
-	for turn in ([0] if only != "" else [0, 1]):
+	for turn in [0, 1]:
 		var holder := Node3D.new()
 		world.add_child(holder)
 		var cols := 1 if only != "" else 3
@@ -50,7 +50,7 @@ func _run() -> void:
 				quit(1)
 				return
 			var m := scn.instantiate() as Node3D
-			m.rotation_degrees = Vector3(0, 180 - 38 * turn, 0)   # nose to the left, as fish are usually drawn
+			m.rotation_degrees = Vector3(0, 180 - 50 * turn, 0)   # nose to the left, as fish are usually drawn
 			m.position = Vector3((i % cols) * 1.18, -(i / cols) * 0.52, 0)
 			holder.add_child(m)
 		cam.size = maxf(rows * 0.52 + 0.04, (cols * 1.18 + 0.04) * 9.0 / 16.0)
@@ -59,7 +59,7 @@ func _run() -> void:
 		for k in 5:
 			await process_frame
 		await RenderingServer.frame_post_draw
-		var name := "fish_%s" % only if only != "" else ("fish_sheet" if turn == 0 else "fish_sheet_turned")
+		var name := ("fish_%s" % only if only != "" else "fish_sheet") + ("" if turn == 0 else "_turned")
 		root.get_texture().get_image().save_png("%s/%s.png" % [shots_dir, name])
 		holder.free()
 	if only == "":

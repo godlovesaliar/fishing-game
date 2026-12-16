@@ -62,10 +62,7 @@ func _ready() -> void:
 	HomeBase.apply_water(map_data)
 	Ambience.setup(overworld.map)
 	overworld.player.world_action = func() -> Dictionary: return HomeBase.nearest(overworld.player.position / LakeMap.TILE)
-	overworld.player.world_do = func(t: Dictionary) -> void:
-		var said := HomeBase.act(t)
-		if said != "":
-			hud.toast(said, 2.5)
+	overworld.player.world_do = _world_do
 	HomeBase.milestone.connect(func(t): hud.toast(t, 6.0))
 	explore = ExploreMap.new()
 	explore.setup(map_data.id, overworld.map)
@@ -78,7 +75,7 @@ func _ready() -> void:
 	Camp.camp_moved.connect(iso.refresh_camp)
 	Camp.traps_changed.connect(iso.refresh_traps)
 	Camp.acted.connect(func(kind):
-		if view_3d:
+		if view_3d and not _quiet_act:
 			overworld.player.busy_t = minf(iso.player_model.act(kind), 4.5))
 	iso.refresh_camp()
 	iso.refresh_traps()
@@ -150,6 +147,7 @@ func _ready() -> void:
 	camp_menu.map_data = map_data
 	camp_menu.message.connect(func(t): hud.toast(t, 5.0))
 	camp_menu.slept.connect(_on_slept)
+	camp_menu.place.connect(_start_placing)
 	fade = ColorRect.new()
 	fade.color = Color(0.02, 0.02, 0.05, 0.0)
 	fade.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -180,10 +178,7 @@ func _process(dt: float) -> void:
 	_motor_sound(dt)
 	_ambience()
 	if mode != Mode.MENU:
-		if Input.is_action_just_pressed("toggle_view") and mode == Mode.OVERWORLD:
-			set_view_3d(not view_3d)
-			hud.toast("3D isometric view" if view_3d else "2D top-down view (current slice)", 2.0)
-		elif Input.is_action_just_pressed("cycle_look"):
+		if Input.is_action_just_pressed("cycle_look"):
 			set_look(LOOK_ORDER[(LOOK_ORDER.find(look) + 1) % LOOK_ORDER.size()])
 			hud.toast("Look: " + LOOK_NAMES[look], 2.0)
 		elif Input.is_action_just_pressed("time_skip"):
@@ -198,13 +193,15 @@ func _process(dt: float) -> void:
 			explore.update(overworld.player.position, overworld.player.in_boat, dt)
 			if not overworld.player.in_boat and HomeBase.unload_at(LakeMap.to_tile(overworld.player.position)):
 				hud.toast("Woodpile", 2.0)
-			hud.set_prompts(overworld.prompts())
+			hud.set_prompts(overworld.prompts() if _placing == "" else PLACE_PROMPTS)
 			hud.depth_label.text = _depth_readout()
 			hud.show_tag = overworld.player.state == Player.State.AIM
 			hud.fishing = false
 			hud.anchor = iso.angler_screen_pos() if view_3d else Vector2.INF
 			var idle := overworld.player.state in [Player.State.WALK, Player.State.BOAT]
-			if idle and _grace <= 0.0:
+			if _placing != "":
+				_update_placing()
+			elif idle and _grace <= 0.0:
 				if Input.is_action_just_pressed("tackle"):
 					_open_menu(tackle)
 				elif Input.is_action_just_pressed("map"):
@@ -235,7 +232,8 @@ func _process(dt: float) -> void:
 				iso.yaw = wrapf(iso.yaw + dt * TitleScreen.CAM_DRIFT, -PI, PI)
 
 
-## Switches between the 3D isometric prototype and the 2D top-down slice.
+## The game always plays in 3D. The 2D top-down render stays only for test scripts
+## (the player can no longer switch to it).
 func set_view_3d(on: bool) -> void:
 	view_3d = on
 	overworld.render_2d = not on
@@ -277,10 +275,8 @@ func _apply_views() -> void:
 		iso.camera.current = iso_cam
 	slice.set_active(view_3d and not lake_shown)
 	post_layer.visible = view_3d
-	view_label.text = "%s  [%s] %s  [%s] Look  [%s] +3 h" % [
-		("3D: " + LOOK_NAMES[look]) if view_3d else "2D slice",
-		GameInput.name_of("toggle_view"), "2D view" if view_3d else "3D view",
-		GameInput.name_of("cycle_look"), GameInput.name_of("time_skip")]
+	view_label.text = "%s  [%s] Look  [%s] +3 h" % [
+		LOOK_NAMES[look], GameInput.name_of("cycle_look"), GameInput.name_of("time_skip")]
 	view_label.visible = lake_shown and mode != Mode.MENU and hud.peek > 0.01
 	view_label.modulate.a = hud.peek
 	power_meter.queue_redraw()
@@ -352,6 +348,113 @@ func _ambience() -> void:
 	Ambience.update(overworld.player.position / LakeMap.TILE, overworld.player.in_boat)
 
 
+## Placing a tent or a fire ring: a ghost of it stands a step ahead of the angler, green
+## where it can go and red where it can't. Walk to move it, L1 / R1 to turn it, Cross to
+## put it there, Circle to think better of it.
+const PLACE_PROMPTS := [["move", "Move"], ["drag_up", "Turn"], ["cast", "Place"], ["cancel", "Back"]]
+const PLACE_AHEAD := {"tent": 1.25, "ring": 1.0}   # tiles in front of the angler
+const PLACE_TURN := PI / 8.0
+var _placing := ""
+var _place_yaw := 0.4
+
+
+func _start_placing(kind: String) -> void:
+	_placing = kind
+	_place_yaw = Camp.camp_yaw if kind == "tent" else 0.0
+	overworld.player.placing = true
+
+
+func _stop_placing() -> void:
+	_placing = ""
+	overworld.player.placing = false
+	if iso and iso.home:
+		iso.home.hide_ghost()
+
+
+## Where the ghost stands now (map tiles).
+func place_spot() -> Vector2:
+	var p := overworld.player
+	return p.position / LakeMap.TILE + p.facing.normalized() * float(PLACE_AHEAD[_placing])
+
+
+func _update_placing() -> void:
+	var p := overworld.player
+	if p.in_boat or p.state != Player.State.WALK:
+		_stop_placing()
+		return
+	var spot := place_spot()
+	var ok := HomeBase.can_place(_placing, spot)
+	if view_3d:
+		iso.home.show_ghost(_placing, spot, _place_yaw, ok)
+	if _grace > 0.0:
+		return
+	if Input.is_action_just_pressed("drag_up"):
+		_place_yaw -= PLACE_TURN
+	elif Input.is_action_just_pressed("drag_down"):
+		_place_yaw += PLACE_TURN
+	elif Input.is_action_just_pressed("cancel"):
+		_stop_placing()
+	elif Input.is_action_just_pressed("cast"):
+		if ok:
+			place_here(spot)
+		else:
+			hud.toast("Not here", 1.5)
+
+
+## Puts the thing being placed at `spot` (map tiles).
+func place_here(spot: Vector2) -> void:
+	var kind := _placing
+	_stop_placing()
+	if kind == "tent":
+		if HomeBase.has_home() and HomeBase.home_level >= 1 and spot.distance_to(HomeBase.home_at()) < 1.2:
+			Camp.pitch(HomeBase.home_tile)   # onto the platform at home
+			Camp.acted.emit("place")
+		else:
+			Camp.pitch_at(spot, _place_yaw)
+		hud.toast("Tent up", 2.0)
+	else:
+		HomeBase.build_ring_at(spot, _place_yaw)
+	_grace = 0.3
+	GameState.save_game()
+
+
+## A thing to do in the world (Square): walk up to it and face it, play the chore, and
+## let it happen at the right moment of the swing or the grab (the tree comes down on
+## the last swing, a pickup goes from the ground as the hand gets there).
+const CHORE_FOR := {"tree": "chop", "culvert": "chop"}
+const STAND_OFF := {"tree": 0.42, "dump": 0.8, "culvert": 0.0}   # tiles back from it
+const HAPPEN_AT := {"chop": 0.92, "pickup": 0.45}   # how far into the chore it happens
+var _quiet_act := false
+
+
+func _world_do(t: Dictionary) -> void:
+	var p := overworld.player
+	var at: Vector2 = t.pos
+	var me := p.position / LakeMap.TILE
+	var off: float = STAND_OFF.get(String(t.kind), 0.3)
+	var spot := p.position
+	if off > 0.0 and me.distance_to(at) > off:
+		spot = (at - (at - me).normalized() * off) * LakeMap.TILE
+	p.approach(spot, func():
+		p._face(at * LakeMap.TILE - p.position)
+		t["from"] = p.position / LakeMap.TILE
+		var chore: String = CHORE_FOR.get(String(t.kind), "pickup")
+		if not view_3d:
+			_world_happen(t)
+			return
+		var length := iso.player_model.act(chore)
+		p.busy_t = length
+		get_tree().create_timer(length * float(HAPPEN_AT[chore])).timeout.connect(_world_happen.bind(t)))
+
+
+func _world_happen(t: Dictionary) -> void:
+	_quiet_act = true
+	var said := HomeBase.act(t)
+	_quiet_act = false
+	if said != "":
+		hud.toast(said, 2.5)
+
+
 ## Sleeping: fade to night and back, then say how long and what time it is.
 func _on_slept(hours: float) -> void:
 	fade.color.a = 1.0
@@ -371,7 +474,7 @@ func _open_menu(m: MenuBase) -> void:
 	if mode == Mode.MENU:
 		return
 	if m == help:
-		help.view_text = ("3D, " + LOOK_NAMES[look].to_lower()) if view_3d else "2D"
+		help.view_text = LOOK_NAMES[look].to_lower()
 	_menu_return = mode
 	mode = Mode.MENU
 	hud.visible = false   # the menus are full pages; the HUD would peek over them
@@ -471,14 +574,9 @@ func _on_pause_request(what: String) -> void:
 			help.close()
 			await get_tree().process_frame
 			_open_menu(fish_log)
-		"view":
-			if _menu_return == Mode.OVERWORLD:
-				set_view_3d(not view_3d)
-			help.view_text = ("3D, " + LOOK_NAMES[look].to_lower()) if view_3d else "2D"
-			help.refresh()
 		"look":
 			set_look(LOOK_ORDER[(LOOK_ORDER.find(look) + 1) % LOOK_ORDER.size()])
-			help.view_text = ("3D, " + LOOK_NAMES[look].to_lower()) if view_3d else "2D"
+			help.view_text = LOOK_NAMES[look].to_lower()
 			help.refresh()
 		"quit":
 			GameState.save_game()

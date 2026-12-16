@@ -27,8 +27,8 @@ const BINDINGS := {
 	"map": [[KEY_M], [], [JOY_BUTTON_BACK], []],
 	"cancel": [[KEY_ESCAPE], [], [JOY_BUTTON_B], []],
 	"help": [[KEY_F1, KEY_H], [], [JOY_BUTTON_START], []],
-	# Prototype comparison keys: 2D/3D view, the 3D look, and skipping ahead in time.
-	"toggle_view": [[KEY_V], [], [JOY_BUTTON_LEFT_STICK], []],
+	"map_center": [[KEY_V], [], [JOY_BUTTON_LEFT_STICK], []],   # inside the map: find yourself again
+	# Prototype comparison keys: the 3D look, and skipping ahead in time.
 	"cycle_look": [[KEY_C], [], [JOY_BUTTON_RIGHT_STICK], []],
 	"time_skip": [[KEY_T], [], [], []],
 	# Boat reverse on L2 (R2 is the throttle, shared with reeling).
@@ -48,13 +48,13 @@ const PAD_NAMES := {
 	"cast": "Cross", "reel": "R2", "rod": "R-Stick", "drag_down": "L1", "drag_up": "R1",
 	"interact": "Square", "tackle": "Triangle", "fish_log": "Circle", "map": "Create", "cancel": "Circle", "help": "Options",
 	"move": "L-Stick", "aim": "L-Stick", "hookset": "Cross / R-Stick", "accept": "Cross",
-	"toggle_view": "L3", "cycle_look": "R3", "time_skip": "T", "camp": "Touchpad", "throttle": "R2", "reverse": "L2", "steer": "L-Stick", "jog": "R2", "cam_left": "R-Stick",
+	"cycle_look": "R3", "time_skip": "T", "camp": "Touchpad", "throttle": "R2", "reverse": "L2", "steer": "L-Stick", "jog": "R2", "cam_left": "R-Stick",
 }
 const KBM_NAMES := {
 	"cast": "Hold LMB", "reel": "LMB", "rod": "RMB", "drag_down": "Q", "drag_up": "E",
 	"interact": "F", "tackle": "Tab", "fish_log": "L", "map": "M", "cancel": "Esc", "help": "F1",
 	"move": "WASD", "aim": "Mouse", "hookset": "RMB", "accept": "Enter",
-	"toggle_view": "V", "cycle_look": "C", "time_skip": "T", "camp": "K", "throttle": "W / S", "reverse": "S", "steer": "A / D", "jog": "Shift", "cam_left": "Wheel, Z / X",
+	"cycle_look": "C", "time_skip": "T", "camp": "K", "throttle": "W / S", "reverse": "S", "steer": "A / D", "jog": "Shift", "cam_left": "Wheel, Z / X",
 }
 
 

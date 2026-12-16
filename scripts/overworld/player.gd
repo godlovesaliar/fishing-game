@@ -36,6 +36,13 @@ var busy_t := 0.0
 ## returns {label, ...} or {}; `world_do` does it. Set by main (HomeBase).
 var world_action: Callable
 var world_do: Callable
+## Walking up to something on your own (to chop a tree, pick a thing up): the spot to
+## stop on (map px) and what to do on arrival. Any stick input takes back control.
+var _approach := Vector2.INF
+var _approach_done: Callable
+var _approach_t := 0.0
+## Placing something (main.gd's ghost): walk about, but Cross and Square don't cast or interact.
+var placing := false
 var jogging := false
 var _cast_armed := false
 
@@ -69,8 +76,13 @@ func _physics_process(dt: float) -> void:
 		return
 	match state:
 		State.WALK:
+			if _approach != Vector2.INF:
+				_walk_to(dt)
+				return
 			_walk(dt)
-			if Input.is_action_just_pressed("cast") and _cast_armed:
+			if placing:
+				pass
+			elif Input.is_action_just_pressed("cast") and _cast_armed:
 				_start_aim()
 			elif Input.is_action_just_pressed("interact"):
 				_interact()
@@ -112,6 +124,38 @@ func _walk(dt: float) -> void:
 			position.y += step.y
 		_anim_t += dt * 8.0
 	sprite.frame = _dir_row() * 2 + (int(_anim_t) % 2 if v.length() > 0.1 else 0)
+
+
+## Walks to `to` (map px) and then calls `done`; at once if already there or the way is blocked.
+func approach(to: Vector2, done: Callable) -> void:
+	if position.distance_to(to) < 1.5 or not _feet_ok(to):
+		done.call()
+		return
+	_approach = to
+	_approach_done = done
+	_approach_t = 0.0
+
+
+func _walk_to(dt: float) -> void:
+	_approach_t += dt
+	if GameInput.move_vector().length() > 0.3 or _approach_t > 3.0:
+		_approach = Vector2.INF   # the player took over (or it's taking too long): never mind
+		return
+	var d := _approach - position
+	var step := WALK_SPEED * map.walk_mult(LakeMap.to_tile(position)) * dt
+	if d.length() <= step:
+		if _feet_ok(_approach):
+			position = _approach
+		_approach = Vector2.INF
+		_approach_done.call()
+		return
+	_face(d)
+	var p := position + d.normalized() * step
+	if not _feet_ok(p):
+		_approach = Vector2.INF
+		_approach_done.call()
+		return
+	position = p
 
 
 func _feet_ok(p: Vector2) -> bool:

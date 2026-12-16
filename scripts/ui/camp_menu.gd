@@ -7,6 +7,9 @@ extends MenuBase
 
 signal message(text: String)
 signal slept(hours: float)
+## Put something up where you choose: the menu closes and a ghost of it follows you
+## (main.gd). kind: "tent" or "ring".
+signal place(kind: String)
 
 var map: LakeMap
 var map_data: MapData
@@ -120,12 +123,12 @@ func _gather() -> void:
 			_act("Sleep until %s" % k, func(): _sleep(k, shelter))
 	_fire_buttons()
 	_home_buttons(at_camp)
+	if not GameState.has_gear(&"tent"):
+		_act("Pitch tent (needs a tent)", func(): pass, false)
+	else:
+		_act("Move tent" if Camp.has_camp() else "Pitch tent", _place.bind("tent"))
 	if at_camp:
 		_act("Pack up camp", func(): Camp.pack_up(); _say("Camp packed up."))
-	elif not GameState.has_gear(&"tent"):
-		_act("Make camp (needs a tent)", func(): pass, false)
-	elif Camp.can_camp_on(map, tile):
-		_act("Move camp here" if Camp.has_camp() else "Make camp here", func(): Camp.pitch(tile); _say("Tent up"))
 	_food_buttons()
 
 	var any := false
@@ -159,8 +162,8 @@ func _fire_buttons() -> void:
 			_act("Add sticks (+%d h)" % int(HomeBase.STICK_HOURS), func(): HomeBase.light_fire(tile); refresh(), HomeBase.have("sticks", tile) >= HomeBase.FIRE_STICKS)
 		else:
 			_act("Light fire (%d sticks)" % HomeBase.FIRE_STICKS, func(): HomeBase.light_fire(tile); refresh(), HomeBase.have("sticks", tile) >= HomeBase.FIRE_STICKS)
-	elif Camp.can_camp_on(map, tile):
-		_act("Fire ring (%d stones)" % HomeBase.RING_STONES, func(): HomeBase.build_ring(tile); refresh(), HomeBase.can_build_ring(tile))
+	else:
+		_act("Fire ring (%d stones)" % HomeBase.RING_STONES, _place.bind("ring"), HomeBase.have("stones", tile) >= HomeBase.RING_STONES)
 	var kit := GameState.has_gear(&"cook_kit")
 	var fire := HomeBase.fire_near(tile)
 	for i in GameState.creel.size():
@@ -189,6 +192,11 @@ func _home_buttons(at_camp: bool) -> void:
 				_build_home, HomeBase.can_build(tile))
 	elif at_camp and HomeBase.home_level == 0:
 		_act("Move home here", func(): HomeBase.make_home(Camp.camp_tile); _say(HomeBase.TEXT.home))
+
+
+func _place(kind: String) -> void:
+	close()
+	place.emit(kind)
 
 
 func _build_home() -> void:

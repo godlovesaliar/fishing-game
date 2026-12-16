@@ -84,6 +84,10 @@ func _run() -> void:
 			continue
 		var f = uw.fish[0]
 		print("  cast %d: %d fish (%s)" % [attempt, uw.fish.size(), ", ".join(uw.fish.map(func(x): return x.species.display_name))])
+		if uw.phase == uw.Phase.DONE:   # a fish already hit and the cast ended while we waited
+			print("  cast %d ended on its own, casting again" % attempt)
+			await _frames(30)
+			continue
 		if uw.phase == uw.Phase.RETRIEVE:
 			uw.on_bite(f)
 		await _frames(5)
@@ -192,12 +196,12 @@ func _run() -> void:
 	quit(0 if errors.is_empty() else 1)
 
 
-## The isometric 3D prototype: view switch, screen-relative movement, looks
+## The isometric 3D view: screen-relative movement, looks
 ## and lighting through the day.
 func _iso_checks(clock) -> void:
-	await _tap_action("toggle_view")
+	main.set_view_3d(true)   # back to the real game view after the scripted 2D walk
 	await _frames(5)
-	_expect(main.view_3d and main.iso.visible and not main.overworld.visible, "L3 switches to the 3D view")
+	_expect(main.view_3d and main.iso.visible and not main.overworld.visible, "3D view is showing")
 	var p = main.overworld.player
 	if p.in_boat:
 		await _tap_action("interact")
@@ -224,9 +228,6 @@ func _iso_checks(clock) -> void:
 			await _frames(4)
 			await _shot("iso_%s_%02d" % [main.LOOK_NAMES[look].to_lower().replace(" ", "_"), int(h)])
 	main.set_look(1)
-	await _tap_action("toggle_view")
-	await _frames(3)
-	_expect(not main.view_3d and main.overworld.visible, "L3 switches back to 2D")
 
 
 ## Holds an action for n frames. Re-pressed every frame because a windowed run

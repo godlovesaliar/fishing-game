@@ -235,7 +235,7 @@ func _process(dt: float) -> void:
 		zoom_by(pow(1.8, dt * 2.0), cursor)
 	elif Input.is_action_pressed("drag_down"):
 		zoom_by(pow(1.8, -dt * 2.0), cursor)
-	if Input.is_action_just_pressed("toggle_view"):
+	if Input.is_action_just_pressed("map_center"):
 		center_on_player()
 		if player:
 			cursor = to_view(player.position / float(LakeMap.TILE)).clamp(Vector2.ZERO, VIEW.size)
