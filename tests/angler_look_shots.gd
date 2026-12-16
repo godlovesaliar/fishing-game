@@ -42,7 +42,7 @@ func _lineup(looks: Array, anim := "idle", t := 0.5, gap := 0.62) -> Array:
 
 func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(shots_dir))
-	root.size = Vector2i(1800, 900)
+	root.size = Vector2i(2400, 1200)
 	world = Node3D.new()
 	root.add_child(world)
 	var env := WorldEnvironment.new()
@@ -101,31 +101,37 @@ func _run() -> void:
 		await _shot("outfits_hold")
 
 	if only == "" or only == "heads":
+		# close line-ups of heads: hair (also under a hat), facial hair, hats
 		var looks := []
 		for h in ["", "Short", "Medium", "Long", "Ponytail", "Bun"]:
-			looks.append({"hair": h, "hat": "", "beard": "", "body": "f" if h in ["Long", "Ponytail", "Bun"] else "m"})
-		_lineup(looks)
-		cam.fov = 22.0
-		cam.look_at_from_position(Vector3(0, 0.78, 2.6), Vector3(0, 0.70, 0))
+			looks.append({"hair": h, "hat": "", "beard": "", "top": "Tee", "top_color": "Gray", "body": "f" if h in ["Long", "Ponytail", "Bun"] else "m"})
+		_lineup(looks, "idle", 0.5, 0.25)
+		cam.fov = 17.0
+		cam.look_at_from_position(Vector3(0, 0.70, 2.6), Vector3(0, 0.66, 0))
 		await _shot("hair_front")
-		cam.look_at_from_position(Vector3(2.0, 0.95, -1.6), Vector3(0, 0.66, 0))
+		cam.look_at_from_position(Vector3(1.3, 0.80, -2.3), Vector3(0, 0.66, 0))
 		await _shot("hair_back")
+		for l in looks:
+			l.hat = "Cap"
+		_lineup(looks, "idle", 0.5, 0.25)
+		await _shot("hair_cap_back")
 		looks = []
 		for b in ["", "Stubble", "Moustache", "Goatee", "Full"]:
-			looks.append({"beard": b, "hat": "", "hair": "Short", "hair_color": "Brown"})
-		looks.append({"beard": "Full", "hat": "", "hair": "Short", "hair_color": "Red", "build": "heavy"})
-		_lineup(looks)
-		cam.look_at_from_position(Vector3(0, 0.74, 2.6), Vector3(0, 0.69, 0))
+			looks.append({"beard": b, "hat": "", "hair": "Short", "hair_color": "Brown", "top": "Tee", "top_color": "Gray"})
+		looks.append({"beard": "Full", "hat": "", "hair": "Short", "hair_color": "Red", "build": "heavy", "top": "Tee", "top_color": "Gray"})
+		_lineup(looks, "idle", 0.5, 0.25)
+		cam.look_at_from_position(Vector3(0, 0.70, 2.6), Vector3(0, 0.66, 0))
 		await _shot("beards_front")
 		looks = []
 		for h in ["", "Cap", "CapBack", "Bucket", "Beanie"]:
-			looks.append({"hat": h, "hair": "Long" if h == "Beanie" else "Short", "body": "f" if h == "Beanie" else "m"})
-		looks.append({"hat": "Cap", "hair": "Ponytail", "body": "f"})
-		_lineup(looks)
-		cam.look_at_from_position(Vector3(0, 0.82, 2.6), Vector3(0, 0.70, 0))
+			looks.append({"hat": h, "hair": "Long" if h == "Beanie" else "Short", "body": "f" if h == "Beanie" else "m", "top": "Tee", "top_color": "Gray"})
+		looks.append({"hat": "Cap", "hair": "Ponytail", "body": "f", "top": "Tee", "top_color": "Gray"})
+		_lineup(looks, "idle", 0.5, 0.25)
+		cam.look_at_from_position(Vector3(0, 0.70, 2.6), Vector3(0, 0.66, 0))
 		await _shot("hats_front")
-		cam.look_at_from_position(Vector3(1.8, 1.1, 1.8), Vector3(0, 0.68, 0))
+		cam.look_at_from_position(Vector3(1.6, 0.95, 2.0), Vector3(0, 0.66, 0))
 		await _shot("hats_iso")
+		cam.fov = 30.0
 	if only == "" or only == "faces":
 		var looks := [
 			{"hat": "", "beard": "", "hair": "Short"},
@@ -133,10 +139,10 @@ func _run() -> void:
 			{"hat": "", "beard": "Stubble", "hair": "Medium", "skin": "Tan"},
 			{"body": "f", "hat": "", "hair": "Ponytail", "hair_color": "Blonde", "skin": "Light", "beard": ""},
 			{"hat": "", "beard": "Full", "hair": "", "skin": "Dark", "build": "heavy"},
-			{"face": "Plain", "hat": "", "beard": "", "hair": "Short"},
+			{"body": "f", "hat": "", "beard": "", "hair": "Bun", "hair_color": "Gray", "build": "heavy"},
 		]
-		_lineup(looks, "idle", 0.5, 0.20)
-		cam.fov = 14.0
+		_lineup(looks, "idle", 0.5, 0.25)
+		cam.fov = 17.0
 		cam.look_at_from_position(Vector3(0, 0.70, 2.2), Vector3(0, 0.68, 0))
 		await _shot("faces_front")
 		cam.look_at_from_position(Vector3(1.2, 0.74, 1.8), Vector3(0, 0.67, 0))
@@ -147,6 +153,4 @@ func _run() -> void:
 		await _shot("face_close_m")
 		_lineup([looks[1]], "idle", 0.5)
 		await _shot("face_close_f")
-		_lineup([looks[5]], "idle", 0.5)
-		await _shot("face_close_plain")
 	quit()

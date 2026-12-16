@@ -1,0 +1,263 @@
+"""The angler's body: the MakeHuman base mesh, shaped per body type and fitted to the
+Mixamo Y Bot skeleton the game animates.
+
+Used by build_angler.py (which dresses it). Everything here is numpy; Blender is only
+needed to read the Y Bot's rest pose.
+
+The MakeHuman data in tools/blender/makehuman/ (base mesh, body targets, Mixamo
+weights, eyes) is CC0, from github.com/makehumancommunity (mpfb2 and makehuman).
+"""
+import gzip, json, os
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MH = os.path.join(HERE, "makehuman")
+P = "mixamorig:"
+
+# body type -> MakeHuman macro targets and their weights (race targets are an even mix)
+def _recipe(sex, weight, t):
+    g = "male" if sex == "m" else "female"
+    r = {"universal-%s-young-averagemuscle-averageweight" % g: 1.0 - t}
+    if t > 0:
+        r["universal-%s-young-averagemuscle-%s" % (g, weight)] = t
+    for race in ("african", "asian", "caucasian"):
+        r["%s-%s-young" % (race, g)] = 1.0 / 3.0
+    return r
+
+
+BODIES = {
+    "m_normal": _recipe("m", "", 0.0), "m_thin": _recipe("m", "minweight", 1.3), "m_heavy": _recipe("m", "maxweight", 2.2),
+    "f_normal": _recipe("f", "", 0.0), "f_thin": _recipe("f", "minweight", 1.3), "f_heavy": _recipe("f", "maxweight", 2.2),
+}
+
+# the child each bone points at (its tail); bones not listed keep their parent's turn
+CHILD = {"Hips": "Spine", "Spine": "Spine1", "Spine1": "Spine2", "Spine2": "Neck", "Neck": "Head",
+         "Foot": "ToeBase", "UpLeg": "Leg", "Leg": "Foot", "Shoulder": "Arm", "Arm": "ForeArm", "ForeArm": "Hand",
+         "Hand": "HandMiddle1"}
+for _f in ("Thumb", "Index", "Middle", "Ring", "Pinky"):
+    CHILD["Hand%s1" % _f] = "Hand%s2" % _f
+    CHILD["Hand%s2" % _f] = "Hand%s3" % _f
+UPRIGHT = ("Hips", "Spine", "Spine1", "Spine2", "Neck", "Head", "LeftShoulder", "RightShoulder")   # moved and stretched, never turned
+
+
+def to_blender(v):
+    """MakeHuman (decimetres, y up, facing +z) -> Blender (metres, z up, facing -y)."""
+    v = np.asarray(v, dtype=np.float64)
+    return np.stack([v[..., 0], -v[..., 2], v[..., 1]], axis=-1) * 0.1
+
+
+class Base:
+    """The base mesh as it comes: vertices, faces by group, UVs, joint cubes, weights."""
+
+    def __init__(self):
+        V, VT, F, FT, G = [], [], [], [], []
+        g = None
+        with gzip.open(os.path.join(MH, "base.obj.gz"), "rt") as fh:
+            for line in fh:
+                p = line.split()
+                if not p:
+                    continue
+                if p[0] == "v":
+                    V.append([float(x) for x in p[1:4]])
+                elif p[0] == "vt":
+                    VT.append([float(x) for x in p[1:3]])
+                elif p[0] == "g":
+                    g = p[1]
+                elif p[0] == "f":
+                    c = [x.split("/") for x in p[1:]]
+                    F.append([int(x[0]) - 1 for x in c])
+                    FT.append([int(x[1]) - 1 for x in c])
+                    G.append(g)
+        self.v = to_blender(V)
+        self.vt = np.array(VT)
+        self.f, self.ft, self.g = F, FT, G
+        self.groups = {}
+        for f, g in zip(F, G):
+            self.groups.setdefault(g, set()).update(f)
+        self.groups = {k: np.array(sorted(s)) for k, s in self.groups.items()}
+        self.rig = json.load(open(os.path.join(MH, "rig.mixamo.json")))["bones"]
+        w = json.load(gzip.open(os.path.join(MH, "weights.mixamo.json.gz"), "rt"))["weights"]
+        self.bones = sorted(self.rig.keys())
+        self.bone_i = {b: i for i, b in enumerate(self.bones)}
+        W = np.zeros((len(self.v), len(self.bones)))
+        for b, pairs in w.items():
+            for i, x in pairs:
+                W[i, self.bone_i[b]] = x
+        tot = W.sum(1, keepdims=True)
+        self.w = W / np.where(tot > 0, tot, 1.0)
+        self._targets = {}
+
+    def faces(self, group):
+        return [(f, ft) for f, ft, g in zip(self.f, self.ft, self.g) if g == group]
+
+    def target(self, name):
+        if name not in self._targets:
+            d = np.zeros_like(self.v)
+            with gzip.open(os.path.join(MH, "targets", name + ".target.gz"), "rt") as fh:
+                for line in fh:
+                    p = line.split()
+                    if len(p) == 4 and not p[0].startswith("#"):
+                        d[int(p[0])] = to_blender([float(x) for x in p[1:]])
+            self._targets[name] = d
+        return self._targets[name]
+
+    def shaped(self, recipe):
+        v = self.v.copy()
+        for name, k in recipe.items():
+            v += self.target(name) * k
+        return v
+
+    def _pos(self, spec, v):
+        if spec["strategy"] == "CUBE":
+            return v[self.groups[spec["cube_name"]]].mean(0)
+        return v[spec["vertex_indices"]].mean(0)
+
+    def joints(self, v):
+        """bone -> (head, tail) on a shaped mesh."""
+        return {b: (self._pos(d["head"], v), self._pos(d["tail"], v)) for b, d in self.rig.items()}
+
+
+def _rot_between(a, b):
+    """The smallest rotation taking direction a to direction b."""
+    a, b = a / np.linalg.norm(a), b / np.linalg.norm(b)
+    c = float(a @ b)
+    ax = np.cross(a, b)
+    s = np.linalg.norm(ax)
+    if s < 1e-8:
+        return np.eye(3)
+    ax /= s
+    K = np.array([[0, -ax[2], ax[1]], [ax[2], 0, -ax[0]], [-ax[1], ax[0], 0]])
+    return np.eye(3) + s * K + (1 - c) * (K @ K)
+
+
+def _quat(R):
+    """Rotation matrix -> quaternion (w, x, y, z)."""
+    t = np.trace(R)
+    if t > 0:
+        r = np.sqrt(1.0 + t) * 2
+        q = [0.25 * r, (R[2, 1] - R[1, 2]) / r, (R[0, 2] - R[2, 0]) / r, (R[1, 0] - R[0, 1]) / r]
+    else:
+        i = int(np.argmax(np.diag(R)))
+        j, k = (i + 1) % 3, (i + 2) % 3
+        r = np.sqrt(1.0 + R[i, i] - R[j, j] - R[k, k]) * 2
+        q = [0.0] * 4
+        q[0] = (R[k, j] - R[j, k]) / r
+        q[1 + i] = 0.25 * r
+        q[1 + j] = (R[j, i] + R[i, j]) / r
+        q[1 + k] = (R[k, i] + R[i, k]) / r
+    return np.array(q)
+
+
+def _qmul(a, b):
+    w1, x1, y1, z1 = a[..., 0], a[..., 1], a[..., 2], a[..., 3]
+    w2, x2, y2, z2 = b[..., 0], b[..., 1], b[..., 2], b[..., 3]
+    return np.stack([w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2, w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+                     w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2, w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2], axis=-1)
+
+
+def dq_skin(v, W, rigid):
+    """Dual-quaternion skinning: `rigid` is a list of (R, t) per column of W (p -> R p + t).
+    Unlike a plain blend it keeps the volume of a joint that turns a long way."""
+    qr = np.array([_quat(R) for R, t in rigid])
+    tq = np.array([[0.0, t[0], t[1], t[2]] for R, t in rigid])
+    qd = 0.5 * _qmul(tq, qr)
+    lead = qr[np.argmax(W, axis=1)]                         # blend on the same side of the sphere
+    sign = np.where(lead @ qr.T < 0, -1.0, 1.0)
+    Ws = W * sign
+    br, bd = Ws @ qr, Ws @ qd
+    n = np.linalg.norm(br, axis=1, keepdims=True)
+    br, bd = br / n, bd / n
+    w, x, y, z = br[:, 0], br[:, 1], br[:, 2], br[:, 3]
+    R = np.stack([1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y),
+                  2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
+                  2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)], axis=1).reshape(-1, 3, 3)
+    conj = br * np.array([1.0, -1.0, -1.0, -1.0])
+    t = 2.0 * _qmul(bd, conj)[:, 1:]
+    return np.einsum("nij,nj->ni", R, v) + t
+
+
+def fit(base, v, rest):
+    """Poses a shaped mesh onto the Y Bot's rest skeleton: `rest` is bone -> head (metres).
+    First every bone is stretched to the Y Bot's length (the spine is also sheared so its
+    joints land on the Y Bot's); then each bone turns to point the way the Y Bot's does
+    and moves to its joint, blended with dual quaternions so the shoulders, which turn
+    from MakeHuman's arms-down pose to a T-pose, keep their volume."""
+    v = v.copy()
+    ground = v[base.groups["joint-ground"]].mean(0)
+    v -= np.array([0.0, 0.0, ground[2]])
+    J = {b: h for b, (h, t) in base.joints(v).items()}
+    s = rest[P + "Hips"][2] / J[P + "Hips"][2]
+    v *= s
+    J = {b: h * s for b, h in J.items()}
+    Y = {b: np.array(rest[b]) for b in J}
+    S, J2, Rb = {}, {}, {}
+
+    def info(b):
+        short = b[len(P):]
+        key = short.replace("Left", "").replace("Right", "")
+        side = "Left" if "Left" in short else ("Right" if "Right" in short else "")
+        child = CHILD.get(key)
+        return short, (P + side + child) if child else None
+
+    order = []
+
+    def visit(b):
+        if b in S:
+            return
+        parent = base.rig[b]["parent"]
+        if parent:
+            visit(parent)
+            J2[b] = J2[parent] + S[parent] @ (J[b] - J[parent])
+        else:
+            J2[b] = Y[b]
+        short, cb = info(b)
+        if short in ("Neck", "Head"):                      # the head rides on the neck as it is
+            S[b], Rb[b] = np.eye(3), np.eye(3)
+        elif cb is None:
+            S[b], Rb[b] = S[parent], Rb[parent]
+        else:
+            dj, dy = J[cb] - J[b], Y[cb] - Y[b]
+            lj, ly = np.linalg.norm(dj), np.linalg.norm(dy)
+            d = dj / lj
+            if short in UPRIGHT:
+                S[b], Rb[b] = np.eye(3) + np.outer(dy - dj, d) / lj, np.eye(3)
+            else:
+                S[b], Rb[b] = np.eye(3) + (ly / lj - 1.0) * np.outer(d, d), _rot_between(dj, dy)
+        order.append(b)
+
+    for b in base.bones:
+        visit(b)
+    # 1. stretch
+    v1 = np.zeros_like(v)
+    for b in base.bones:
+        w = base.w[:, base.bone_i[b]]
+        idx = np.nonzero(w > 0)[0]
+        v1[idx] += w[idx, None] * ((v[idx] - J[b]) @ S[b].T + J2[b])
+    none = base.w.sum(1) < 1e-6                      # (helper cubes: carried by nothing)
+    v1[none] = v[none]
+    # 2. turn and move
+    rigid = []
+    for b in base.bones:
+        short = b[len(P):]
+        to = Y[b]
+        if short == "Head":                              # stays on the neck
+            to = Y[P + "Neck"] + (J2[b] - J2[P + "Neck"])
+        rigid.append((Rb[b], to - Rb[b] @ J2[b]))
+    out = dq_skin(v1, base.w, rigid)
+    out[none] = v1[none]
+    return out
+
+
+def ybot_rest(path):
+    """Imports the Y Bot and returns (armature object, {bone: head position})."""
+    import bpy
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.fbx(filepath=path)
+    new = [o for o in bpy.data.objects if o not in before]
+    arm = next(o for o in new if o.type == "ARMATURE")
+    for o in new:
+        if o.type == "MESH":
+            bpy.data.objects.remove(o, do_unlink=True)
+    bpy.context.view_layer.update()
+    rest = {b.name: tuple(arm.matrix_world @ b.head_local) for b in arm.data.bones}
+    return arm, rest
