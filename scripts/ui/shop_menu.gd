@@ -1,15 +1,37 @@
 class_name ShopMenu
 extends MenuBase
-## The bait shack as a catalog: index tabs for lures, live bait, rods and reels, line
-## and leaders, camp gear and trip food, electronics (L1 / R1, or Q / E); pages of item
-## cards, each with a picture of the item, its price tag and what you own (D-pad, past
-## the last row turns the page); a slip describing the picked item; Cross buys, Circle
-## closes. Sell your creel from the button under the slip.
+## The bait shop, over the counter (ShopView). The wall is a row of bays: hard baits in
+## clear boxes, jigs and plastics in bags and pouches, line, live bait, rods and reels,
+## camp gear and food, and clothing once there is some. L1 / R1 goes along the bays, the
+## D-pad picks, Cross takes one to the counter (or puts it back, if it's the counter
+## you're pointing at). Triangle goes to the register: Cross pays, and new lures go into
+## your tackle box. Square sells your fish.
+##
+## To sell something new, drop its .tres in data/: lures, lines, rods, reels and food find
+## their own bay; GearData goes by its category (see BAYS).
 
-const TABS := ["Lures", "Live bait", "Rods & reels", "Line & leaders", "Camp & food", "Electronics"]
+## name, how the bay is fitted out (ShopView.stock)
+const BAYS := [["Hard Baits", "pegs"], ["Jigs & Plastics", "pegs"], ["Line", "shelves"], ["Live Bait", "shelves"],
+	["Rods & Reels", "rods"], ["Camp & Food", "shelves"], ["Clothing", "rail"]]
+const STACK_MAX := 4            # of one thing on the counter
+enum { WALL, REGISTER, STOWING }
 
-var shop_name := "Bait Shack"
-var tab := 0
+var shop_name := "Bruce's Baits"
+var bays: Array = []            # names of the bays that have something in them
+var view: ShopView
+var mode := WALL
+var cart := {}                  # key -> how many, in the order you took them
+var _entries := {}              # key -> {res, bay, price, once, have}
+var _sel := ""
+var _on_counter := false
+var _bay := 0
+var _note: Control
+var _note_n := 0
+var _marks: Control
+var _box: TackleBoxView
+var _stow_n := 0
+var _says := ""                 # why the last press did nothing
+var _says_t := 0.0
 
 
 func title() -> String:
@@ -17,267 +39,602 @@ func title() -> String:
 
 
 func page_size() -> Vector2:
-	return Vector2(456, 240)
+	return Vector2(480, 270)
 
 
-## One entry per thing on the shelf: what it is, what it costs, and how to buy it.
-func _entries() -> Array:
-	var out := []
-	match TABS[tab]:
-		"Lures", "Live bait":
-			var live: bool = TABS[tab] == "Live bait"
-			for l in DB.sorted_lures():
-				if l.is_live_bait != live:
-					continue
-				var nm: String = l.display_name + (" x%d" % l.pack_count if l.pack_count > 1 else "")
-				var desc: String = "%s\n\n%s, %s, %s hook, %.2f oz." % [l.description, l.size, l.depth_zone, l.hook, l.weight_oz]
-				if live:
-					desc = l.description + "\n\nYou can also dig, seine or trap your own (Camp menu)."
-				out.append({"res": l, "name": nm, "price": l.price, "have": "Have %d" % GameState.lure_count(l.id),
-					"tag": l.depth_zone, "desc": desc, "ok": true, "why": "", "buy": func(): _buy_lure(l)})
-		"Rods & reels":
-			for r in DB.by_price(DB.rods):
-				var owned: bool = r.id in GameState.owned_rods
-				out.append({"res": r, "name": r.display_name, "price": r.price, "have": "Rod", "tag": r.rod_type,
-					"desc": "%s\n\n%s. Throws %.2f-%.2f oz lures. Power %d%%, sensitivity %d%%. Comes with a basic reel." % [
-						r.description, r.rod_type.capitalize(), r.lure_weight_min_oz, r.lure_weight_max_oz, int(r.power * 100), int(r.sensitivity * 100)],
-					"ok": not owned, "why": "owned", "buy": func(): _buy_rod(r)})
-			for rl in DB.by_price(DB.reels):
-				if rl.basic:
-					continue
-				var fits: bool = rl.reel_type == GameState.rod().rod_type
-				var on: bool = GameState.reel().id == rl.id
-				var owned_r: bool = rl.id in GameState.owned_reels
-				out.append({"res": rl, "name": rl.display_name, "price": 0 if owned_r else rl.price, "have": "Reel", "tag": rl.reel_type,
-					"desc": "%s\n\n%s reel. Retrieve x%.2f, drag smoothness %d%%.\nGoes on your %s.%s" % [
-						rl.description, rl.reel_type.capitalize(), rl.retrieve_mult, int(rl.drag_quality * 100), GameState.rod().display_name.to_lower(),
-						"" if fits else "\nNeeds a %s rod." % rl.reel_type],
-					"ok": fits and not on, "why": "on rod" if on else ("wrong rod" if not fits else ""), "buy": func(): _buy_reel(rl)})
-		"Line & leaders":
-			for ln in DB.by_price(DB.lines):
-				var on: bool = GameState.line().id == ln.id
-				out.append({"res": ln, "name": ln.display_name, "price": ln.price, "have": "%d lb" % int(ln.strength_lb), "tag": ln.line_type,
-					"desc": "%d lb test %s. Visibility %d%%, stretch %d%%.\n\nStronger line is easier for wary fish to see; stretch soaks up surges, braid passes them straight through. Spools your current rod." % [
-						int(ln.strength_lb), ln.line_type, int(ln.visibility * 100), int(ln.stretch * 100)],
-					"ok": true, "why": "", "buy": func(): _buy_line(ln)})   # (the line on the rod: buys another roll to respool from)
-			for g in DB.by_price(DB.gear):
-				if g.category == "terminal":
-					out.append({"res": g, "name": "%s x%d" % [g.display_name, g.pack_count], "price": g.price,
-						"have": "Have %d" % int(GameState.gear.get(g.id, 0)), "tag": "terminal", "desc": g.description,
-						"ok": true, "why": "", "buy": func(): _buy_gear(g)})
-		"Camp & food":
-			for g in DB.by_price(DB.gear):
-				if g.category == "camp":
-					out.append({"res": g, "name": g.display_name, "price": g.price, "have": "Camp", "tag": "gear", "desc": g.description,
-						"ok": not GameState.has_gear(g.id), "why": "owned", "buy": func(): _buy_gear(g)})
-			var full := Camp.food_count() >= Camp.food_capacity()
-			for f in DB.by_price(DB.food):
-				out.append({"res": f, "name": f.display_name, "price": f.price, "have": "Have %d" % int(Camp.food.get(f.id, 0)), "tag": "food",
-					"desc": "%s\n\nFills you %d%%, +%d energy.\nPack: %d of %d meals." % [f.description, int(f.fullness), int(f.energy), Camp.food_count(), Camp.food_capacity()],
-					"ok": not full, "why": "pack full", "buy": func(): _buy_food(f)})
-		"Electronics":
-			for g in DB.by_price(DB.gear):
-				if g.category == "electronics":
-					out.append({"res": g, "name": g.display_name, "price": g.price, "have": "", "tag": "electronics",
-						"desc": g.description + "\n\nComing later: a fish finder, and boats.",
-						"ok": not GameState.has_gear(g.id), "why": "owned", "buy": func(): _buy_gear(g)})
-	return out
-
-
-const PER_PAGE := 6
-const TAB_COLORS := [Color("d8b25a"), Color("9cb87a"), Color("7fa3b8"), Color("c98a6a"), Color("b59ac2"), Color("a9a9a0")]
-
-var page := 0
-var _entries_now: Array = []
-var _slip_name: Label
-var _slip_desc: Label
-var _slip_buy: Label
-var _views: Array = []
+func _layout() -> void:
+	reset_size()
+	size = page_size()
+	position = Vector2.ZERO
 
 
 func build() -> void:
-	var c := canvas
-	# index tabs along the top of the catalog
-	var x := 22.0
-	for i in TABS.size():
-		var name: String = TABS[i]
-		var w: float = 20.0 + name.length() * 4.6
-		var on := i == tab
-		var col: Color = TAB_COLORS[i] if on else (TAB_COLORS[i] as Color).darkened(0.25)
-		var tb := Paper.button(c, Rect2(x, 0 if on else 3, w, 18), Paper.box(col, Paper.INK, 1, 3), Paper.box(col.lightened(0.15), Paper.INK, 1, 3), "")
-		tb.focus_mode = Control.FOCUS_NONE
-		tb.pressed.connect(func(): _set_tab(i))
-		Paper.text(tb, Vector2(7, 1), name, 9, Paper.INK, on)
-		x += w + 3
-	Paper.text(c, Vector2(2, 3), GameInput.name_of("drag_down"), 8, Paper.PAPER, true)
-	Paper.text(c, Vector2(x + 3, 3), GameInput.name_of("drag_up"), 8, Paper.PAPER, true)
-	# the catalog page: kraft card with a ruled inner edge
-	Paper.panel(c, Rect2(0, 16, 456, 224), Paper.box(Paper.KRAFT, Paper.INK, 2, 4, true))
-	Paper.panel(c, Rect2(4, 20, 448, 216), Paper.outline(Paper.INK_SOFT, 1, 3))
-	Paper.text(c, Vector2(14, 21), shop_name, 14, Paper.INK, true)
-	_entries_now = _entries()
-	var pages := maxi(1, ceili(_entries_now.size() / float(PER_PAGE)))
-	page = clampi(page, 0, pages - 1)
-	Paper.text(c, Vector2(14, 39), "%s   ·   page %d of %d" % [TABS[tab], page + 1, pages], 8, Paper.INK_SOFT)
-	Paper.panel(c, Rect2(360, 24, 84, 22), Paper.box(Paper.PAPER, Paper.INK, 1, 2, true))
-	Paper.text(c, Vector2(368, 27), "Cash  $%d" % GameState.cash, 10, Paper.GREEN, true)
-	# the selected item, written up on a ruled slip
-	var slip := Rect2(354, 52, 90, 148)
-	Paper.panel(c, slip, Paper.box(Paper.PAPER, Paper.INK, 1, 2, true))
-	Paper.ruled(c, slip, 30, 11, false)
-	var col := VBoxContainer.new()
-	col.position = slip.position + Vector2(5, 3)
-	col.custom_minimum_size = Vector2(80, 0)
-	col.add_theme_constant_override("separation", 3)
-	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	c.add_child(col)
-	_slip_name = Paper.text(col, Vector2.ZERO, "", 10, Paper.INK, true, 80)
-	_slip_desc = Paper.text(col, Vector2.ZERO, "", 7, Paper.INK, false, 80)
-	_slip_buy = Paper.text(c, slip.position + Vector2(5, 134), "", 8, Paper.GREEN, true, 80)
-	var n := GameState.creel.size()
-	var sell := Paper.button(c, Rect2(354, 204, 90, 18), Paper.box(Paper.PAPER, Paper.INK, 1, 3), Paper.box(Paper.PAPER_HI, Paper.GOLD, 2, 3),
-		"  Sell creel (%d)  $%d" % [n, GameState.creel_value()])
-	sell.add_theme_font_size_override("font_size", 8)
-	sell.pressed.connect(_sell)
-	sell.disabled = n == 0
-	# the cards on this page
-	_views.clear()
-	var first := page * PER_PAGE
-	var cards: Array = []
-	for k in range(first, mini(first + PER_PAGE, _entries_now.size())):
-		cards.append(_card(c, k - first, _entries_now[k]))
-	for i in cards.size():
-		var b: Button = cards[i]
-		b.gui_input.connect(func(e): _card_input(e, i, cards.size()))
-	if _entries_now.is_empty():
-		Paper.text(c, Vector2(14, 60), "Nothing on this shelf.", 9, Paper.INK_SOFT)
-	Paper.text(c, Vector2(14, 226), "%s pick   ·   %s / %s shelf   ·   %s buy   ·   %s close" % [
-		GameInput.name_of("move"), GameInput.name_of("drag_down"), GameInput.name_of("drag_up"),
-		GameInput.name_of("accept"), GameInput.name_of("cancel")], 7, Paper.INK_SOFT)
-	Paper.print_type(c, UiTheme.slab_font(), UiTheme.slab_font(true))   # a printed catalog, not a journal
+	mode = WALL
+	cart.clear()
+	_on_counter = false
+	_bay = 0
+	_says = ""
+	_box = null
+	_stow_n += 1
+	_stock_list()
+	view = ShopView.new()
+	canvas.add_child(view)
+	view.setup(page_size())
+	for i in bays.size():
+		var style := ""
+		for b in BAYS:
+			if b[0] == bays[i]:
+				style = b[1]
+		var stuff := []
+		for key in _entries:
+			if _entries[key].bay == i:
+				stuff.append({"key": key, "res": _entries[key].res, "tag": _tag(key), "last": _entries[key].once})
+		view.stock(stuff, style)
+	ShopPacks.bake(self)
+	_note = Control.new()
+	_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	canvas.add_child(_note)
+	_marks = Control.new()
+	_marks.size = page_size()
+	_marks.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_marks.draw.connect(_draw_marks)
+	canvas.add_child(_marks)
+	_sel = _first_in(0)
+	Sfx.play("rod_bail_open_01", 0.4)
+	_update()
 
 
-func _card(c: Control, slot: int, e: Dictionary) -> Button:
-	var col := slot % 3
-	var row := slot / 3
-	var r := Rect2(14 + col * 112, 52 + row * 84, 104, 78)
-	var can_pay: bool = GameState.cash >= int(e.price)
-	var b := Paper.button(c, r, Paper.box(Paper.PAPER, Paper.INK, 1, 3, true), Paper.box(Paper.PAPER_HI, Paper.GOLD, 3, 3, true), "")
-	b.set_meta("entry", e)
-	Paper.panel(b, Rect2(6, 6, 92, 40), Paper.box(Color("cfe0dc"), Paper.INK_SOFT, 1, 2))
-	var v := ItemView.make(e.res, Vector2(90, 38))
-	v.position = Vector2(7, 7)
-	b.add_child(v)
-	_views.append(v)
-	var nm := Paper.text(b, Vector2(6, 47), e.name, 9 if String(e.name).length() <= 16 else 8, Paper.INK, true)
-	nm.clip_text = true
-	nm.size = Vector2(94, 12)
-	Paper.text(b, Vector2(6, 60), ("%s  ·  %s" % [e.have, e.tag]) if e.have != "" else String(e.tag), 7, Paper.INK_SOFT)
-	if e.ok:
-		var tag_col := Paper.RED if can_pay else Paper.INK_SOFT
-		Paper.panel(b, Rect2(r.size.x - 34, 2, 32, 14), Paper.box(tag_col, Paper.INK, 1, 2))
-		Paper.text(b, Vector2(r.size.x - 31, 2), ("$%d" % e.price) if int(e.price) > 0 else "free", 9, Paper.PAPER, true)
-	if not e.ok and e.why != "":
-		var stamp := Paper.text(b, Vector2(20, 18), String(e.why).to_upper(), 11, Paper.RED, true)
-		stamp.rotation = -0.2
-		stamp.modulate.a = 0.85
-	b.focus_entered.connect(func(): _show(e, v))
-	b.pressed.connect(func(): _buy(e))
-	return b
+# ------------------------------------------------------------ what's for sale
+
+func _stock_list() -> void:
+	_entries.clear()
+	bays.clear()
+	var by_bay := {}
+	for l in DB.sorted_lures():
+		var kind := ShopPacks.kind_for(l)
+		var b := "Live Bait" if l.is_live_bait else ("Hard Baits" if kind in ["clam", "blister"] else "Jigs & Plastics")
+		_list(by_bay, b, "lure", l, l.price, false)
+	for ln in DB.by_price(DB.lines):
+		_list(by_bay, "Line", "line", ln, ln.price, false)
+	for r in DB.by_price(DB.rods):
+		_list(by_bay, "Rods & Reels", "rod", r, r.price, true)
+	for rl in DB.by_price(DB.reels):
+		if not rl.basic:
+			_list(by_bay, "Rods & Reels", "reel", rl, rl.price, true)
+	for g in DB.by_price(DB.gear):
+		var b: String = {"terminal": "Jigs & Plastics", "clothing": "Clothing"}.get(g.category, "Camp & Food")
+		_list(by_bay, b, "gear", g, g.price, not g.consumable)
+	for f in DB.by_price(DB.food):
+		_list(by_bay, "Camp & Food", "food", f, f.price, false)
+	# one kind of packaging to a row: boxes above cards, boxed line above bulk spools
+	for b in ["Hard Baits", "Jigs & Plastics", "Line"]:
+		if by_bay.has(b):
+			by_bay[b].sort_custom(func(x, y): return _rank(x) < _rank(y))
+	for b in BAYS:
+		if by_bay.has(b[0]):
+			for e in by_bay[b[0]]:
+				e.bay = bays.size()
+				_entries[e.key] = e
+			bays.append(b[0])
 
 
-func _show(e: Dictionary, v: ItemView) -> void:
-	for x in _views:
-		(x as ItemView).spin = x == v
-	_slip_name.text = e.name
-	_slip_desc.text = e.desc
-	var can_pay: bool = GameState.cash >= int(e.price)
-	if not e.ok:
-		_slip_buy.text = String(e.why).capitalize() if e.why != "" else ""
-		_slip_buy.add_theme_color_override("font_color", Paper.RED)
-	elif not can_pay:
-		_slip_buy.text = "Not enough cash"
-		_slip_buy.add_theme_color_override("font_color", Paper.RED)
-	else:
-		_slip_buy.text = "%s  Buy  %s" % [GameInput.name_of("accept"), ("$%d" % e.price) if int(e.price) > 0 else "(owned)"]
-		_slip_buy.add_theme_color_override("font_color", Paper.GREEN)
+func _list(by_bay: Dictionary, b: String, kind: String, res: Resource, price: int, once: bool) -> void:
+	if not by_bay.has(b):
+		by_bay[b] = []
+	by_bay[b].append({"key": "%s:%s" % [kind, res.get("id")], "kind": kind, "res": res, "price": price, "once": once, "n": by_bay[b].size()})
 
 
-func _buy(e: Dictionary) -> void:
-	if e.ok and GameState.cash >= int(e.price):
-		(e.buy as Callable).call()
+func _rank(e: Dictionary) -> int:
+	var res: Resource = e.res
+	if res is LineData:
+		return {"mono": 0, "fluorocarbon": 100, "braid": 200}.get(res.line_type, 300) + int(res.strength_lb)
+	return (0 if ShopPacks.kind_for(res) in ["clam", "pouch"] else 100) + int(e.n)
 
 
-## The D-pad past the bottom row turns to the next page, past the top row back.
-func _card_input(event: InputEvent, i: int, count: int) -> void:
-	var pages := maxi(1, ceili(_entries_now.size() / float(PER_PAGE)))
-	if event.is_action_pressed("ui_down") and (i + 3 >= count) and page < pages - 1:
-		get_viewport().set_input_as_handled()
-		_turn(1, i % 3)
-	elif event.is_action_pressed("ui_up") and i < 3 and page > 0:
-		get_viewport().set_input_as_handled()
-		_turn(-1, i % 3 + 3)
+func _owned(key: String) -> bool:
+	var e: Dictionary = _entries[key]
+	var id: StringName = e.res.get("id")
+	match e.kind:
+		"rod": return id in GameState.owned_rods
+		"reel": return id in GameState.owned_reels
+		"gear": return e.once and GameState.has_gear(id)
+	return false
 
 
-func _turn(d: int, slot: int) -> void:
-	page += d
-	Sfx.play("rod_bail_close_01", 0.4)
-	await open()
-	var cards := canvas.find_children("*", "Button", true, false).filter(func(b): return b.has_meta("entry"))
-	if not cards.is_empty():
-		(cards[mini(slot, cards.size() - 1)] as Button).grab_focus()
+## What the register charges (a reel you own already goes on for nothing).
+func price_of(key: String) -> int:
+	return 0 if _entries[key].kind == "reel" and _owned(key) else int(_entries[key].price)
+
+
+func _tag(key: String) -> String:
+	return "Owned" if _owned(key) else "$%d" % int(_entries[key].price)
+
+
+func total() -> int:
+	var t := 0
+	for key in cart:
+		t += price_of(key) * int(cart[key])
+	return t
+
+
+## The kind of rod you'd have in hand once everything on the counter is paid for (a new
+## rod comes to hand, and a reel goes on the rod in hand).
+func _rod_type() -> String:
+	var t: String = GameState.rod().rod_type
+	for key in cart:
+		if _entries[key].kind == "rod":
+			t = _entries[key].res.rod_type
+	return t
+
+
+## Why you can't take one ("" if you can).
+func refusal(key: String) -> String:
+	var e: Dictionary = _entries[key]
+	var n := int(cart.get(key, 0))
+	if e.kind == "reel":
+		if n > 0:
+			return "Only one"
+		if e.res.reel_type != _rod_type():
+			return "Wrong rod"
+		if GameState.reel().id == e.res.id and not cart.keys().any(func(k): return _entries[k].kind == "rod"):
+			return "On your rod"
+	elif _owned(key):
+		return "Owned"
+	elif e.once and n > 0:
+		return "Only one"
+	if e.kind == "food":
+		var eats := 0
+		for k in cart:
+			if _entries[k].kind == "food":
+				eats += int(cart[k])
+		if Camp.food_count() + eats >= Camp.food_capacity():
+			return "Pack full"
+	if n >= STACK_MAX:
+		return "That's all"
+	if n == 0 and e.kind != "rod" and view.free_spot() < 0:
+		return "Counter full"
+	return ""
+
+
+# ------------------------------------------------------------ input
+
+func _process(dt: float) -> void:
+	if not visible or _marks == null:
+		return
+	if _says_t > 0.0:
+		_says_t -= dt
+		if _says_t <= 0.0:
+			_says = ""
+			_build_note()
+	_marks.queue_redraw()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if visible and event.is_action_pressed("drag_up"):
-		get_viewport().set_input_as_handled()
-		_set_tab((tab + 1) % TABS.size())
-	elif visible and event.is_action_pressed("drag_down"):
-		get_viewport().set_input_as_handled()
-		_set_tab((tab + TABS.size() - 1) % TABS.size())
+	if not visible or view == null:
+		return
+	var dir := Vector2i.ZERO
+	if event.is_action_pressed("ui_up", true):
+		dir = Vector2i.UP
+	elif event.is_action_pressed("ui_down", true):
+		dir = Vector2i.DOWN
+	elif event.is_action_pressed("ui_left", true):
+		dir = Vector2i.LEFT
+	elif event.is_action_pressed("ui_right", true):
+		dir = Vector2i.RIGHT
+	if dir != Vector2i.ZERO:
+		_move(dir)
+	elif event.is_action_pressed("drag_up"):
+		go_to(_bay + 1)
+	elif event.is_action_pressed("drag_down"):
+		go_to(_bay - 1)
+	elif event.is_action_pressed("ui_accept"):
+		press()
+	elif event.is_action_pressed("tackle"):
+		if mode == WALL:
+			to_register()
+	elif event.is_action_pressed("interact"):
+		sell_fish()
+	elif event.is_action_pressed("cancel") or event.is_action_pressed("ui_cancel"):
+		match mode:
+			WALL: close()
+			REGISTER: to_wall()
+			STOWING: _done_stowing()
 	else:
-		super._unhandled_input(event)
+		return
+	get_viewport().set_input_as_handled()
 
 
-func _set_tab(i: int) -> void:
-	tab = i
-	page = 0
-	await open()
+func _first_in(b: int) -> String:
+	for key in _entries:
+		if _entries[key].bay == b:
+			return key
+	return ""
 
 
-func _buy_lure(l: LureData) -> void:
-	if GameState.spend(l.price):
-		GameState.add_tackle(l.id, l.pack_count)
-		Sfx.play("rod_bail_close_01", 0.6)
-	refresh()
+## Slides the wall to another bay (round to the other end past the last).
+func go_to(b: int) -> void:
+	if mode != WALL:
+		return
+	_bay = wrapi(b, 0, bays.size())
+	_on_counter = false
+	_sel = _first_in(_bay)
+	Sfx.play("rod_bail_close_01", 0.25)
+	_update()
 
 
-func _buy_rod(r: RodData) -> void:
-	GameState.buy_rod(r.id)
-	refresh()
+func pick(key: String) -> void:
+	if _entries.has(key):
+		_bay = _entries[key].bay
+		_sel = key
+		_on_counter = false
+		_update()
 
 
-func _buy_reel(r: ReelData) -> void:
-	GameState.buy_reel(r.id)
-	refresh()
+func _move(dir: Vector2i) -> void:
+	if mode != WALL:
+		return
+	if _on_counter:
+		var keys := view.counter_keys()
+		var i := keys.find(_sel)
+		if dir.x != 0:
+			_sel = keys[clampi(i + dir.x, 0, keys.size() - 1)]
+		elif dir.y < 0:
+			_on_counter = false
+			_sel = _nearest_low(view.counter_x(_sel) - ShopView.WALL_AT.x)
+	else:
+		# the nearest thing that way, counting distance off to the side double
+		var from := view.place_of(_sel)
+		var best := ""
+		var best_d := INF
+		for key in view.wall_keys(_bay):
+			var d: Vector2 = (view.place_of(key) - from) * Vector2(1, -1)
+			var ahead := d.dot(Vector2(dir))
+			var off := absf(d.dot(Vector2(dir).orthogonal()))
+			if ahead < 0.04 or off > ahead * 2.5:
+				continue
+			if ahead + off * 2.0 < best_d:
+				best_d = ahead + off * 2.0
+				best = key
+		if best != "":
+			_sel = best
+		elif dir.x != 0:
+			var y := from.y          # off the end of the wall: on to the next bay
+			go_to(_bay + dir.x)
+			var edge := view.wall_keys(_bay)
+			edge.sort_custom(func(a, b): return view.place_of(a).x * dir.x + absf(view.place_of(a).y - y) * 3.0 < view.place_of(b).x * dir.x + absf(view.place_of(b).y - y) * 3.0)
+			_sel = edge[0]
+		elif dir.y > 0 and not cart.is_empty():
+			_on_counter = true
+			var x := from.x + ShopView.WALL_AT.x
+			var keys := view.counter_keys()
+			keys.sort_custom(func(a, b): return absf(view.counter_x(a) - x) < absf(view.counter_x(b) - x))
+			_sel = keys[0]
+	_update()
 
 
-func _buy_line(ln: LineData) -> void:
-	GameState.spool_line(ln.id)
-	refresh()
+func _nearest_low(x: float) -> String:
+	var best := ""
+	for key in view.wall_keys(_bay):
+		var p := view.place_of(key)
+		if best == "" or absf(p.x - x) + p.y * 2.0 < absf(view.place_of(best).x - x) + view.place_of(best).y * 2.0:
+			best = key
+	return best
 
 
-func _buy_gear(g: GearData) -> void:
-	GameState.buy_gear(g.id)
-	refresh()
+func press() -> void:
+	match mode:
+		WALL:
+			if _on_counter:
+				put_back(_sel)
+			else:
+				take(_sel)
+		REGISTER:
+			pay()
+		STOWING:
+			_done_stowing()
 
 
-func _buy_food(f: FoodData) -> void:
-	if Camp.food_count() < Camp.food_capacity() and GameState.spend(f.price):
-		Camp.add_food(f.id)
-	refresh()
+func _say(s: String) -> void:
+	_says = s
+	_says_t = 1.6
 
 
-func _sell() -> void:
+# ------------------------------------------------------------ the counter
+
+func _count_tag(key: String) -> String:
+	var n := int(cart.get(key, 0))
+	return "$%d" % price_of(key) if n <= 1 else "%d x $%d" % [n, price_of(key)]
+
+
+func take(key: String) -> void:
+	var why := refusal(key)
+	if why != "":
+		_say(why)
+	else:
+		cart[key] = int(cart.get(key, 0)) + 1
+		view.take(key, cart[key], _count_tag(key))
+		Sfx.play("rod_bail_open_01", 0.35)
+	_update()
+
+
+func put_back(key: String) -> void:
+	if not cart.has(key):
+		return
+	cart[key] = int(cart[key]) - 1
+	var n := int(cart[key])
+	if n <= 0:
+		cart.erase(key)
+	view.put_back(key, n, _count_tag(key) if n > 0 else "")
+	Sfx.play("rod_bail_close_01", 0.35)
+	_drop_misfits()
+	if not cart.has(_sel):
+		var left := view.counter_keys()
+		if left.is_empty():
+			_on_counter = false
+			_sel = key
+			_bay = _entries[key].bay
+		else:
+			_sel = left[0]
+	_update()
+
+
+## A reel that only fitted a rod you've just put back goes back too.
+func _drop_misfits() -> void:
+	var t: String = GameState.rod().rod_type
+	for key in cart.keys():
+		if _entries[key].kind == "rod":
+			t = _entries[key].res.rod_type
+		elif _entries[key].kind == "reel" and _entries[key].res.reel_type != t:
+			cart.erase(key)
+			view.put_back(key, 0, "")
+
+
+func sell_fish() -> void:
+	if mode == STOWING or GameState.creel.is_empty():
+		return
+	view.show_fish(GameState.creel.map(func(c): return DB.species.get(StringName(c.species))).filter(func(s): return s != null))
 	GameState.sell_creel()
-	refresh()
+	Sfx.play("splash_lure_small_01", 0.25)
+	_update()
+
+
+# ------------------------------------------------------------ the register
+
+func to_register() -> void:
+	if cart.is_empty():
+		_say("Counter's empty")
+		_update()
+		return
+	mode = REGISTER
+	_on_counter = false
+	Sfx.play("rod_bail_close_01", 0.3)
+	_update()
+
+
+func to_wall() -> void:
+	mode = WALL
+	view.shut_till()
+	_update()
+
+
+func pay() -> void:
+	if total() > GameState.cash:
+		_say("Short $%d" % (total() - GameState.cash))
+		_update()
+		return
+	var before := {}
+	for l in DB.lures.values():
+		before[l.id] = GameState.lure_count(l.id)
+	for key in cart.keys():
+		for i in int(cart[key]):
+			_buy(_entries[key])
+	cart.clear()
+	view.ring_up()
+	for key in _entries:
+		view.retag(key, _tag(key))
+	Sfx.play("shop_register_01" if Sfx.has("shop_register_01") else "hookset_01", 0.5)
+	var fresh: Array = DB.sorted_lures().filter(func(l): return GameState.lure_count(l.id) > int(before[l.id]))
+	mode = STOWING
+	_stow_n += 1
+	var mine := _stow_n
+	_update()
+	await get_tree().create_timer(1.1).timeout
+	if mine != _stow_n or not visible:
+		return
+	if fresh.is_empty():
+		_done_stowing()
+	else:
+		_stow(fresh, before, mine)
+
+
+func _buy(e: Dictionary) -> void:
+	var id: StringName = e.res.get("id")
+	match e.kind:
+		"lure":
+			if GameState.spend(e.price):
+				GameState.add_tackle(id, e.res.pack_count)
+		"line": GameState.spool_line(id)
+		"rod": GameState.buy_rod(id)
+		"reel": GameState.buy_reel(id)
+		"gear": GameState.buy_gear(id)
+		"food":
+			if Camp.food_count() < Camp.food_capacity() and GameState.spend(e.price):
+				Camp.add_food(id)
+
+
+## Your tackle box opens over the counter and what you bought drops into its places.
+func _stow(fresh: Array, before: Dictionary, mine: int) -> void:
+	_box = TackleBoxView.new()
+	_box.setup(page_size())
+	_box.modulate.a = 0.0
+	canvas.add_child(_box)
+	canvas.move_child(_box, view.get_index() + 1)
+	var dim := create_tween().set_parallel()
+	dim.tween_property(_box, "modulate:a", 1.0, 0.25)
+	dim.tween_property(view, "modulate", Color(0.42, 0.40, 0.37), 0.25)
+	var spots := TackleMenu.spots_for(DB.sorted_lures().filter(func(l): return GameState.lure_count(l.id) > 0))
+	var late := []
+	for s in spots:
+		if spots[s] in fresh and int(before[spots[s].id]) == 0:
+			late.append(s)
+		else:
+			_box.place(s, spots[s])
+	ShopPacks.bake(self)
+	_box.target = 2.0 if spots.keys().any(func(s): return spots[s] in fresh and (s.x < 0 or s.x in [TackleBoxView.FAR_LOWER, TackleBoxView.NEAR_LOWER])) else 1.0
+	await get_tree().create_timer(0.9 if _box.target < 1.5 else 1.4).timeout
+	for s in late:
+		if mine != _stow_n or not is_instance_valid(_box):
+			return
+		_box.place(s, spots[s], true)
+		ShopPacks.bake(self)
+		Sfx.play("rod_bail_close_01", 0.3)
+		await get_tree().create_timer(0.22).timeout
+
+
+func _done_stowing() -> void:
+	_stow_n += 1
+	if _box:
+		_box.queue_free()
+		_box = null
+	view.modulate = Color.WHITE
+	_sel = _first_in(_bay)
+	to_wall()
+
+
+# ------------------------------------------------------------ the note
+
+func _update() -> void:
+	view.bay = _bay
+	view.selected = _sel
+	view.on_counter = _on_counter
+	view.paying = mode != WALL
+	view.set_total("$%d" % total() if not cart.is_empty() else "")
+	_build_note()
+
+
+func _specs(res: Resource) -> String:
+	if res is LureData:
+		return "%s, %s" % [String(res.depth_zone).capitalize(), ShopLabel.weight_text(res.weight_oz)] if not res.is_live_bait else ""
+	if res is LineData:
+		return "Visibility %d%%, stretch %d%%" % [int(res.visibility * 100), int(res.stretch * 100)]
+	if res is RodData:
+		return "%s, %.2f-%.2f oz\nPower %d%%, feel %d%%" % [String(res.rod_type).capitalize(), res.lure_weight_min_oz, res.lure_weight_max_oz, int(res.power * 100), int(res.sensitivity * 100)]
+	if res is ReelData:
+		return "%s, speed x%.2f\nDrag %d%%" % [String(res.reel_type).capitalize(), res.retrieve_mult, int(res.drag_quality * 100)]
+	if res is FoodData:
+		return "Fills %d%%, energy +%d\nMeals %d / %d" % [int(res.fullness), int(res.energy), Camp.food_count(), Camp.food_capacity()]
+	return ""
+
+
+func _have(e: Dictionary) -> int:
+	var id: StringName = e.res.get("id")
+	match e.kind:
+		"lure": return GameState.lure_count(id)
+		"food": return int(Camp.food.get(id, 0))
+		"gear": return int(GameState.gear.get(id, 0)) if not e.once else 0
+	return 0
+
+
+## "A .......... B" across the note.
+func _pair(col: Control, a: String, b: String, px: int, color: Color, bold := true, w := 112.0) -> void:
+	var row := Control.new()
+	row.custom_minimum_size = Vector2(w, px + 4)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(row)
+	var l := Paper.text(row, Vector2.ZERO, a, px, color, bold)
+	l.clip_text = true
+	l.size.x = w - 26
+	var r := Paper.text(row, Vector2.ZERO, b, px, color, bold)
+	r.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	r.size.x = w
+
+
+func _build_note() -> void:
+	_note_n += 1
+	var mine := _note_n
+	for ch in _note.get_children():
+		ch.queue_free()
+	_note.modulate.a = 0.0   # (until it's been measured)
+	if mode == STOWING:
+		return
+	var w := 128.0
+	var till := mode == REGISTER
+	var paper := Paper.panel(_note, Rect2(0, 0, w, 10), Paper.box(Color("ddd3b8") if till else Gauges.KRAFT, Color(0, 0, 0, 0), 0, 1, true))
+	var col := VBoxContainer.new()
+	col.position = Vector2(8, 7)
+	col.custom_minimum_size = Vector2(w - 16, 0)
+	col.add_theme_constant_override("separation", 1)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_note.add_child(col)
+	var ink := Gauges.DARK
+	var soft := Color("4f463a")
+	if till:
+		Paper.text(col, Vector2.ZERO, shop_name, 9, ink, true, w - 16)
+		for key in cart:
+			var n := int(cart[key])
+			_pair(col, _entries[key].res.display_name + (" x%d" % n if n > 1 else ""), "$%d" % (price_of(key) * n), 8, soft, false)
+		_pair(col, "Total", "$%d" % total(), 10, ink)
+		_pair(col, "Cash", "$%d" % GameState.cash, 8, soft)
+	elif _entries.has(_sel):
+		var e: Dictionary = _entries[_sel]
+		Paper.text(col, Vector2.ZERO, e.res.display_name, 11, ink, true, w - 16)
+		var by := ShopBrands.name_of(e.res)
+		if by != "":
+			Paper.text(col, Vector2.ZERO, by, 7, soft, false, w - 16)
+		var pack = e.res.get("pack_count")
+		_pair(col, "Pack of %d" % pack if pack != null and int(pack) > 1 else "", _tag(_sel), 10, ink)
+		var sp := _specs(e.res)
+		if sp != "":
+			Paper.text(col, Vector2.ZERO, sp, 7, soft, true, w - 16)
+		var desc: String = e.res.get("description") if e.res.get("description") != null else ""
+		if desc != "":
+			Paper.text(col, Vector2.ZERO, desc, 7, soft, false, w - 16)
+		if _have(e) > 0:
+			Paper.text(col, Vector2.ZERO, "Have %d" % _have(e), 8, soft, true)
+		_pair(col, "Cash $%d" % GameState.cash, "", 8, ink)
+		if not cart.is_empty():
+			_pair(col, "Counter $%d" % total(), "", 8, ink if total() <= GameState.cash else Paper.RED)
+	if _says != "":
+		Paper.text(col, Vector2.ZERO, _says, 10, Paper.RED, true, w - 16)
+	Paper.print_type(_note, UiTheme.slab_font(), UiTheme.slab_font(true))   # (printed, not handwritten)
+	await get_tree().process_frame
+	if mine != _note_n or not is_instance_valid(col):
+		return
+	paper.size = Vector2(w, col.get_combined_minimum_size().y + 14)
+	if till:
+		_note.position = Vector2(12, 10)
+		_note.rotation = -0.012
+	else:
+		_note.position = Vector2(480 - w - 8, 246 - paper.size.y)
+		_note.rotation = 0.012
+	_note.modulate.a = 1.0
+
+
+func _draw_marks() -> void:
+	var pairs := []
+	match mode:
+		WALL:
+			pairs = [["drag_down", ""], ["drag_up", bays[_bay]], ["accept", "put back" if _on_counter else "take"]]
+			if not cart.is_empty():
+				pairs.append(["tackle", "register"])
+			if not GameState.creel.is_empty():
+				pairs.append(["interact", "sell fish $%d" % GameState.creel_value()])
+			pairs.append(["cancel", "leave"])
+		REGISTER:
+			pairs = [["accept", "pay $%d" % total()]]
+			if not GameState.creel.is_empty():
+				pairs.append(["interact", "sell fish $%d" % GameState.creel_value()])
+			pairs.append(["cancel", "back"])
+		STOWING:
+			pairs = [["accept", "done"]] if _box else []
+	if pairs.is_empty():
+		return
+	var w := Gauges.prompt_row_width(pairs)
+	Gauges.prompt_row(_marks, Vector2(240.0 - w * 0.5, 261.0), pairs)
+
+
+func close() -> void:
+	_stow_n += 1
+	if view:
+		view.stop()
+	super.close()

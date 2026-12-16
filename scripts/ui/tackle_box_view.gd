@@ -196,7 +196,8 @@ func _apply() -> void:
 	for spot in _items:
 		var h: Node3D = _items[spot]
 		var on: bool = spot == selected
-		h.position.y = lerpf(h.position.y, (0.012 + 0.004 * sin(_t * 3.0)) if on else 0.0, 0.2)
+		h.position.y = lerpf(h.position.y, (0.012 + float(h.get_meta("rest", 0.0)) + 0.004 * sin(_t * 3.0)) if on else float(h.get_meta("rest", 0.0)), 0.2)
+		h.scale = h.scale.lerp(Vector3.ONE, 0.2)
 		h.rotation.y = (sin(_t * 1.5) * 0.35) if on else lerp_angle(h.rotation.y, 0.0, 0.2)
 	if _ring.visible:
 		var g := _spot_global(selected)
@@ -230,22 +231,38 @@ func _spot_size(spot: Vector3i) -> Vector2:
 	return Vector2(TRAY.x / 4.0 - 0.006, TRAY.z * 0.5 - 0.006)
 
 
-## Puts an item (its data resource) in a compartment, scaled to fit.
-func place(spot: Vector3i, res: Resource) -> void:
+## Puts an item (its data resource) in a compartment, scaled to fit. With `drop` it comes
+## down into the box from above (something you just bought).
+func place(spot: Vector3i, res: Resource, drop := false) -> void:
 	var holder := Node3D.new()
-	var model := ItemView.model_for(res)
+	var bagged := ShopPacks.kind_for(res) == "pouch"      # soft plastics stay in their bag
+	var model: Node3D
+	if bagged:
+		model = Node3D.new()
+		var pack := ShopPacks.make(res)
+		pack.rotation.x = -PI / 2.0      # on its back, across the compartment
+		model.add_child(pack)
+	else:
+		model = ItemView.model_for(res)
 	holder.add_child(model)
-	var box := ItemView._bounds(model)
+	var box := ItemView._bounds(holder)
 	var room := _spot_size(spot)
 	var tall := 0.05 if spot.x < 0 else 0.022
+	if bagged:
+		room.y *= 1.2
 	var k := minf(room.x / maxf(box.size.x, 0.001), minf(room.y / maxf(box.size.z, 0.001), tall / maxf(box.size.y, 0.001))) * 0.85
 	model.scale = Vector3.ONE * k
 	model.position = -Vector3(box.get_center().x, box.position.y, box.get_center().z) * k
+	if bagged:
+		holder.set_meta("rest", 0.026)     # (it's a bit wider than the compartment: it lies on the dividers)
 	var parent: Node3D = _box if spot.x < 0 else _trays[spot.x]
 	var base := Node3D.new()
 	base.position = _spot_global(spot) if spot.x < 0 else _spot_local(spot)
 	parent.add_child(base)
 	base.add_child(holder)
+	if drop:
+		holder.position.y = 0.45
+		holder.scale = Vector3.ONE * 1.5
 	_items[spot] = holder
 
 

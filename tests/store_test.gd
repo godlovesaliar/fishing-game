@@ -85,12 +85,15 @@ func _run() -> void:
 	gs.load_game()
 	_expect(&"smooth_spinning" in gs.owned_reels and gs.has_gear(&"depth_finder"), "reels and gear are saved")
 
-	# the store opens on every tab
-	for i in main.shop.TABS.size():
-		main.shop.tab = i
-		await main.shop.open()
-		_expect(main.shop.find_children("*", "Button", true, false).size() > main.shop.TABS.size(), "store tab '%s' lists items" % main.shop.TABS[i])
-	main.shop.close()
+	# the shop: every bay has something in it, and everything in the data is for sale
+	var shop = main.shop
+	await shop.open()
+	for i in shop.bays.size():
+		shop.go_to(i)
+		_expect(not shop.view.wall_keys(i).is_empty() and shop._sel != "", "the %s bay is stocked" % shop.bays[i])
+	var sold: int = db.lures.size() + db.lines.size() + db.rods.size() + db.gear.size() + db.food.size() + db.reels.values().filter(func(r): return not r.basic).size()
+	_expect(shop._entries.size() == sold, "everything is on the wall (%d of %d)" % [shop._entries.size(), sold])
+	shop.close()
 
 	print("\nstore test: %s" % ("PASS" if errors.is_empty() else "FAIL: " + ", ".join(errors)))
 	quit(0 if errors.is_empty() else 1)

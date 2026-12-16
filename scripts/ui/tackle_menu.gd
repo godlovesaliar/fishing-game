@@ -44,26 +44,10 @@ func build() -> void:
 	view = TackleBoxView.new()
 	view.setup(page_size())
 	c.add_child(view)
-	_spots.clear()
-	var lures: Array = DB.sorted_lures().filter(func(l): return GameState.lure_count(l.id) > 0)
-	var slots: Array = []
-	for f in FILL:
-		for col in 4:
-			slots.append(Vector3i(f[0], f[1], col))
-	var well := 0
-	for l in lures:
-		var spot: Vector3i
-		if l.is_live_bait:
-			if well >= 4:
-				continue
-			spot = Vector3i(-1, 0, well)
-			well += 1
-		else:
-			if slots.is_empty():
-				continue
-			spot = slots.pop_front()
-		_spots[spot] = l
-		view.place(spot, l)
+	_spots = spots_for(DB.sorted_lures().filter(func(l): return GameState.lure_count(l.id) > 0))
+	for spot in _spots:
+		view.place(spot, _spots[spot])
+	ShopPacks.bake(self)
 	_marks = Control.new()
 	_marks.size = page_size()
 	_marks.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -80,6 +64,24 @@ func build() -> void:
 		_cur = {"spot": _spots.keys()[0]} if not _spots.is_empty() else {"line": 0}
 	view.target = 1.0
 	_update()
+
+
+## Where each of these lures sits in the box: Vector3i -> LureData.
+static func spots_for(lures: Array) -> Dictionary:
+	var out := {}
+	var slots: Array = []
+	for f in FILL:
+		for col in 4:
+			slots.append(Vector3i(f[0], f[1], col))
+	var well := 0
+	for l in lures:
+		if l.is_live_bait:
+			if well < 4:
+				out[Vector3i(-1, 0, well)] = l
+				well += 1
+		elif not slots.is_empty():
+			out[slots.pop_front()] = l
+	return out
 
 
 func _process(_dt: float) -> void:
