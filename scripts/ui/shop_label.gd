@@ -119,7 +119,7 @@ func _logo(c: Vector2, sz: Vector2) -> void:
 			_word(self, f, nm.substr(1), c + Vector2(w * 0.5, sz.y * 0.10), Vector2(sz.x - w - 2, sz.y * 0.74), a)
 		"split":         # block capitals, red above a line and blue below it
 			var f := _cut(stamp, 1.5, 0.0, 1)
-			var box := Vector2(sz.x, sz.y * 0.74)
+			var box := Vector2(minf(sz.x, sz.y * 0.60 * nm.length()), sz.y * 0.86)      # (blocky, not stretched)
 			_word(self, f, nm, c, box, a)
 			var lower := Control.new()
 			lower.clip_contents = true

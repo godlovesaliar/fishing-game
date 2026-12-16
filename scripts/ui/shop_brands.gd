@@ -12,7 +12,7 @@ extends RefCounted
 
 const BRANDS := {
 	"riprap": {"name": "Riprap", "style": "tall", "paper": "e2e0d6", "main": "b3322e", "second": "d8d5c8", "ink": "2b2826", "logo": "f0ece0"},          # Rapala
-	"guerilla": {"name": "GUERILLA", "style": "split", "paper": "dfddd2", "main": "e4e1d6", "second": "2f6f9e", "ink": "2a3a48", "logo": "b93a34"},     # Rebel
+	"loner": {"name": "LONER", "style": "split", "paper": "dfddd2", "main": "e4e1d6", "second": "2f6f9e", "ink": "2a3a48", "logo": "b93a34"},     # Rebel
 	"regal": {"name": "Regal Set", "style": "arched", "paper": "2a2826", "main": "e3dfd2", "second": "a82f35", "ink": "e9e4d4", "logo": "b02f38"},      # Strike King
 	"zap": {"name": "ZAP!", "style": "burst", "paper": "c2362a", "main": "24211f", "second": "e0b92c", "ink": "f3e6b4", "logo": "f0cc34"},              # Zoom
 	"coventry": {"name": "Coventry", "line": "Goop!", "style": "goop", "paper": "dcdccf", "main": "2f7d74", "second": "b5352f", "ink": "24423f", "logo": "f2efe2"},   # Berkley (Gulp, PowerBait)
@@ -27,7 +27,7 @@ const BRANDS := {
 ## item id -> brand
 const MAKES := {
 	&"jerkbait": "riprap",
-	&"chug_popper": "guerilla", &"squarebill_crank": "guerilla",
+	&"chug_popper": "loner", &"squarebill_crank": "loner",
 	&"hollow_frog": "regal", &"spinnerbait": "regal",
 	&"texas_worm": "zap",
 	&"tube_jig": "coventry",
@@ -46,7 +46,7 @@ static func key_for(res: Resource) -> String:
 	if res is LineData:
 		return "weig" if res.line_type == "mono" else "supermax"
 	if res is LureData:
-		return "bruce" if res.is_live_bait else "guerilla"
+		return "bruce" if res.is_live_bait else "loner"
 	return ""
 
 
