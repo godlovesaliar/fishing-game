@@ -17,7 +17,12 @@ const TRAY := Vector3(0.388, 0.028, 0.104)
 const UPPER_SHUT := Vector2(H - 0.031, 0.0525)
 const UPPER_OPEN := Vector2(H + 0.05, 0.275)
 const LOWER_SHUT := Vector2(H - 0.062, 0.0525)
-const LOWER_OPEN := Vector2(H + 0.004, 0.155)
+const LOWER_OPEN := Vector2(H + 0.016, 0.155)
+## A tray goes straight up until it is over the hinge, then out. The turn between the two:
+## where it starts, its corner and where it ends. (The carry handle is just above, so the
+## tray can't go much higher before it moves out.)
+const TURN := [Vector2(H + 0.003, 0.0525), Vector2(H + 0.0075, 0.0525), Vector2(H + 0.0093, 0.074)]
+const ARM_PIVOT := Vector2(H - 0.015, 0.04)    # (y, |z|) inside the box's end walls
 const ARM_X := 0.1965
 ## The trays, top of the screen to the bottom: far upper, far lower, near lower, near upper.
 enum { FAR_UPPER, FAR_LOWER, NEAR_LOWER, NEAR_UPPER }
@@ -33,7 +38,7 @@ var _box: Node3D
 var _lids: Array = []                  # [far (R), near (L)]
 var _trays: Array = []                 # Node3D per tray enum
 var _arms: Array = []                  # per tray: [MeshInstance3D, MeshInstance3D]
-var _pivots: Array = []                # per tray: Vector2 pivot (y, |z|) of its arms
+var _paths: Array = []                 # per tray: Curve2D of its (bottom y, centre |z|)
 var _items := {}                       # Vector3i spot -> Node3D holder
 var _ring: MeshInstance3D
 var _t := 0.0
@@ -113,7 +118,7 @@ func setup(px: Vector2) -> void:
 		_trays.append(t)
 		var shut := UPPER_SHUT if i in [FAR_UPPER, NEAR_UPPER] else LOWER_SHUT
 		var open := UPPER_OPEN if i in [FAR_UPPER, NEAR_UPPER] else LOWER_OPEN
-		_pivots.append(_pivot_for(_attach(shut), _attach(open)))
+		_paths.append(_path_for(shut, open))
 		var pair := []
 		for sx in [-1.0, 1.0]:
 			var arm := MeshInstance3D.new()
@@ -139,32 +144,21 @@ func setup(px: Vector2) -> void:
 	_apply()
 
 
-## Where a tray's arms hold it (y, |z|): the middle of its end, given the tray bottom.
-func _attach(rest: Vector2) -> Vector2:
-	return Vector2(rest.x + TRAY.y * 0.5, rest.y)
-
-
-## A pivot for a parallel arm that carries the point `a` to `b` on a circle: on the
-## perpendicular bisector, below and inside.
-func _pivot_for(a: Vector2, b: Vector2) -> Vector2:
-	var mid := (a + b) * 0.5
-	var d := b - a
-	var perp := Vector2(-d.y, d.x).normalized()   # (y, z) rotated a quarter turn
-	if perp.x > 0.0:
-		perp = -perp
-	return mid + perp * d.length() * 0.55
+## A tray's way from `shut` to `open`: up past the hinge, round the turn, then out.
+func _path_for(shut: Vector2, open: Vector2) -> Curve2D:
+	var c := Curve2D.new()
+	c.bake_interval = 0.001
+	c.add_point(shut)
+	c.add_point(TURN[0], Vector2.ZERO, (TURN[1] - TURN[0]) * 0.67)
+	c.add_point(TURN[2], (TURN[1] - TURN[2]) * 0.67, (TURN[2] - TURN[1]) * 2.0)
+	c.add_point(open, Vector2(0.0, -(open.y - TURN[2].y) * 0.4))
+	return c
 
 
 ## A tray's place at opening fraction `f` (y of its bottom, |z| of its centre).
 func _tray_at(i: int, f: float) -> Vector2:
-	var shut := UPPER_SHUT if i in [FAR_UPPER, NEAR_UPPER] else LOWER_SHUT
-	var open := UPPER_OPEN if i in [FAR_UPPER, NEAR_UPPER] else LOWER_OPEN
-	var p: Vector2 = _pivots[i]
-	var a := _attach(shut) - p
-	var b := _attach(open) - p
-	var ang := lerp_angle(a.angle(), b.angle(), f)
-	var at := p + Vector2.from_angle(ang) * a.length()
-	return Vector2(at.x - TRAY.y * 0.5, at.y)
+	var c: Curve2D = _paths[i]
+	return c.sample_baked(c.get_baked_length() * f)
 
 
 static func _ease(x: float) -> float:
@@ -193,9 +187,8 @@ func _apply() -> void:
 		var at := _tray_at(i, f)
 		_trays[i].position = Vector3(0, at.x, sgn * at.y)
 		var hold := Vector2(at.x + TRAY.y * 0.5, at.y)
-		var p: Vector2 = _pivots[i]
 		for arm in _arms[i]:
-			var a := Vector3(arm.get_meta("x"), p.x, sgn * p.y)
+			var a := Vector3(arm.get_meta("x"), ARM_PIVOT.x, sgn * ARM_PIVOT.y)
 			var b := Vector3(arm.get_meta("x"), hold.x, sgn * hold.y)
 			arm.transform = Transform3D(Basis.looking_at(b - a, Vector3.RIGHT).scaled_local(Vector3(1, 1, a.distance_to(b))), (a + b) * 0.5)
 	# the pencil ring round the chosen compartment, the lure in it lifted and turning
