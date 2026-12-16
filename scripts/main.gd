@@ -131,7 +131,6 @@ func _ready() -> void:
 	view_label.add_theme_color_override("font_color", UiTheme.MUTED)
 	ui_root.add_child(view_label)
 	shop = ShopMenu.new()
-	shop.shop_name = "%s Bait Shack" % map_data.display_name
 	tackle = TackleMenu.new()
 	pack_menu = PackMenu.new()
 	fish_log = FishLogMenu.new()

@@ -34,13 +34,10 @@ func _run() -> void:
 	var fl = root.get_node("FishLog")
 	fl.mark_seen(&"black_crappie")
 	fl.record_catch(&"largemouth", 3.4, 17.5, "Texas-Rig Worm")
-	for t in main.shop.TABS.size():
-		main.shop.tab = t
-		main.shop.page = 0
-		main._open_menu(main.shop)
-		await _shot("shop_%d" % t)
-		main.shop.close()
-		await _f(3)
+	main._open_menu(main.shop)      # (tests/shop_shots.gd goes through the rest of the shop)
+	await _shot("shop")
+	main.shop.close()
+	await _f(3)
 	main._open_menu(main.tackle)
 	await _shot("tackle")
 	main.tackle.close()
