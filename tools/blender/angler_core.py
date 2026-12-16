@@ -176,30 +176,37 @@ def dq_skin(v, W, rigid):
     return np.einsum("nij,nj->ni", R, v) + t
 
 
+HAND_SIZE = 0.93         # hands against MakeHuman's own (its hands are large for a figure this small on screen)
+BACK = 0.035             # the whole body sits this far back, to split the gap between its shoulders and the Y Bot's
+
+
 def fit(base, v, rest):
     """Poses a shaped mesh onto the Y Bot's rest skeleton: `rest` is bone -> head (metres).
-    First every bone is stretched to the Y Bot's length (the spine is also sheared so its
-    joints land on the Y Bot's); then each bone turns to point the way the Y Bot's does
-    and moves to its joint, blended with dual quaternions so the shoulders, which turn
-    from MakeHuman's arms-down pose to a T-pose, keep their volume."""
+    The trunk, neck and head keep MakeHuman's own shape and posture: the body is only
+    scaled as a whole, so its shoulders stand at the Y Bot's height over the Y Bot's hips
+    (forcing its spine onto the Y Bot's slouched one gave a hollow chest, a hump and a
+    forward neck). The legs and arms are stretched to the Y Bot's lengths, turned to
+    point the way its bones do and moved to its joints, blended with dual quaternions
+    so the shoulders, which turn from arms-down to a T-pose, keep their volume. The
+    hands keep their natural size instead of growing to the Y Bot's long fingers."""
     v = v.copy()
-    ground = v[base.groups["joint-ground"]].mean(0)
-    v -= np.array([0.0, 0.0, ground[2]])
     J = {b: h for b, (h, t) in base.joints(v).items()}
-    s = rest[P + "Hips"][2] / J[P + "Hips"][2]
-    v *= s
-    J = {b: h * s for b, h in J.items()}
     Y = {b: np.array(rest[b]) for b in J}
-    S, J2, Rb = {}, {}, {}
+    arm = 0.5 * (J[P + "LeftArm"] + J[P + "RightArm"])
+    s = (Y[P + "LeftArm"][2] - Y[P + "Hips"][2]) / (arm[2] - J[P + "Hips"][2])
+    move = Y[P + "Hips"] - J[P + "Hips"] * s
+    move[0] = 0.0
+    move[1] = BACK - 0.5 * s * (arm[1] + J[P + "Hips"][1])
+    v = v * s + move
+    J = {b: h * s + move for b, h in J.items()}
+    S, J2, Rb, To = {}, {}, {}, {}
 
     def info(b):
         short = b[len(P):]
         key = short.replace("Left", "").replace("Right", "")
         side = "Left" if "Left" in short else ("Right" if "Right" in short else "")
         child = CHILD.get(key)
-        return short, (P + side + child) if child else None
-
-    order = []
+        return short, key, (P + side + child) if child else None
 
     def visit(b):
         if b in S:
@@ -209,21 +216,27 @@ def fit(base, v, rest):
             visit(parent)
             J2[b] = J2[parent] + S[parent] @ (J[b] - J[parent])
         else:
-            J2[b] = Y[b]
-        short, cb = info(b)
-        if short in ("Neck", "Head"):                      # the head rides on the neck as it is
-            S[b], Rb[b] = np.eye(3), np.eye(3)
-        elif cb is None:
+            J2[b] = J[b]
+        short, key, cb = info(b)
+        in_hand = "Hand" in key
+        if short in UPRIGHT:                               # the trunk and head stay as they are
+            S[b], Rb[b], To[b] = np.eye(3), np.eye(3), J2[b]
+            return
+        if cb is None:
             S[b], Rb[b] = S[parent], Rb[parent]
         else:
             dj, dy = J[cb] - J[b], Y[cb] - Y[b]
             lj, ly = np.linalg.norm(dj), np.linalg.norm(dy)
             d = dj / lj
-            if short in UPRIGHT:
-                S[b], Rb[b] = np.eye(3) + np.outer(dy - dj, d) / lj, np.eye(3)
+            if in_hand:
+                S[b] = np.eye(3) * (HAND_SIZE / s)
             else:
-                S[b], Rb[b] = np.eye(3) + (ly / lj - 1.0) * np.outer(d, d), _rot_between(dj, dy)
-        order.append(b)
+                S[b] = np.eye(3) + (ly / lj - 1.0) * np.outer(d, d)
+            Rb[b] = _rot_between(dj, dy)
+        if cb is None or (in_hand and key != "Hand"):      # fingers hang off the hand, not off the Y Bot's longer ones
+            To[b] = To[parent] + Rb[parent] @ (J2[b] - J2[parent])
+        else:
+            To[b] = Y[b]
 
     for b in base.bones:
         visit(b)
@@ -236,13 +249,7 @@ def fit(base, v, rest):
     none = base.w.sum(1) < 1e-6                      # (helper cubes: carried by nothing)
     v1[none] = v[none]
     # 2. turn and move
-    rigid = []
-    for b in base.bones:
-        short = b[len(P):]
-        to = Y[b]
-        if short == "Head":                              # stays on the neck
-            to = Y[P + "Neck"] + (J2[b] - J2[P + "Neck"])
-        rigid.append((Rb[b], to - Rb[b] @ J2[b]))
+    rigid = [(Rb[b], To[b] - Rb[b] @ J2[b]) for b in base.bones]
     out = dq_skin(v1, base.w, rigid)
     out[none] = v1[none]
     return out

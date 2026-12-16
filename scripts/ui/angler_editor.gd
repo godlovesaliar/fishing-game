@@ -1,7 +1,7 @@
 class_name AnglerEditor
 extends Control
 ## Create an Angler: a ruled card of choices on the left (body, build, skin, hair,
-## facial hair, hat, shirt, vest, jacket, bottoms) and the angler turning on the right.
+## facial hair, hat, shirt, vest, bottoms) and the angler turning on the right.
 ##
 ## Pad: Up / Down picks a row, Left / Right changes it, Square changes its colour,
 ## Triangle rolls a random angler, L1 / R1 (or the right stick) turns the angler, R3
@@ -72,17 +72,23 @@ func _build_preview() -> void:
 	env.environment = Environment.new()
 	env.environment.background_mode = Environment.BG_CLEAR_COLOR
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.environment.ambient_light_color = Color(0.78, 0.80, 0.86)
-	env.environment.ambient_light_energy = 0.65
+	# lit like the lake on a clear day (iso_world.gd): a warm sun over cool sky light, so
+	# the colours picked here are the ones seen in play
+	env.environment.ambient_light_color = Color(0.5, 0.62, 0.8)
+	env.environment.ambient_light_energy = 0.5
 	env.environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.environment.adjustment_enabled = true
+	env.environment.adjustment_saturation = 1.15
+	env.environment.adjustment_contrast = 1.06
 	_vp.add_child(env)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-38, 28, 0)
-	sun.light_energy = 1.1
+	sun.light_energy = 1.25
+	sun.light_color = Color(1.0, 0.95, 0.86)
 	_vp.add_child(sun)
 	var rim := DirectionalLight3D.new()
 	rim.rotation_degrees = Vector3(-20, 200, 0)
-	rim.light_energy = 0.35
+	rim.light_energy = 0.28
 	rim.light_color = Color(0.85, 0.9, 1.0)
 	_vp.add_child(rim)
 	_turntable = Node3D.new()

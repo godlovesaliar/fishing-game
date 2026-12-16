@@ -773,6 +773,7 @@ class Part:
         self.mat = mat
         self.v, self.w, self.f, self.fuv = [], [], [], []
         self.custom_normals = None
+        self.uv2 = None                                   # per vertex, for the game's shader (see under())
 
     def bone(self, name, x=1.0):
         w = np.zeros(len(self.B.base.bones))
@@ -848,6 +849,9 @@ class Part:
         uvl = me.uv_layers.new(name="UVMap")
         flat = np.array([c for uvs in self.fuv for c in uvs], dtype=np.float32)
         uvl.data.foreach_set("uv", flat.ravel())
+        if self.uv2 is not None:
+            l2 = me.uv_layers.new(name="UV2")
+            l2.data.foreach_set("uv", np.asarray(self.uv2, dtype=np.float32)[[v for f in self.f for v in f]].ravel())
         me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
         me.update()
         if self.custom_normals is not None:
@@ -1395,31 +1399,103 @@ def strip_points(strip, tube, m):
 
 # ---------------------------------------------------------------- more tops
 
+def spread(vals, hit, n=10):
+    """Fills texels no face covers from their covered neighbours (n texels out), so
+    the edges of the UV islands do not blend with nothing."""
+    vals = [v.copy() for v in vals]
+    hit = hit.copy()
+    for _ in range(n):
+        tot = np.zeros(hit.shape)
+        acc = [np.zeros_like(v) for v in vals]
+        for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+            h = np.roll(hit, (dy, dx), (0, 1))
+            tot += h
+            for a, v in zip(acc, vals):
+                a += np.roll(v, (dy, dx), (0, 1)) * (h[..., None] if v.ndim == 3 else h)
+        new = (~hit) & (tot > 0)
+        for a, v in zip(acc, vals):
+            v[new] = a[new] / (tot[new][..., None] if v.ndim == 3 else tot[new])
+        hit |= new
+    return vals
+
+
 def build_tank(B):
-    """A rib-knit tank top: the trunk's own surface with the neck and armholes cut out
-    of it by the texture, bound at the edges."""
-    t, fresh = texture("tank")
-    body, = strips(t, fresh, dict(h=1000, c0=0.93, c1=1.53, girth=1.0))
+    """A rib-knit tank top. It is the trunk's own skin grown outward (so it moves with
+    the body exactly and nothing pokes through), hanging straight where a body is
+    hollow below the chest; the neck, armholes and hem are cut out of it by the
+    texture, which is laid out like the skin's."""
+    base, T = B.base, B.torso
+    sz = B.rest[P + "LeftArm"][2]
+    arm = B.w_arm_l + B.w_arm_r
+    leg = B.w_leg_l + B.w_leg_r
+    t, fresh = texture("tank", SKIN_N)
     p = Part("Top_Tank", B, material("angler_tank", t))
-    m = 0.0075
-    rows = list(reversed(rolled(SHIRT_HEM, m, -1, loose=0.0055)))
-    rows += shirt_rows(SHIRT_HEM, 1.525, m, 0.0055, n=72)[1:]
-    wrap_sheet(p, B.torso, body, rows, 96, "trunk")
+    kept_ids = []
+    keep = [(f, ft) for f, ft in B.faces
+            if arm[f].mean() < 0.97 and B.v[f][:, 0].__abs__().mean() < 0.26 and B.w_head[f].mean() < 0.25 and leg[f].mean() < 0.8 and B.v[f][:, 2].mean() > SHIRT_HEM - 0.05]
+    used = sorted(set(i for f, _ in keep for i in f))
+    index = {v: n for n, v in enumerate(used)}
+    nr = _vertex_normals(B.v, B.faces)[used]
+    v0 = B.v[used]
+    # ironed: cloth does not follow every dimple
+    nb = [[] for _ in used]
+    for f, _ in keep:
+        for k in range(len(f)):
+            nb[index[f[k]]].append(index[f[(k + 1) % len(f)]])
+            nb[index[f[(k + 1) % len(f)]]].append(index[f[k]])
+    q = v0.copy()
+    for _ in range(14):
+        q = 0.5 * q + 0.5 * np.array([q[n].mean(0) if n else q[i] for i, n in enumerate(nb)])
+    out = np.einsum("ij,ij->i", q - v0, nr)
+    q = q + nr * np.maximum(0.0, 0.0015 - out)[:, None]            # never under the skin
+    z = v0[:, 2]
+    m = 0.0055
+    fold = ss(0.04, 0.30, arm[used])                        # by the armpit the skin bunches when the arm comes down
+    shell = q + nr * (m + 0.0045 * fold)[:, None]
+    # below the chest it hangs on the trunk's convex outline
+    cen = np.stack([np.interp(z, T.cs, T.cen[:, 0]), np.interp(z, T.cs, T.cen[:, 1])], 1)
+    du, dv = shell[:, 0] - cen[:, 0], shell[:, 1] - cen[:, 1]
+    r = np.hypot(du, dv)
+    a = np.arctan2(dv, du) / TAU
+    loose = 0.011 * ss(SHIRT_HEM + 0.11, SHIRT_HEM + 0.01, z)
+    r2 = np.maximum(r, T.radius(a, z) + m) + loose
+    k = ss(sz - 0.10, sz - 0.17, z)
+    k = np.maximum(k, ss(sz - 0.035, sz - 0.10, z) * ss(0.135, 0.095, np.abs(v0[:, 0])) * (v0[:, 1] < cen[:, 1])) * (r > 1e-4)   # and across the chest
+    scale = 1.0 + (r2 / np.maximum(r, 1e-4) - 1.0) * k
+    shell[:, 0], shell[:, 1] = cen[:, 0] + du * scale, cen[:, 1] + dv * scale
+    shell += nr * np.maximum(0.0, 0.004 + 0.0045 * fold - np.einsum("ij,ij->i", shell - v0, nr))[:, None]
+    p.v = list(shell)
+    p.w = [base.w[i] for i in used]
+    vt = base.vt
+    for f, ft in keep:
+        p.f.append(tuple(index[i] for i in f))
+        p.fuv.append([tuple(vt[k]) for k in ft])
     if fresh:
-        Pt = strip_points(body, B.torso, m)
-        X, Y, Z = np.abs(Pt[..., 0]), Pt[..., 1], Pt[..., 2]
-        sz = B.rest[P + "LeftArm"][2]
-        cy = np.interp(Z, B.torso.cs, B.torso.cen[:, 1])
-        front = Y < cy
-        arm_x = 0.120 + 0.10 * ss(sz - 0.03, sz - 0.125, Z)                 # armholes: deep, to under the arm
+        pos, hit, fid = raster(B)
+        X, Y, Z = np.abs(pos[..., 0]), pos[..., 1], pos[..., 2]
+        cy = np.interp(Z, T.cs, T.cen[:, 1])
+        front = ss(0.02, -0.02, Y - cy - 0.02)
+        arm_x = 0.128 + 0.10 * ss(sz - 0.03, sz - 0.125, Z)                 # armholes: deep, to under the arm
         cut = ss(-0.001, 0.001, X - arm_x) * ss(sz - 0.135, sz - 0.125, Z)
-        zn = np.where(front, sz - 0.075, sz - 0.012)                         # the scoop: lower in front
-        neck_w = 0.078 * np.sqrt(np.clip((Z - zn) / 0.055, 0.0, 1.0))
+        zn = (sz - 0.012) + (-0.075 + 0.012) * front                         # the scoop: lower in front
+        neck_w = 0.082 * np.sqrt(np.clip((Z - zn) / 0.055, 0.0, 1.0))
         cut = np.maximum(cut, ss(0.001, -0.001, X - neck_w) * (Z > zn))
-        body.shade(lambda A, C: 0.96 - 0.07 * (np.floor(A * 330) % 2))        # rib knit
-        body.shade(lambda A, C: 1.0 - 0.10 * (gs(wrap(A), 0, 0.05) + gs(wrap(A - 0.5), 0, 0.05)))
-        body.seam(0.0, SHIRT_HEM + 0.014, 1.0, SHIRT_HEM + 0.014, k=0.86, stitch=True, off=-0.004)
-        cut_edge(body, cut, 0.008, 0.82)
+        cut = np.maximum(cut, ss(0.001, -0.001, Z - SHIRT_HEM))
+        kept_ids = [fi for fi, (f, ft) in zip(B.face_ids, B.faces)
+                    if arm[f].mean() < 0.97 and np.abs(B.v[f][:, 0]).mean() < 0.26 and B.w_head[f].mean() < 0.25 and leg[f].mean() < 0.8 and B.v[f][:, 2].mean() > SHIRT_HEM - 0.05]
+        cut = np.maximum(cut, ~np.isin(fid, kept_ids))                        # (the game also hides the skin wherever this texture is not cut)
+        cut = np.where(hit, cut, 0.0)
+        ang = np.arctan2(Y - cy, pos[..., 0]) / TAU
+        rgb = t.a
+        rgb *= (0.97 - 0.06 * (np.floor(ang * 150) % 2))[..., None]           # rib knit
+        rgb *= (1.0 - 0.08 * (gs(wrap(ang), 0, 0.05) + gs(wrap(ang - 0.5), 0, 0.05)))[..., None]
+        near = blur2(np.clip(cut, 0, 1), 5.0)
+        rgb *= (1.0 - 0.18 * ss(0.02, 0.30, near) * (1 - cut))[..., None]     # binding along the cut edges
+        rgb *= (1.0 - 0.14 * gs(Z, SHIRT_HEM + 0.014, 0.0012))[..., None]
+        al = TINT * (1.0 - np.clip(cut, 0, 1))
+        rgb2, al2 = spread([rgb, al], hit, 12)
+        t.a[:] = rgb2
+        t.m[:] = al2
         t.grain(0.04, 6)
     return p
 
@@ -2558,6 +2634,20 @@ def main(keys=None, do_export=True, parts=None):
     return arm, built
 
 
+def under(build):
+    """A top that can be worn under something: its second UV set tells the game's shader
+    which of it to drop there (u: 1 at the neck, which a closed jacket still shows;
+    v: half its height, so a bib can hide the tails it would otherwise poke through)."""
+    def f(B):
+        p = build(B)
+        v = np.array(p.v)
+        sz = B.rest[P + "LeftArm"][2]
+        neck = ss(0.125, 0.105, np.abs(v[:, 0])) * ss(sz - 0.03, sz - 0.01, v[:, 2])
+        p.uv2 = np.stack([neck, v[:, 2] * 0.5], 1)
+        return p
+    return f
+
+
 PARTS = [
     lambda B: build_skin(B, "Head"), lambda B: build_skin(B, "Torso"), lambda B: build_skin(B, "Arms"),
     lambda B: build_skin(B, "Forearms"), lambda B: build_skin(B, "Hands"), lambda B: build_skin(B, "Legs"), build_eyes, build_brows,
@@ -2566,7 +2656,7 @@ PARTS = [
     lambda B: build_hair_ponytail(B, True), lambda B: build_hair_bun(B, True),
     build_beard_stubble, build_beard_moustache, build_beard_goatee, build_beard_full,
     build_cap, build_cap_back, build_bucket, build_beanie,
-    build_tank, build_tee, build_longsleeve, build_flannel,
+    under(build_tank), under(build_tee), under(build_longsleeve), under(build_flannel),
     build_vest, build_jacket,
     build_pants, build_shorts, build_waders, build_overalls,
     build_boots,

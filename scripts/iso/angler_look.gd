@@ -9,7 +9,7 @@ extends RefCounted
 ##   {"body": "m", "build": "normal", "skin": "Fair", "hair": "Short", "hair_color": "Brown",
 ##    "beard": "Stubble", "hat": "Cap", "hat_color": "Red", "top": "Flannel", "top_color": "Red",
 ##    "vest": "", "vest_color": "Khaki", "jacket": "", "jacket_color": "Green",
-##    "bottom": "Waders", "bottom_color": "Olive"}
+##    "bottom": "Pants", "bottom_color": "Jeans"}
 ## Styles are the model's mesh variants (Hat_CapBack -> "CapBack"), "" for none.
 
 const SAVE_PATH := "user://angler.json"
@@ -27,12 +27,14 @@ const ROWS := [
 	{"key": "hat", "label": "Hat", "color": "hat_color", "options": [["", "None"], ["Cap", "Ball cap"], ["CapBack", "Backward cap"], ["Bucket", "Fisherman's"], ["Beanie", "Beanie"]]},
 	{"key": "top", "label": "Shirt", "color": "top_color", "options": [["Tank", "Tank top"], ["Tee", "T-shirt"], ["Flannel", "Flannel"], ["LongSleeve", "Long sleeve"]]},
 	{"key": "vest", "label": "Vest", "color": "vest_color", "options": [["", "None"], ["Fishing", "Fishing vest"]]},
-	{"key": "jacket", "label": "Jacket", "color": "jacket_color", "options": [["", "None"], ["Rain", "Rain jacket"]]},
-	{"key": "bottom", "label": "Bottoms", "color": "bottom_color", "options": [["Pants", "Pants"], ["Shorts", "Shorts"], ["Waders", "Waders"], ["Overalls", "Overalls"]]},
+	{"key": "bottom", "label": "Bottoms", "color": "bottom_color", "options": [["Pants", "Pants"], ["Shorts", "Shorts"], ["Overalls", "Overalls"]]},
 ]
+## Waders and the rain jacket are gear, bought and put on in play, not picked here: the
+## model takes them as `worn` (AnglerModel.apply, Angler.restyle), laid over the look.
+const GEAR := {"bottom": ["Waders"], "jacket": ["Rain"]}
 
 ## Colours multiply the model's light neutral textures (1, 1, 1 leaves a texture as painted).
-const SKIN := {"Light": Color(1.06, 1.0, 0.97), "Fair": Color(1.0, 1.0, 1.0), "Tan": Color(0.88, 0.76, 0.66),
+const SKIN := {"Light": Color(1.0, 0.93, 0.90), "Fair": Color(0.93, 0.86, 0.81), "Tan": Color(0.88, 0.76, 0.66),
 	"Brown": Color(0.66, 0.52, 0.42), "Dark": Color(0.44, 0.34, 0.28)}
 const HAIR := [["Brown", Color(0.47, 0.32, 0.21)], ["Black", Color(0.17, 0.14, 0.13)], ["Blonde", Color(1.0, 0.86, 0.58)],
 	["Red", Color(0.80, 0.38, 0.20)], ["Gray", Color(0.84, 0.83, 0.82)]]
@@ -61,7 +63,7 @@ const CLOTH := {
 const DEFAULT := {"body": "m", "build": "normal", "skin": "Fair", "hair": "Short", "hair_color": "Brown",
 	"beard": "Stubble", "hat": "Cap", "hat_color": "Red", "top": "Flannel", "top_color": "Red",
 	"vest": "", "vest_color": "Khaki", "jacket": "", "jacket_color": "Green",
-	"bottom": "Waders", "bottom_color": "Olive"}
+	"bottom": "Pants", "bottom_color": "Jeans"}
 
 static var _current := {}
 
@@ -108,6 +110,19 @@ static func complete(look: Dictionary) -> Dictionary:
 			var names := color_names(row.color, out)
 			if not names.is_empty() and not names.has(out[row.color]):
 				out[row.color] = names[0]
+	return out
+
+
+## The look with gear put on over it: `worn` is e.g. {"bottom": "Waders", "jacket": "Rain"},
+## with "bottom_color" / "jacket_color" if the gear has a colour of its own.
+static func dressed(look: Dictionary, worn: Dictionary) -> Dictionary:
+	var out := complete(look)
+	for k in GEAR:
+		if GEAR[k].has(String(worn.get(k, ""))):
+			out[k] = String(worn[k])
+			var names := color_names(k + "_color", out)
+			var c := String(worn.get(k + "_color", ""))
+			out[k + "_color"] = c if names.has(c) else names[0]
 	return out
 
 
@@ -169,8 +184,6 @@ static func random(rng: RandomNumberGenerator) -> Dictionary:
 		out[r.key] = r.options[rng.randi() % r.options.size()][0]
 	if out.body == "f" and rng.randf() < 0.9:
 		out.beard = ""
-	if rng.randf() < 0.6:
-		out.jacket = ""
 	if rng.randf() < 0.5:
 		out.vest = ""
 	out = complete(out)
