@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="LureData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/lure_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"squarebill_crank"
+display_name = "Squarebill Crank"
+description = "Floats at rest, dives to about 2 m when reeled. Bounces off rocks like a fleeing crawfish. Treble hooks snag in weeds."
+price = 8
+pack_count = 1
+size = "small"
+depth_zone = "mid"
+action = "wobble"
+color_tag = "natural"
+prey = "crawfish"
+weedless = false
+hook = "treble"
+weight_oz = 0.31
+sink_rate = -0.35
+buoyant = true
+dive_depth_m = 2.2
+reel_lift = 0.0
+color_a = Color(0.7, 0.4, 0.2, 1)
+color_b = Color(0.9, 0.6, 0.3, 1)

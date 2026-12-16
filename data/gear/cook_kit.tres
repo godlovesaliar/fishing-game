@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="GearData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/gear_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"cook_kit"
+display_name = "Cook Kit"
+description = "A pan, a grate and a spatula. Cook the fish you keep over the fire to be well fed."
+category = "camp"
+price = 20
+consumable = false
+pack_count = 1
+starter = false

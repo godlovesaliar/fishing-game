@@ -1,0 +1,462 @@
+extends Node
+## Cash, gear, tackle box and save/load.
+
+signal cash_changed(cash: int)
+signal tackle_changed
+signal equipment_changed
+signal creel_changed
+
+const SAVE_PATH := "user://save.json"
+## Tests run with their own save so they never touch the player's.
+var save_path := "user://test_save.json" if OS.get_cmdline_args().has("-s") or OS.get_cmdline_args().has("--script") else SAVE_PATH
+const START_CASH := 40
+## The main menu shows when the game starts (and after "Main menu" in the pause
+## menu); never in the headless tests.
+var _is_test: bool = OS.get_cmdline_args().has("-s") or OS.get_cmdline_args().has("--script")
+var show_title := not _is_test
+## Free Fish: the same save (gear, cash, fish log), with energy and hunger off. The
+## career's own energy and hunger setting is what goes in the save.
+var free_fish := false
+var career_camp_enabled := true
+## Lakes the player can pick in Free Fish.
+var unlocked_maps: Array[StringName] = [&"turner_pond"]
+const CREEL_LIMIT := 8
+
+var cash: int = START_CASH
+var owned_rods: Array[StringName] = [&"medium_spinning"]
+var rod_lines: Dictionary = {&"medium_spinning": &"mono_6"}   # rod id -> line id
+var equipped_rod: StringName = &"medium_spinning"
+var equipped_lure: StringName = &"nightcrawlers"
+var tackle: Dictionary = {&"nightcrawlers": 12, &"inline_spinner": 2, &"texas_worm": 5}
+var bobber_depth_m: float = 1.5
+## Drag as a fraction of line strength. Above 1.0 the line can snap on a surge.
+var drag: float = 0.7
+var creel: Array = []   # {species, weight, length, lure}
+var map_id: StringName = &"turner_pond"
+var owned_reels: Array[StringName] = [&"basic_spinning"]
+var rod_reels: Dictionary = {&"medium_spinning": &"basic_spinning"}   # rod id -> reel id
+var gear: Dictionary = {&"tent": 1}   # gear id -> count (1 for owned items, packs for leaders)
+var headlamp_on := true    # the headlamp lights up at night when you own one
+var use_leader := false               # tie on a wire leader (uses one when the lure is lost)
+## Line on the reel (Booker's design, 2026-12-13): each reel and line holds so much
+## (ReelView.capacity_for); casts, fish and snags wear the line near the knot, which
+## makes it weaker until you retie; every retie or lure change cuts a little off, and
+## break-offs take more, until the spool is short and wants respooling from a roll.
+const ROLL_M := 150.0          # one roll of line spools a reel two or three times
+const RETIE_CUT_M := 0.6       # line cut off by a retie (or a lure change)
+const RETIE_MIN := 2.0         # game minutes a retie takes
+const RESPOOL_MIN := 10.0
+const BREAK_LOSS_M := 2.0      # line lost when it parts (snag, snap, bite-off)
+const BRAID_WEAR := 1.5        # braid wears faster
+var rod_spooled: Dictionary = {}   # rod id -> metres of line on its reel
+var rod_knot: Dictionary = {}      # rod id -> 0..1 health of the line at the knot
+var line_rolls: Dictionary = {}    # line id -> metres left on rolls you own
+## Junk pulled out of the pond (ids from the layout's "# spot wjunk_*" lines): cleaning up the lake.
+var junk_cleaned: Array = []
+var finds: Array = []             # things picked up around the lakes (the shed antler...)
+const STALE_AFTER_MIN := 1440.0       # a day without a cooler and kept fish lose value
+const STALE_MULT := 0.6
+
+# Recent loud noise (outboard) in overworld coordinates, for spooking.
+var _noise: Array = []   # {pos: Vector2, t: float}
+var _time := 0.0
+
+
+func _process(delta: float) -> void:
+	_time += delta
+	while not _noise.is_empty() and _time - float(_noise[0].t) > 20.0:
+		_noise.pop_front()
+
+
+func rod() -> RodData:
+	return DB.rod(equipped_rod)
+
+
+func line() -> LineData:
+	return DB.line(rod_lines.get(equipped_rod, &"mono_6"))
+
+
+func reel() -> ReelData:
+	var id: StringName = rod_reels.get(equipped_rod, &"")
+	var r := DB.reel(id)
+	return r if r else DB.basic_reel(rod().rod_type)
+
+
+func line_capacity(rod_id: StringName = equipped_rod) -> float:
+	var r := DB.reel(rod_reels.get(rod_id, &""))
+	if r == null:
+		var rd := DB.rod(rod_id)
+		r = DB.basic_reel(rd.rod_type if rd else "spinning")
+	return ReelView.capacity_for(r, DB.line(rod_lines.get(rod_id, &"mono_6")))
+
+
+## Metres of line on the equipped rod's reel.
+func spooled_m() -> float:
+	# (never more than the reel holds: saves from before the capacities were cut to pond
+	# scale carry 150+ m, which kept the spool looking full whatever was out)
+	return minf(float(rod_spooled.get(equipped_rod, line_capacity())), line_capacity())
+
+
+## 0..1: how sound the line is at the knot (1 fresh, after a retie).
+func knot() -> float:
+	return float(rod_knot.get(equipped_rod, 1.0))
+
+
+## The line's working strength: worn line near the knot breaks sooner.
+func line_strength_lb() -> float:
+	return line().strength_lb * lerpf(0.55, 1.0, knot())
+
+
+func wear_line(amount: float) -> void:
+	if line().line_type == "braid":
+		amount *= BRAID_WEAR
+	rod_knot[equipped_rod] = clampf(knot() - amount, 0.0, 1.0)
+
+
+func cut_line(m: float) -> void:
+	rod_spooled[equipped_rod] = maxf(0.0, spooled_m() - m)
+
+
+## Cut back the worn line and tie on again: costs a little line and a few minutes.
+func retie() -> void:
+	cut_line(RETIE_CUT_M)
+	rod_knot[equipped_rod] = 1.0
+	WorldClock.minutes += RETIE_MIN
+	equipment_changed.emit()
+
+
+func can_respool() -> bool:
+	return float(line_rolls.get(line().id, 0.0)) >= line_capacity() - 0.5
+
+
+## Strip the reel and fill it again from a roll of the same line.
+func respool() -> bool:
+	if not can_respool():
+		return false
+	line_rolls[line().id] = float(line_rolls[line().id]) - line_capacity()
+	rod_spooled[equipped_rod] = line_capacity()
+	rod_knot[equipped_rod] = 1.0
+	WorldClock.minutes += RESPOOL_MIN
+	equipment_changed.emit()
+	return true
+
+
+func reel_speed() -> float:
+	return rod().reel_speed * reel().retrieve_mult
+
+
+func has_gear(id: StringName) -> bool:
+	return int(gear.get(id, 0)) > 0
+
+
+func leader_on() -> bool:
+	return use_leader and has_gear(&"wire_leader")
+
+
+func buy_gear(id: StringName) -> bool:
+	var g: GearData = DB.gear.get(id)
+	if g == null or (not g.consumable and has_gear(id)) or not spend(g.price):
+		return false
+	gear[id] = int(gear.get(id, 0)) + g.pack_count
+	if id == &"wire_leader":
+		use_leader = true
+	equipment_changed.emit()
+	return true
+
+
+## Buys a reel and puts it on the equipped rod (it must match the rod's type).
+func buy_reel(id: StringName) -> bool:
+	var r := DB.reel(id)
+	if r == null or r.reel_type != rod().rod_type:
+		return false
+	if not id in owned_reels:
+		if not spend(r.price):
+			return false
+		owned_reels.append(id)
+	rod_reels[equipped_rod] = id
+	equipment_changed.emit()
+	return true
+
+
+func lure() -> LureData:
+	return DB.lure(equipped_lure)
+
+
+func lure_count(id: StringName) -> int:
+	return int(tackle.get(id, 0))
+
+
+func add_cash(n: int) -> void:
+	cash += n
+	cash_changed.emit(cash)
+
+
+func spend(n: int) -> bool:
+	if cash < n:
+		return false
+	cash -= n
+	cash_changed.emit(cash)
+	return true
+
+
+func add_tackle(id: StringName, n: int) -> void:
+	tackle[id] = lure_count(id) + n
+	tackle_changed.emit()
+
+
+## Uses up one of a lure or bait. Picks something else if it runs out.
+## The line parted (snap, snag, cut, bite-off): the lure goes, and the leader with it.
+func lose_rig(id: StringName) -> void:
+	cut_line(BREAK_LOSS_M)
+	rod_knot[equipped_rod] = 1.0   # (the new lure goes on with a fresh knot)
+	consume(id)
+	if leader_on():
+		gear[&"wire_leader"] = int(gear[&"wire_leader"]) - 1
+		equipment_changed.emit()
+
+
+func consume(id: StringName) -> void:
+	tackle[id] = maxi(0, lure_count(id) - 1)
+	if tackle[id] == 0:
+		tackle.erase(id)
+		if equipped_lure == id:
+			var left := tackle.keys()
+			if not left.is_empty():
+				equipped_lure = left[0]
+			equipment_changed.emit()
+	tackle_changed.emit()
+
+
+func equip_lure(id: StringName) -> void:
+	if lure_count(id) > 0:
+		if id != equipped_lure:
+			retie()   # changing lures means cutting the old one off and tying on again
+		equipped_lure = id
+		var l := DB.lure(id)
+		if l and l.uses_bobber:
+			bobber_depth_m = l.default_bobber_depth_m
+		equipment_changed.emit()
+
+
+func equip_rod(id: StringName) -> void:
+	if id in owned_rods:
+		equipped_rod = id
+		equipment_changed.emit()
+
+
+func buy_rod(id: StringName) -> bool:
+	var r := DB.rod(id)
+	if r == null or id in owned_rods or not spend(r.price):
+		return false
+	owned_rods.append(id)
+	if not rod_lines.has(id):
+		rod_lines[id] = &"mono_6"
+	var basic := DB.basic_reel(r.rod_type)   # every rod comes with a basic reel
+	if basic:
+		if not basic.id in owned_reels:
+			owned_reels.append(basic.id)
+		rod_reels[id] = basic.id
+	equipped_rod = id
+	equipment_changed.emit()
+	return true
+
+
+## Buys a roll of line. A different line than the reel has goes straight on (the old
+## line is stripped off and lost); the same line just adds the roll for respooling.
+func spool_line(line_id: StringName) -> bool:
+	var l := DB.line(line_id)
+	if l == null or not spend(l.price):
+		return false
+	line_rolls[line_id] = float(line_rolls.get(line_id, 0.0)) + ROLL_M
+	if rod_lines.get(equipped_rod, &"mono_6") != line_id:
+		rod_lines[equipped_rod] = line_id
+		var cap := line_capacity()
+		line_rolls[line_id] = float(line_rolls[line_id]) - cap
+		rod_spooled[equipped_rod] = cap
+		rod_knot[equipped_rod] = 1.0
+	equipment_changed.emit()
+	return true
+
+
+func set_drag(v: float) -> void:
+	drag = clampf(v, 0.2, 1.3)
+	equipment_changed.emit()
+
+
+func fish_value(species: FishSpecies, weight: float) -> int:
+	return maxi(1, int(round(species.price_per_lb * weight + 1.0)))
+
+
+## Value of one kept fish: fish more than a day old sell for less unless you carry a cooler.
+func creel_fish_value(c: Dictionary) -> int:
+	var sp: FishSpecies = DB.species.get(StringName(c.species))
+	if sp == null:
+		return 0
+	var v := fish_value(sp, float(c.weight))
+	if not has_gear(&"cooler") and Camp.now_abs() - float(c.get("caught_at", Camp.now_abs())) > STALE_AFTER_MIN:
+		v = maxi(1, int(round(v * STALE_MULT)))
+	return v
+
+
+func add_to_creel(c: Dictionary) -> bool:
+	if creel.size() >= CREEL_LIMIT:
+		return false
+	if not c.has("caught_at"):
+		c["caught_at"] = Camp.now_abs()
+	creel.append(c)
+	creel_changed.emit()
+	return true
+
+
+func creel_value() -> int:
+	var total := 0
+	for c in creel:
+		total += creel_fish_value(c)
+	return total
+
+
+func sell_creel() -> int:
+	var v := creel_value()
+	creel.clear()
+	add_cash(v)
+	creel_changed.emit()
+	return v
+
+
+func add_noise(pos: Vector2) -> void:
+	if not _noise.is_empty() and Vector2(_noise[-1].pos).distance_to(pos) < 24.0 and _time - float(_noise[-1].t) < 1.0:
+		return
+	_noise.append({"pos": pos, "t": _time})
+
+
+## 0..1 how recently a loud motor ran near this overworld point.
+func noise_near(pos: Vector2, radius: float = 96.0) -> float:
+	var best := 0.0
+	for n in _noise:
+		var d: float = Vector2(n.pos).distance_to(pos)
+		if d < radius:
+			var age: float = _time - float(n.t)
+			best = maxf(best, (1.0 - d / radius) * (1.0 - age / 20.0))
+	return clampf(best, 0.0, 1.0)
+
+
+func save_game() -> void:
+	var data := {
+		"version": 1,
+		"cash": cash,
+		"owned_rods": owned_rods.map(func(x): return String(x)),
+		"rod_lines": _keys_to_str(rod_lines),
+		"equipped_rod": String(equipped_rod),
+		"equipped_lure": String(equipped_lure),
+		"tackle": _keys_to_str(tackle),
+		"bobber_depth_m": bobber_depth_m,
+		"drag": drag,
+		"creel": creel,
+		"day": WorldClock.day,
+		"minutes": WorldClock.minutes,
+		"weather": String(WorldClock.weather),
+		"log": FishLog.to_dict(),
+		"owned_reels": owned_reels.map(func(x): return String(x)),
+		"rod_reels": _keys_to_str(rod_reels),
+		"gear": _keys_to_str(gear),
+		"use_leader": use_leader,
+		"headlamp_on": headlamp_on,
+		"rod_spooled": _keys_to_str(rod_spooled),
+		"rod_knot": _keys_to_str(rod_knot),
+		"line_rolls": _keys_to_str(line_rolls),
+		"camp": Camp.to_dict(),
+		"home": HomeBase.to_dict(),
+		"junk_cleaned": junk_cleaned,
+		"finds": finds,
+	}
+	if free_fish:
+		data.camp["enabled"] = career_camp_enabled
+	var f := FileAccess.open(save_path, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(data, "  "))
+
+
+func load_game() -> bool:
+	if not FileAccess.file_exists(save_path):
+		return false
+	var txt := FileAccess.get_file_as_string(save_path)
+	var data = JSON.parse_string(txt)
+	if typeof(data) != TYPE_DICTIONARY:
+		return false
+	cash = int(data.get("cash", START_CASH))
+	owned_rods.clear()
+	for r in data.get("owned_rods", ["medium_spinning"]):
+		owned_rods.append(StringName(r))
+	rod_lines = _keys_to_sn(data.get("rod_lines", {}), true)
+	equipped_rod = StringName(data.get("equipped_rod", "medium_spinning"))
+	equipped_lure = StringName(data.get("equipped_lure", "nightcrawlers"))
+	tackle = _keys_to_sn(data.get("tackle", {}), false)
+	for k in tackle:
+		tackle[k] = int(tackle[k])
+	bobber_depth_m = float(data.get("bobber_depth_m", 1.5))
+	drag = float(data.get("drag", 0.7))
+	creel = data.get("creel", [])
+	WorldClock.day = int(data.get("day", 1))
+	WorldClock.minutes = float(data.get("minutes", 360.0))
+	WorldClock.weather = StringName(data.get("weather", "overcast"))
+	FishLog.from_dict(data.get("log", {}))
+	owned_reels.clear()
+	for r in data.get("owned_reels", ["basic_spinning"]):
+		owned_reels.append(StringName(r))
+	rod_reels = _keys_to_sn(data.get("rod_reels", {"medium_spinning": "basic_spinning"}), true)
+	gear = _keys_to_sn(data.get("gear", {"tent": 1}), false)
+	for k in gear:
+		gear[k] = int(gear[k])
+	use_leader = bool(data.get("use_leader", false))
+	headlamp_on = bool(data.get("headlamp_on", true))
+	rod_spooled = _keys_to_sn(data.get("rod_spooled", {}), false)
+	rod_knot = _keys_to_sn(data.get("rod_knot", {}), false)
+	line_rolls = _keys_to_sn(data.get("line_rolls", {}), false)
+	for d in [rod_spooled, rod_knot, line_rolls]:
+		for k in d:
+			d[k] = float(d[k])
+	Camp.from_dict(data.get("camp", {}))
+	HomeBase.from_dict(data.get("home", {}))
+	junk_cleaned = Array(data.get("junk_cleaned", []))
+	finds = Array(data.get("finds", []))
+	cash_changed.emit(cash)
+	tackle_changed.emit()
+	equipment_changed.emit()
+	creel_changed.emit()
+	return true
+
+
+func clean_junk(id: String) -> void:
+	if not junk_cleaned.has(id):
+		junk_cleaned.append(id)
+
+
+func new_game() -> void:
+	if FileAccess.file_exists(save_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
+
+
+## Back to a fresh start in memory (after new_game() removes the file): every
+## script variable of these autoloads goes back to its starting value.
+func reset_progress() -> void:
+	for n in [self, Camp, HomeBase, FishLog, WorldClock]:
+		var fresh: Object = n.get_script().new()
+		for p in n.get_script().get_script_property_list():
+			if p.usage & PROPERTY_USAGE_SCRIPT_VARIABLE:
+				var v = fresh.get(p.name)
+				n.set(p.name, v.duplicate(true) if (v is Array or v is Dictionary) else v)
+		fresh.free()
+
+
+func _keys_to_str(d: Dictionary) -> Dictionary:
+	var out := {}
+	for k in d:
+		out[String(k)] = String(d[k]) if d[k] is StringName else d[k]
+	return out
+
+
+func _keys_to_sn(d: Dictionary, values_too: bool) -> Dictionary:
+	var out := {}
+	for k in d:
+		out[StringName(k)] = StringName(d[k]) if values_too else d[k]
+	return out

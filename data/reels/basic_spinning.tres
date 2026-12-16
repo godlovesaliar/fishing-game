@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ReelData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/reel_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"basic_spinning"
+display_name = "Basic Spinning Reel"
+description = "A plain spinning reel that comes with any spinning rod. The drag is a bit jumpy."
+reel_type = "spinning"
+price = 0
+retrieve_mult = 1.0
+drag_quality = 0.35
+basic = true

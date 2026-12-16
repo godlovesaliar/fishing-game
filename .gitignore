@@ -1,0 +1,18 @@
+# Godot 4
+.godot/
+/android/
+export/
+*.tmp
+
+# test output
+tests/screenshots/
+
+# native build output
+native/build/
+native/.sconsign.dblite
+
+# Godot editor copy of the native extension while it is loaded
+addons/dualsense_fx/bin/~*
+
+# Python
+__pycache__/

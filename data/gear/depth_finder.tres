@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="GearData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/gear_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"depth_finder"
+display_name = "Depth Finder"
+description = "A little sonar on the boat. Shows the depth and bottom cover under you, and where your cast will land."
+category = "electronics"
+price = 75
+consumable = false
+pack_count = 1
+starter = false

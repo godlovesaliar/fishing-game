@@ -1,0 +1,9 @@
+[configuration]
+
+entry_symbol = "dualsense_fx_init"
+compatibility_minimum = "4.7"
+reloadable = false
+
+[libraries]
+
+windows.x86_64 = "res://addons/dualsense_fx/bin/dualsense_fx.windows.x86_64.dll"

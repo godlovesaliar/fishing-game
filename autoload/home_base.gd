@@ -1,0 +1,703 @@
+extends Node
+## The home base loop (Booker, 2026-12-14): camp anywhere, gather what the pond gives you,
+## build a fire ring and work a tent up into a cabin, haul junk to the dumpster, and over
+## the long run bring the water back from polluted red-brown to clear blue.
+##
+##  - Stones lie along the shore and in the clearings (they don't come back). Sticks fall
+##    in the woods; a fresh lot turns up every day. Both go in your pack.
+##  - The wood axe is stuck in a stump at the island's old fire ring. With it you can fell
+##    trees (they leave a stump and two logs to carry) and cut out the culvert jam.
+##  - Eight stones make a fire ring anywhere you can camp (the island keeps its own).
+##    Sticks or a log keep a fire going; cooking wants a fire.
+##  - "Make home" at your camp starts a woodpile there; what you carry goes on the pile
+##    when you come home, and the pile builds the tent up: platform, shack, cabin.
+##  - Junk you reel in or pick up goes in your haul until you dump it in the dumpster by
+##    the bait shack. Dumped junk and a clear culvert are what the cleanup counts, and the
+##    water comes back a little each day toward how much of it you've done.
+##
+## Positions are in map tiles (the 3D world's x, z). Any sentence the player reads is
+## Booker's to write: those sit in TEXT as placeholders.
+
+signal changed          # pack, haul, pile, home or fire
+signal world_changed    # something in the world appeared or went (pickups, trees, buildings)
+signal water_changed    # the pond's health moved
+signal milestone(text: String)   # the water reached the next stage of clean
+
+const CARRY := {"stones": 12, "sticks": 12, "logs": 3}
+const RING_STONES := 8
+const FIRE_STICKS := 3
+const STICK_HOURS := 2.0        # a fire of sticks
+const LOG_HOURS := 5.0          # each log on the fire
+const HAUL_MAX := 6             # pieces of junk you can carry to the dumpster
+const LOGS_PER_TREE := 2
+const STICKS_PER_TREE := 2
+const CHOP_MIN := 30.0          # game minutes to fell a tree
+const CULVERT_MIN := 120.0
+const REACH := 0.9              # tiles: how close you stand to pick something up
+const TREE_REACH := 1.1
+const DUMP_REACH := 1.7
+const CULVERT_REACH := 2.4
+## The tent, then what you build up from it (labels only). Each step is built at home
+## from your pack and the woodpile; "sleep" multiplies the energy a night gives back.
+const LEVELS := [
+	{"name": "Tent", "logs": 0, "sticks": 0, "stones": 0, "hours": 0.0, "sleep": 1.0},
+	{"name": "Platform", "logs": 4, "sticks": 4, "stones": 0, "hours": 2.0, "sleep": 1.15},
+	{"name": "Shack", "logs": 8, "sticks": 8, "stones": 0, "hours": 4.0, "sleep": 1.3},
+	{"name": "Cabin", "logs": 12, "sticks": 0, "stones": 12, "hours": 8.0, "sleep": 1.6},
+]
+## How the cleanup adds up (to 1.0), and how fast the water follows: a day's worth.
+const W_WATER := 0.5
+const W_SHORE := 0.2
+const W_CULVERT := 0.3
+const HEAL_PER_DAY := 0.12
+## Turner Pond's water, polluted (a stained red-brown) and clean (clear blue). The map's
+## own clarity is the polluted one.
+const POLLUTED_SHALLOW := Color(0.64, 0.45, 0.28)
+const POLLUTED_DEEP := Color(0.55, 0.32, 0.17)
+const CLEAN_SHALLOW := Color(0.34, 0.52, 0.58)
+const CLEAN_DEEP := Color(0.09, 0.22, 0.33)
+const CLEAN_CLARITY := 0.75
+const CLEAN_OPACITY := 0.72
+
+## Lines with voice are Booker's to write; these stand in until then.
+const TEXT := {
+	"cleanup": "[Booker: what's wrong with the pond, and that cleaning it up brings it back]",
+	"axe_hint": "[Booker: a hint that someone left an axe out on the island]",
+	"culvert": "[Booker: the Shawmut culvert is choked and the pond can't flush]",
+	"home": "[Booker: line when you make this spot home]",
+	"built": "[Booker: line when a new stage of the home is finished]",
+	"water_1": "[Booker: the water's a little less brown today]",
+	"water_2": "[Booker: halfway: you can see down a ways now]",
+	"water_3": "[Booker: the pond is nearly clear]",
+	"water_4": "[Booker: the pond runs clear and blue again]",
+}
+
+# --- what you carry
+var pack := {"stones": 0, "sticks": 0, "logs": 0}
+var has_axe := false
+var haul: Array = []            # {id, kind}: junk on its way to the dumpster
+# --- home
+var home_tile := Vector2i(-1, -1)
+var home_level := 0             # LEVELS index; 0 is just the tent and woodpile
+var pile := {"stones": 0, "sticks": 0, "logs": 0}
+var rings: Array = []           # Vector2i: fire rings you built
+var fire_tile := Vector2i(-1, -1)
+var fire_until := -1.0          # absolute game minute the fire burns down
+# --- the world
+var taken: Array = []           # ids of stones, shore junk and the axe you picked up
+var sticks_taken: Array = []    # today's sticks you picked up
+var sticks_day := -1
+var felled: Array = []          # [x, z] of trees you cut down (the stump stays)
+var dropped: Array = []         # {id, kind, x, y}: logs by a stump, junk set down on a bank
+var dumped: Array = []          # junk ids in the dumpster
+var culvert_clear := false
+var health := 0.0               # 0 polluted .. 1 clear, as the water looks now
+var _health_day := -1
+var _next_drop := 0
+
+# --- built from the map (setup)
+var map: LakeMap
+var stones: Array = []          # {id, pos, n}
+var sticks: Array = []          # {id, pos, n} (today's)
+var shore_junk: Array = []      # {id, pos, kind, yaw}
+var water_junk_total := 0
+var axe_pos := Vector2.INF
+var dumpster_pos := Vector2.INF
+var culvert_pos := Vector2.INF
+var premade_rings: Array = []   # Vector2i: the island's old fire ring
+## Set by the 3D world: nearest standing tree to a point (Vector2.INF if none within
+## reach), and cutting one down.
+var tree_near: Callable
+var tree_fell: Callable
+
+
+func _ready() -> void:
+	WorldClock.day_changed.connect(_on_day)
+
+
+## Reads the map: the stones, sticks and junk lying about, the dumpster, the axe stump,
+## the culvert jam, and which campsite is the island's.
+func setup(m: LakeMap) -> void:
+	map = m
+	stones.clear()
+	shore_junk.clear()
+	premade_rings.clear()
+	water_junk_total = 0
+	var k := 0
+	for sp in map.spots:
+		var kind: String = sp.kind
+		var a: PackedFloat32Array = sp.args
+		if kind.begins_with("junk_"):
+			shore_junk.append({"id": "lj%d" % k, "pos": sp.pos, "kind": kind.substr(5), "yaw": a[0] if a.size() > 0 else 0.0})
+			k += 1
+		elif kind.begins_with("wjunk_"):
+			water_junk_total += 1
+		elif kind == "dumpster":
+			dumpster_pos = sp.pos
+		elif kind == "axe_stump":
+			axe_pos = sp.pos
+		elif kind == "culvert_jam":
+			culvert_pos = sp.pos
+	# stones: along the shore and on sand, a few piles in every stretch; fixed, so a
+	# pile you took stays gone
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5150
+	var n := 0
+	for y in map.height:
+		for x in map.width:
+			var t := Vector2i(x, y)
+			var c := map.char_at(t)
+			if map.is_water(t) or not map.is_walkable(t) or c in ["=", "Z", "U", "F", "D", "O", "@", "p"]:
+				continue
+			var shore := _by_water(t)
+			var chance := 0.05 if shore else (0.025 if c == "s" or c == "^" else 0.0)
+			if chance > 0.0 and rng.randf() < chance:
+				stones.append({"id": "st%d" % n, "pos": Vector2(x + rng.randf_range(0.25, 0.75), y + rng.randf_range(0.25, 0.75)), "n": rng.randi_range(1, 3)})
+				n += 1
+	# the island's campsite: a "K" you can't walk to from the start
+	var reach := _walkable_from(map.player_start)
+	for y in map.height:
+		var i := map.chars[y].find("K")
+		while i >= 0:
+			if not reach.has(Vector2i(i, y)):
+				premade_rings.append(Vector2i(i, y))
+			i = map.chars[y].find("K", i + 1)
+	_roll_sticks()
+
+
+func _by_water(t: Vector2i) -> bool:
+	for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		if map.is_water(t + d) and not map.char_at(t + d) in ["U", "F"]:
+			return true
+	return false
+
+
+func _walkable_from(start: Vector2i) -> Dictionary:
+	var seen := {start: true}
+	var todo: Array[Vector2i] = [start]
+	while not todo.is_empty():
+		var t: Vector2i = todo.pop_back()
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var u: Vector2i = t + d
+			if map.in_bounds(u) and not seen.has(u) and map.is_walkable(u):
+				seen[u] = true
+				todo.append(u)
+	return seen
+
+
+## Today's sticks: where the woods meet open ground, a new lot each day.
+func _roll_sticks() -> void:
+	sticks.clear()
+	if map == null:
+		return
+	if sticks_day != WorldClock.day:
+		sticks_day = WorldClock.day
+		sticks_taken.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7700 + WorldClock.day * 131
+	var n := 0
+	for y in map.height:
+		for x in map.width:
+			var t := Vector2i(x, y)
+			var c := map.char_at(t)
+			if c != "T" and c != "C":
+				continue
+			var edge := false
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				if map.char_at(t + d) in [".", ",", "s", "p", "K"]:
+					edge = true
+			if edge and rng.randf() < 0.015:
+				var id := "sk%d" % n
+				n += 1
+				if not sticks_taken.has(id):
+					sticks.append({"id": id, "pos": Vector2(x + rng.randf_range(0.2, 0.8), y + rng.randf_range(0.2, 0.8)), "n": rng.randi_range(1, 3)})
+
+
+func _on_day(_d: int) -> void:
+	_roll_sticks()
+	_heal()
+	world_changed.emit()
+
+
+# ------------------------------------------------------------ the pack
+
+func space(what: String) -> int:
+	return int(CARRY[what]) - int(pack[what])
+
+
+func add(what: String, n: int) -> int:
+	var got := mini(n, space(what))
+	pack[what] = int(pack[what]) + got
+	if got > 0:
+		changed.emit()
+	return got
+
+
+## What you could build with: your pack, and the woodpile too when you're home.
+func have(what: String, at: Vector2i) -> int:
+	return int(pack[what]) + (int(pile[what]) if near_home(at) else 0)
+
+
+## Takes from the pack first, then the pile (when you're home).
+func use(what: String, n: int, at: Vector2i) -> bool:
+	if have(what, at) < n:
+		return false
+	var from_pack := mini(n, int(pack[what]))
+	pack[what] = int(pack[what]) - from_pack
+	pile[what] = int(pile[what]) - (n - from_pack)
+	changed.emit()
+	return true
+
+
+# ------------------------------------------------------------ home and fire
+
+func has_home() -> bool:
+	return home_tile.x >= 0
+
+
+func near_home(t: Vector2i, r: int = 3) -> bool:
+	return has_home() and absi(t.x - home_tile.x) <= r and absi(t.y - home_tile.y) <= r
+
+
+## Making a camp your home starts a woodpile there. Allowed until you build on it.
+func make_home(t: Vector2i) -> void:
+	if home_level > 0:
+		return
+	home_tile = t   # (a pile already started comes along: nothing's built on it yet)
+	world_changed.emit()
+	changed.emit()
+
+
+## Coming home, what you carry goes on the woodpile.
+func unload_at(t: Vector2i) -> bool:
+	if not near_home(t):
+		return false
+	var any := false
+	for k in pack:
+		if int(pack[k]) > 0:
+			pile[k] = int(pile[k]) + int(pack[k])
+			pack[k] = 0
+			any = true
+	if any:
+		changed.emit()
+		world_changed.emit()
+	return any
+
+
+func next_level() -> Dictionary:
+	return LEVELS[home_level + 1] if home_level + 1 < LEVELS.size() else {}
+
+
+func can_build(at: Vector2i) -> bool:
+	var nl := next_level()
+	if nl.is_empty() or not near_home(at, 1):
+		return false
+	for k in ["logs", "sticks", "stones"]:
+		if have(k, at) < int(nl[k]):
+			return false
+	return true
+
+
+func build(at: Vector2i) -> bool:
+	if not can_build(at):
+		return false
+	var nl := next_level()
+	for k in ["logs", "sticks", "stones"]:
+		use(k, int(nl[k]), at)
+	home_level += 1
+	WorldClock.advance(float(nl.hours) * 60.0)
+	Camp.drain(float(nl.hours) * 3.0)
+	Camp.acted.emit("pull")
+	changed.emit()
+	world_changed.emit()
+	return true
+
+
+## Where you can sleep: your tent, or the shack or cabin at home.
+func can_sleep_at(t: Vector2i) -> bool:
+	return Camp.near_camp(t) or (near_home(t) and home_level >= 2)
+
+
+func sleep_mult(t: Vector2i) -> float:
+	return float(LEVELS[home_level].sleep) if near_home(t) else 1.0
+
+
+## Every place a fire can burn: rings you built, the island's, the cabin's hearth.
+func all_rings() -> Array:
+	var out: Array = premade_rings.duplicate()
+	out.append_array(rings)
+	if home_level >= 3:
+		out.append(home_tile)
+	return out
+
+
+func ring_near(t: Vector2i, r: int = 2) -> Vector2i:
+	for g in all_rings():
+		if absi(g.x - t.x) <= r and absi(g.y - t.y) <= r:
+			return g
+	return Vector2i(-1, -1)
+
+
+func can_build_ring(t: Vector2i) -> bool:
+	return ring_near(t, 1).x < 0 and Camp.can_camp_on(map, t) and have("stones", t) >= RING_STONES
+
+
+func build_ring(t: Vector2i) -> bool:
+	if not can_build_ring(t):
+		return false
+	use("stones", RING_STONES, t)
+	rings.append(t)
+	WorldClock.advance(20.0)
+	Camp.acted.emit("pull")
+	world_changed.emit()
+	return true
+
+
+func fire_lit() -> bool:
+	return fire_tile.x >= 0 and Camp.now_abs() < fire_until
+
+
+func fire_near(t: Vector2i, r: int = 3) -> bool:
+	return fire_lit() and absi(t.x - fire_tile.x) <= r and absi(t.y - fire_tile.y) <= r
+
+
+## Lights a fire of sticks at the nearest ring, or adds to one that's going.
+func light_fire(t: Vector2i) -> bool:
+	var g := ring_near(t)
+	if g.x < 0 or not use("sticks", FIRE_STICKS, t):
+		return false
+	var start := fire_until if fire_lit() and g == fire_tile else Camp.now_abs()
+	fire_tile = g
+	fire_until = start + STICK_HOURS * 60.0
+	Camp.acted.emit("cook")
+	world_changed.emit()
+	return true
+
+
+func add_log(t: Vector2i) -> bool:
+	if not fire_near(t) or not use("logs", 1, t):
+		return false
+	fire_until += LOG_HOURS * 60.0
+	Camp.acted.emit("cook")
+	changed.emit()
+	return true
+
+
+func fire_hours_left() -> float:
+	return maxf(0.0, fire_until - Camp.now_abs()) / 60.0 if fire_lit() else 0.0
+
+
+# ------------------------------------------------------------ things to do in the world
+
+## The nearest thing to do at a point (tiles), for the Square prompt:
+## {kind, id, label, pos} or {} when there's nothing.
+func nearest(at: Vector2) -> Dictionary:
+	if map == null:
+		return {}
+	var best := {}
+	var best_d := INF
+	var consider := func(kind: String, id: String, label: String, pos: Vector2, reach: float) -> void:
+		var d := at.distance_to(pos)
+		if d <= reach and d < best_d:
+			best_d = d
+			best.clear()
+			best.merge({"kind": kind, "id": id, "label": label, "pos": pos})
+	for s in stones:
+		if not taken.has(s.id):
+			consider.call("stones", s.id, "Take stones", s.pos, REACH)
+	for s in sticks:
+		if not sticks_taken.has(s.id):
+			consider.call("sticks", s.id, "Take sticks", s.pos, REACH)
+	for j in shore_junk:
+		if not taken.has(j.id) and not dumped.has(j.id) and not _in_haul(j.id):
+			consider.call("junk", j.id, "Pick up", j.pos, REACH)
+	for dr in dropped:
+		consider.call("log" if dr.kind == "log" else "junk", dr.id, "Take log" if dr.kind == "log" else "Pick up", Vector2(dr.x, dr.y), REACH)
+	if not has_axe and axe_pos != Vector2.INF:
+		consider.call("axe", "axe", "Take axe", axe_pos, REACH)
+	if not best.is_empty():
+		return best
+	if not haul.is_empty() and dumpster_pos != Vector2.INF and at.distance_to(dumpster_pos) <= DUMP_REACH:
+		return {"kind": "dump", "id": "", "label": "Dump junk", "pos": dumpster_pos}
+	if has_axe and not culvert_clear and culvert_pos != Vector2.INF and at.distance_to(culvert_pos) <= CULVERT_REACH:
+		return {"kind": "culvert", "id": "", "label": "Clear jam", "pos": culvert_pos}
+	if has_axe and tree_near.is_valid():
+		var tp: Vector2 = tree_near.call(at, TREE_REACH)
+		if tp != Vector2.INF:
+			return {"kind": "tree", "id": "", "label": "Chop tree", "pos": tp}
+	return {}
+
+
+## Does it. Returns a short line for the HUD ("" when nothing happened).
+func act(target: Dictionary) -> String:
+	if target.is_empty():
+		return ""
+	match String(target.kind):
+		"stones":
+			var s := _find(stones, target.id)
+			if space("stones") <= 0:
+				return "Pack full"
+			add("stones", int(s.n))
+			taken.append(target.id)
+			Camp.acted.emit("land")
+			world_changed.emit()
+			return "Stones %d/%d" % [pack.stones, CARRY.stones]
+		"sticks":
+			var s := _find(sticks, target.id)
+			if space("sticks") <= 0:
+				return "Pack full"
+			add("sticks", int(s.n))
+			sticks_taken.append(target.id)
+			Camp.acted.emit("land")
+			world_changed.emit()
+			return "Sticks %d/%d" % [pack.sticks, CARRY.sticks]
+		"log":
+			if space("logs") <= 0:
+				return "Pack full"
+			add("logs", 1)
+			_drop_remove(target.id)
+			Camp.acted.emit("land")
+			world_changed.emit()
+			return "Logs %d/%d" % [pack.logs, CARRY.logs]
+		"junk":
+			if haul.size() >= HAUL_MAX:
+				return "Haul full"
+			var kind := ""
+			var dr := _find(dropped, target.id)
+			if not dr.is_empty():
+				kind = String(dr.kind)
+				_drop_remove(target.id)
+			else:
+				kind = String(_find(shore_junk, target.id).get("kind", "junk"))
+				taken.append(target.id)
+			haul.append({"id": target.id, "kind": kind})
+			Camp.acted.emit("land")
+			changed.emit()
+			world_changed.emit()
+			return "Junk %d/%d" % [haul.size(), HAUL_MAX]
+		"axe":
+			has_axe = true
+			taken.append("axe")
+			Camp.acted.emit("land")
+			changed.emit()
+			world_changed.emit()
+			return "Wood axe"
+		"dump":
+			var n := dump()
+			return "Junk dumped (%d)" % n if n > 0 else ""
+		"culvert":
+			clear_culvert()
+			return "Culvert clear"
+		"tree":
+			return "Tree down" if chop(target.pos) else ""
+	return ""
+
+
+func _find(arr: Array, id: String) -> Dictionary:
+	for e in arr:
+		if String(e.id) == id:
+			return e
+	return {}
+
+
+func _in_haul(id: String) -> bool:
+	for h in haul:
+		if String(h.id) == id:
+			return true
+	return false
+
+
+func _drop_remove(id: String) -> void:
+	for i in dropped.size():
+		if String(dropped[i].id) == id:
+			dropped.remove_at(i)
+			return
+
+
+func _drop(kind: String, pos: Vector2, id := "") -> void:
+	if id == "":
+		id = "d%d" % _next_drop
+		_next_drop += 1
+	dropped.append({"id": id, "kind": kind, "x": pos.x, "y": pos.y})
+
+
+## Fells the tree nearest a point: a stump stays, two logs lie beside it, a few sticks
+## go in the pack.
+func chop(at: Vector2) -> bool:
+	if not has_axe or not tree_near.is_valid():
+		return false
+	var tp: Vector2 = tree_near.call(at, TREE_REACH)
+	if tp == Vector2.INF:
+		return false
+	felled.append([snappedf(tp.x, 0.001), snappedf(tp.y, 0.001)])
+	if tree_fell.is_valid():
+		tree_fell.call(tp)
+	var away := (tp - at).normalized() if tp.distance_to(at) > 0.01 else Vector2.RIGHT
+	for k in LOGS_PER_TREE:
+		_drop("log", tp + away * (0.45 + 0.3 * k) + away.orthogonal() * (0.12 if k == 0 else -0.12))
+	add("sticks", STICKS_PER_TREE)
+	WorldClock.advance(CHOP_MIN)
+	Camp.drain(5.0)
+	Camp.acted.emit("pull")
+	world_changed.emit()
+	return true
+
+
+func clear_culvert() -> void:
+	culvert_clear = true
+	add("sticks", 4)
+	_drop("log", culvert_pos + Vector2(-1.4, 1.0))
+	WorldClock.advance(CULVERT_MIN)
+	Camp.drain(12.0)
+	Camp.acted.emit("pull")
+	world_changed.emit()
+	water_changed.emit()
+
+
+# ------------------------------------------------------------ junk
+
+## Junk reeled out of the pond: into the haul, or set down on the bank when the haul's
+## full. Returns false when it was set down.
+func pulled_from_water(id: String, kind: String, at: Vector2) -> bool:
+	if haul.size() < HAUL_MAX:
+		haul.append({"id": id, "kind": kind})
+		changed.emit()
+		return true
+	_drop(kind, _bank_near(at), id)
+	world_changed.emit()
+	return false
+
+
+func _bank_near(at: Vector2) -> Vector2:
+	var t0 := Vector2i(floori(at.x), floori(at.y))
+	for r in range(0, 14):
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if maxi(absi(dx), absi(dy)) != r:
+					continue
+				var t := t0 + Vector2i(dx, dy)
+				if map.is_walkable(t) and not map.is_water(t):
+					return Vector2(t) + Vector2(0.5, 0.5)
+	return at
+
+
+## Empties the haul into the dumpster. Returns how many pieces went in.
+func dump() -> int:
+	var n := haul.size()
+	for h in haul:
+		if not dumped.has(String(h.id)):
+			dumped.append(String(h.id))
+	haul.clear()
+	if n > 0:
+		Camp.acted.emit("pull")
+		changed.emit()
+		world_changed.emit()
+		water_changed.emit()
+	return n
+
+
+# ------------------------------------------------------------ the cleanup
+
+func water_dumped() -> int:
+	var n := 0
+	for id in dumped:
+		if String(id).begins_with("w"):
+			n += 1
+	return n
+
+
+func shore_dumped() -> int:
+	var n := 0
+	for id in dumped:
+		if String(id).begins_with("lj"):
+			n += 1
+	return n
+
+
+## How clean the work so far will make the pond (0..1); the water gets there day by day.
+func target_health() -> float:
+	var w := float(water_dumped()) / maxf(1.0, float(water_junk_total))
+	var s := float(shore_dumped()) / maxf(1.0, float(shore_junk.size()))
+	return clampf(W_WATER * w + W_SHORE * s + (W_CULVERT if culvert_clear else 0.0), 0.0, 1.0)
+
+
+## Stage 0..4 of the cleanup, for the milestone lines.
+func stage() -> int:
+	return int(floor(health * 4.0 + 0.001))
+
+
+## A new day: the water comes back a step toward what the cleanup has earned.
+func _heal() -> void:
+	if _health_day == WorldClock.day:
+		return
+	_health_day = WorldClock.day
+	var before := stage()
+	health = move_toward(health, target_health(), HEAL_PER_DAY)
+	water_changed.emit()
+	if stage() > before:
+		milestone.emit(TEXT["water_%d" % stage()])
+
+
+
+## Puts the pond's current health on a map's water: color, how far you see into it.
+func apply_water(md: MapData) -> void:
+	if md == null:
+		return
+	if not md.has_meta("polluted"):   # (kept on the map itself: a new game resets this node, not the map)
+		md.set_meta("polluted", [md.water_shallow, md.water_deep, md.clarity, md.surface_opacity if md.surface_opacity > 0.0 else lerpf(0.92, 0.6, md.clarity)])
+	var b: Array = md.get_meta("polluted")
+	if md.id != &"turner_pond":
+		return
+	var k := health
+	md.water_shallow = POLLUTED_SHALLOW.lerp(CLEAN_SHALLOW, k)
+	md.water_deep = POLLUTED_DEEP.lerp(CLEAN_DEEP, k)
+	md.clarity = lerpf(float(b[2]), CLEAN_CLARITY, k)
+	md.surface_opacity = lerpf(float(b[3]), CLEAN_OPACITY, k)
+
+
+# ------------------------------------------------------------ save
+
+func to_dict() -> Dictionary:
+	var rs: Array = []
+	for g in rings:
+		rs.append([g.x, g.y])
+	return {"pack": pack.duplicate(), "axe": has_axe, "haul": haul.duplicate(true),
+		"home": [home_tile.x, home_tile.y], "level": home_level, "pile": pile.duplicate(),
+		"rings": rs, "fire": [fire_tile.x, fire_tile.y], "fire_until": fire_until,
+		"taken": taken.duplicate(), "sticks_taken": sticks_taken.duplicate(), "sticks_day": sticks_day,
+		"felled": felled.duplicate(true), "dropped": dropped.duplicate(true), "next_drop": _next_drop,
+		"dumped": dumped.duplicate(), "culvert": culvert_clear, "health": health, "health_day": _health_day}
+
+
+func from_dict(d: Dictionary) -> void:
+	for k in pack:
+		pack[k] = int((d.get("pack", {}) as Dictionary).get(k, 0))
+		pile[k] = int((d.get("pile", {}) as Dictionary).get(k, 0))
+	has_axe = bool(d.get("axe", false))
+	haul = Array(d.get("haul", []))
+	var h: Array = d.get("home", [-1, -1])
+	home_tile = Vector2i(int(h[0]), int(h[1]))
+	home_level = int(d.get("level", 0))
+	rings.clear()
+	for g in d.get("rings", []):
+		rings.append(Vector2i(int(g[0]), int(g[1])))
+	var f: Array = d.get("fire", [-1, -1])
+	fire_tile = Vector2i(int(f[0]), int(f[1]))
+	fire_until = float(d.get("fire_until", -1.0))
+	taken = Array(d.get("taken", []))
+	sticks_taken = Array(d.get("sticks_taken", []))
+	sticks_day = int(d.get("sticks_day", -1))
+	felled = Array(d.get("felled", []))
+	dropped = Array(d.get("dropped", []))
+	for dr in dropped:
+		dr.x = float(dr.x)
+		dr.y = float(dr.y)
+	_next_drop = int(d.get("next_drop", dropped.size()))
+	dumped = Array(d.get("dumped", []))
+	culvert_clear = bool(d.get("culvert", false))
+	health = float(d.get("health", 0.0))
+	_health_day = int(d.get("health_day", WorldClock.day))
+	_roll_sticks()
+	changed.emit()
+	world_changed.emit()
+	water_changed.emit()

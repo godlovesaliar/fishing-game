@@ -1,0 +1,41 @@
+[gd_resource type="Resource" script_class="FishSpecies" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/fish_species.gd" id="1_s"]
+[ext_resource type="Texture2D" path="res://assets/art/fish_banded_sunfish.png" id="2_e"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"banded_sunfish"
+display_name = "Sunfish"
+scientific_name = "Enneacanthus obesus (banded sunfish)"
+log_notes = "The banded sunfish: a tiny, dark-barred sunfish of acid swamp water, hiding in the shallowest weeds and pads. Nibbles worms and bugs on the smallest hooks."
+sprite = ExtResource("2_e")
+min_weight_lb = 0.02
+max_weight_lb = 0.25
+size_skew = 2.6
+min_length_in = 2.0
+max_length_in = 4.0
+price_per_lb = 6.0
+release_credit = 0.5
+depth_min_m = 0.3
+depth_max_m = 1.5
+seasonal_depth_offset = PackedFloat32Array(-0.3, 0.0, 0.3, 1.5)
+cover_prefs = {"weeds": 1.0, "lily": 1.0, "wood": 0.5, "dock": 0.4, "rock": 0.2, "open": 0.05}
+temp_min_f = 58.0
+temp_max_f = 86.0
+school_size = Vector2i(3, 6)
+hourly_activity = PackedFloat32Array(0.1, 0.1, 0.1, 0.1, 0.15, 0.35, 0.6, 0.75, 0.8, 0.8, 0.75, 0.7, 0.7, 0.7, 0.75, 0.8, 0.8, 0.75, 0.6, 0.35, 0.2, 0.15, 0.1, 0.1)
+weather_mods = {"sunny": 0.1, "overcast": 0.0, "rain": -0.05, "cold_front": -0.2}
+wariness = 0.15
+sight_range = 45.0
+diet = {"worm": 1.0, "insect": 1.0, "crawfish": 0.3, "baitfish": 0.1, "frog": 0.0}
+size_prefs = {"tiny": 1.0, "small": 0.4, "medium": 0.05, "large": 0.0}
+color_prefs = {"natural": 0.9, "bright": 0.6, "dark": 0.6, "metallic": 0.4}
+pull_lb = 0.3
+stamina = 0.4
+jump_chance = 0.0
+headshake = 0.5
+run_chance = 0.25
+dive = 0.2
+soft_mouth = false
+swim_speed = 20.0

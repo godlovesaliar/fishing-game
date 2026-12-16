@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="RodData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/rod_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"mh_baitcaster"
+display_name = "Medium-Heavy Baitcaster"
+description = "Long casts with heavier lures and the backbone to pull big bass out of cover. Struggles with tiny jigs."
+rod_type = "baitcaster"
+price = 85
+power = 0.7
+cast_distance_px = 180.0
+lure_weight_min_oz = 0.25
+lure_weight_max_oz = 1.0
+reel_speed = 2.2
+sensitivity = 0.45

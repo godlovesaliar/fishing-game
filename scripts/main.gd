@@ -1,0 +1,557 @@
+extends Node
+## Wires the two views together: overworld -> cast -> underwater -> result.
+
+enum Mode { OVERWORLD, UNDERWATER, MENU }
+
+var mode: Mode = Mode.OVERWORLD
+var map_data: MapData
+var overworld: Overworld
+var underwater: UnderwaterView
+var hud: Hud
+var ui_root: Control
+var shop: ShopMenu
+var tackle: TackleMenu
+var fish_log: FishLogMenu
+var catch_popup: CatchPopup
+var help: HelpMenu
+var map_menu: MapMenu
+## What the paper map remembers: where you've been, your pins and pencil.
+var explore: ExploreMap
+var _menu_return: Mode = Mode.OVERWORLD
+## The main menu, while it's up (over the pond, with the camera drifting).
+var title: TitleScreen
+var _loaded := false
+var _grace := 0.0
+
+# Isometric 3D prototype: the same simulation drawn as a 3D scene.
+const LOOK_NAMES := ["Plain 3D", "Painterly", "Soft pixel"]
+const LOOK_ORDER := [1, 0]   # Painterly is the chosen look; Plain 3D kept for comparison
+var iso: IsoWorld
+var slice: IsoSlice
+var population: FishPopulation
+var camp_menu: CampMenu
+var _motor_on := false
+var _motor_warmup := 0.0
+var fade: ColorRect
+var post_layer: CanvasLayer
+var actor_vp: SubViewport
+var actor_cam: Camera3D
+var actor_rect: TextureRect
+var post: ColorRect
+var power_meter: Control
+var view_label: Label
+var view_3d := true
+var look := 1
+
+
+func _ready() -> void:
+	process_priority = 10   # after the 3D world has placed its camera this frame
+	map_data = DB.maps[GameState.map_id]
+	WorldClock.weather_table = map_data.weather_table
+	WorldClock.base_water_temp = map_data.base_water_temp_f
+	var loaded := GameState.load_game()
+
+	overworld = Overworld.new()
+	add_child(overworld)
+	overworld.setup(map_data)
+	overworld.cast_landed.connect(_on_cast_landed)
+	overworld.toast.connect(func(t): hud.toast(t))
+	overworld.shop_requested.connect(func(): _open_menu(shop))
+	# the home base loop: what lies about to gather, the island's fire ring, the water's health
+	HomeBase.setup(overworld.map)
+	HomeBase.apply_water(map_data)
+	Ambience.setup(overworld.map)
+	overworld.player.world_action = func() -> Dictionary: return HomeBase.nearest(overworld.player.position / LakeMap.TILE)
+	overworld.player.world_do = func(t: Dictionary) -> void:
+		var said := HomeBase.act(t)
+		if said != "":
+			hud.toast(said, 2.5)
+	HomeBase.milestone.connect(func(t): hud.toast(t, 6.0))
+	explore = ExploreMap.new()
+	explore.setup(map_data.id, overworld.map)
+	if loaded:
+		explore.load_state()   # (a new game starts with a blank sheet)
+
+	iso = IsoWorld.new()
+	add_child(iso)
+	iso.build(overworld)
+	Camp.camp_moved.connect(iso.refresh_camp)
+	Camp.traps_changed.connect(iso.refresh_traps)
+	Camp.acted.connect(func(kind):
+		if view_3d:
+			overworld.player.busy_t = minf(iso.player_model.act(kind), 4.5))
+	iso.refresh_camp()
+	iso.refresh_traps()
+	slice = IsoSlice.new()
+	add_child(slice)
+	slice.build(iso)
+	post_layer = CanvasLayer.new()
+	post_layer.layer = 0
+	add_child(post_layer)
+	post = ColorRect.new()
+	post.set_anchors_preset(Control.PRESET_FULL_RECT)
+	post.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var pm := ShaderMaterial.new()
+	pm.shader = load("res://assets/shaders/post_look.gdshader")
+	post.material = pm
+	post_layer.add_child(post)
+	# The angler, rendered again on its own over the filtered world so it stays crisp.
+	if Angler.CRISP:
+		_build_actor_pass()
+
+	var uw_layer := CanvasLayer.new()
+	uw_layer.layer = 1
+	add_child(uw_layer)
+	underwater = UnderwaterView.new()
+	uw_layer.add_child(underwater)
+	underwater.finished.connect(_on_underwater_finished)
+	# The lake's fish live in the map, so every cast along the same line shows the same ones.
+	population = FishPopulation.new()
+	population.generate(overworld.map, map_data, WorldClock.day, WorldClock.season)
+	underwater.population = population
+	overworld.cues.set("population", population)
+	WorldClock.day_changed.connect(func(d): population.generate(overworld.map, map_data, d, WorldClock.season))
+
+	var ui_layer := CanvasLayer.new()
+	ui_layer.layer = 10
+	add_child(ui_layer)
+	ui_root = Control.new()
+	ui_root.theme = UiTheme.make()
+	ui_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ui_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui_layer.add_child(ui_root)
+	hud = Hud.new()
+	ui_root.add_child(hud)
+	power_meter = Control.new()
+	power_meter.set_anchors_preset(Control.PRESET_FULL_RECT)
+	power_meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	power_meter.draw.connect(_draw_power_meter)
+	ui_root.add_child(power_meter)
+	view_label = UiTheme.shadow_label("", 7)   # prototype keys, tucked above the prompts
+	view_label.position = Vector2(4, 2)
+	view_label.size = Vector2(300, 10)
+	view_label.add_theme_color_override("font_color", UiTheme.MUTED)
+	ui_root.add_child(view_label)
+	shop = ShopMenu.new()
+	shop.shop_name = "%s Bait Shack" % map_data.display_name
+	tackle = TackleMenu.new()
+	fish_log = FishLogMenu.new()
+	fish_log.map_data = map_data
+	catch_popup = CatchPopup.new()
+	help = HelpMenu.new()
+	map_menu = MapMenu.new()
+	map_menu.explore = explore
+	map_menu.map = overworld.map
+	map_menu.map_data = map_data
+	map_menu.player = overworld.player
+	help.request.connect(_on_pause_request)
+	camp_menu = CampMenu.new()
+	camp_menu.map = overworld.map
+	camp_menu.map_data = map_data
+	camp_menu.message.connect(func(t): hud.toast(t, 5.0))
+	camp_menu.slept.connect(_on_slept)
+	fade = ColorRect.new()
+	fade.color = Color(0.02, 0.02, 0.05, 0.0)
+	fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for m in [shop, tackle, fish_log, catch_popup, help, camp_menu, map_menu]:
+		ui_root.add_child(m)
+		m.closed.connect(_on_menu_closed.bind(m))
+	ui_root.add_child(fade)
+
+	overworld.set_active(true)
+	set_view_3d(true)
+	set_look(1)
+	WorldClock.day_changed.connect(func(_d): GameState.save_game())
+	_loaded = loaded
+	Music.set_mode("menu" if GameState.show_title else "game")
+	if GameState.show_title:
+		_show_title()
+	elif GameState.free_fish:
+		hud.toast("Free Fish: %s" % map_data.display_name)
+	elif loaded:
+		hud.toast("Welcome back to %s." % map_data.display_name)
+	else:
+		_open_menu(help)
+
+
+func _process(dt: float) -> void:
+	_grace = maxf(0.0, _grace - dt)
+	_motor_sound(dt)
+	_ambience()
+	if mode != Mode.MENU:
+		if Input.is_action_just_pressed("toggle_view") and mode == Mode.OVERWORLD:
+			set_view_3d(not view_3d)
+			hud.toast("3D isometric view" if view_3d else "2D top-down view (current slice)", 2.0)
+		elif Input.is_action_just_pressed("cycle_look"):
+			set_look(LOOK_ORDER[(LOOK_ORDER.find(look) + 1) % LOOK_ORDER.size()])
+			hud.toast("Look: " + LOOK_NAMES[look], 2.0)
+		elif Input.is_action_just_pressed("time_skip"):
+			WorldClock.minutes += 180.0
+			hud.toast("Skipped ahead to " + WorldClock.time_text(), 2.0)
+	WorldClock.fishing = mode == Mode.UNDERWATER
+	_apply_views()
+	if view_3d and actor_vp:
+		_sync_actor_camera()
+	match mode:
+		Mode.OVERWORLD:
+			explore.update(overworld.player.position, overworld.player.in_boat, dt)
+			if not overworld.player.in_boat and HomeBase.unload_at(LakeMap.to_tile(overworld.player.position)):
+				hud.toast("Woodpile", 2.0)
+			hud.set_prompts(overworld.prompts())
+			hud.depth_label.text = _depth_readout()
+			hud.show_tag = overworld.player.state == Player.State.AIM
+			hud.fishing = false
+			hud.anchor = iso.angler_screen_pos() if view_3d else Vector2.INF
+			var idle := overworld.player.state in [Player.State.WALK, Player.State.BOAT]
+			if idle and _grace <= 0.0:
+				if Input.is_action_just_pressed("tackle"):
+					_open_menu(tackle)
+				elif Input.is_action_just_pressed("map"):
+					_open_menu(map_menu)
+				elif Input.is_action_just_pressed("fish_log") or (Input.is_action_just_pressed("cancel") and overworld.player.state == Player.State.WALK):   # (Circle on foot: nothing else uses it there)
+					_open_menu(fish_log)
+				elif Input.is_action_just_pressed("help"):
+					_open_menu(help)
+				elif Input.is_action_just_pressed("camp"):
+					camp_menu.tile = LakeMap.to_tile(overworld.player.position)
+					camp_menu.in_boat = overworld.player.in_boat
+					_open_menu(camp_menu)
+				elif Input.is_action_just_pressed("drag_up"):
+					GameState.set_drag(GameState.drag + 0.1)
+				elif Input.is_action_just_pressed("drag_down"):
+					GameState.set_drag(GameState.drag - 0.1)
+			if mode == Mode.OVERWORLD:   # (a menu opened just above keeps the player locked)
+				overworld.player.locked = _grace > 0.0
+		Mode.UNDERWATER:
+			hud.set_prompts(underwater.prompts())
+			hud.depth_label.text = ""
+			hud.show_tag = false
+			hud.fishing = true
+			hud.anchor = Vector2.INF
+		Mode.MENU:
+			hud.set_prompts([])
+			if title:
+				iso.yaw = wrapf(iso.yaw + dt * TitleScreen.CAM_DRIFT, -PI, PI)
+
+
+## Switches between the 3D isometric prototype and the 2D top-down slice.
+func set_view_3d(on: bool) -> void:
+	view_3d = on
+	overworld.render_2d = not on
+	GameInput.move_rotation = -PI / 4.0 if on else 0.0
+	overworld.player.aim_target = iso.mouse_ground_px if on else Callable()
+	_apply_views()
+
+
+func set_look(m: int) -> void:
+	look = m
+	(post.material as ShaderMaterial).set_shader_parameter("mode", m)
+
+
+## The unfiltered angler pass follows whichever 3D camera is showing.
+func _sync_actor_camera() -> void:
+	var src: Camera3D = slice.camera if slice.active else iso.camera
+	actor_cam.projection = src.projection
+	actor_cam.size = src.size
+	actor_cam.near = src.near
+	actor_cam.far = src.far
+	actor_cam.global_transform = src.global_transform
+	actor_cam.environment.ambient_light_color = iso.env.ambient_light_color
+	actor_cam.environment.ambient_light_energy = iso.env.ambient_light_energy
+	var want := Vector2i(get_window().size)
+	if actor_vp.size != want:
+		actor_vp.size = want
+
+
+func _apply_views() -> void:
+	var lake_shown := not underwater.visible
+	overworld.visible = lake_shown and not view_3d
+	overworld.tint.visible = overworld.visible
+	# The 3D world stays up while fishing in 3D: its sun, sky and fog light the slice.
+	get_viewport().disable_3d = not view_3d
+	if iso.visible != view_3d:
+		iso.visible = view_3d
+	var iso_cam := view_3d and lake_shown
+	if iso.camera.current != iso_cam:
+		iso.camera.current = iso_cam
+	slice.set_active(view_3d and not lake_shown)
+	post_layer.visible = view_3d
+	view_label.text = "%s  [%s] %s  [%s] Look  [%s] +3 h" % [
+		("3D: " + LOOK_NAMES[look]) if view_3d else "2D slice",
+		GameInput.name_of("toggle_view"), "2D view" if view_3d else "3D view",
+		GameInput.name_of("cycle_look"), GameInput.name_of("time_skip")]
+	view_label.visible = lake_shown and mode != Mode.MENU and hud.peek > 0.01
+	view_label.modulate.a = hud.peek
+	power_meter.queue_redraw()
+
+
+func _draw_power_meter() -> void:
+	var p := overworld.player
+	if not view_3d or underwater.visible or p.state != Player.State.AIM:
+		return
+	var c: Vector2 = iso.angler_screen_pos()
+	var bar := Rect2(c + Vector2(-12, -4), Vector2(24, 4))
+	power_meter.draw_rect(bar, Color(0, 0, 0, 0.7))
+	power_meter.draw_rect(Rect2(bar.position + Vector2(1, 1), Vector2(22 * p.power, 2)), Color(1.0, 0.85, 0.3).lerp(Color(1, 0.4, 0.3), p.power))
+
+
+## Depth finder: depth and bottom cover under the boat, or where an aimed cast will land.
+func _depth_readout() -> String:
+	if not GameState.has_gear(&"depth_finder"):
+		return ""
+	var p := overworld.player
+	var map := overworld.map
+	var at := Vector2.INF
+	var what := ""
+	if p.state == Player.State.AIM:
+		at = p.position + p.aim_dir * p.cast_distance(p.power)
+		what = "Cast lands in"
+	elif p.in_boat:
+		at = overworld.boat.position
+		what = "Under the boat"
+	if at == Vector2.INF:
+		return ""
+	var t := LakeMap.to_tile(at)
+	if not map.is_water(t):
+		return "%s: no water" % what
+	var cover := map.cover_at_tile(t)
+	return "%s: %.1f m (%d ft)%s" % [what, map.depth_at(at), int(round(map.depth_at(at) * 3.28)), ("  " + cover) if cover != "" else ""]
+
+
+## The jon boat's little outboard: a pull-start when you climb in, idle while you sit,
+## the running loop rising in pitch and volume with speed. It goes quiet while you
+## fish (the motor's cut) and when you step ashore.
+func _motor_sound(dt: float) -> void:
+	var p := overworld.player
+	var aboard: bool = p.in_boat and overworld.boat.motor   # a paddled canoe has no motor to hear
+	if aboard and not _motor_on:
+		_motor_on = true
+		_motor_warmup = 1.1
+		Sfx.play("motor_small_start_01", 0.9, 0.02)
+	elif not aboard:
+		_motor_on = false
+	_motor_warmup = maxf(0.0, _motor_warmup - dt)
+	var running := _motor_on and mode != Mode.UNDERWATER and _motor_warmup <= 0.0
+	var k := clampf(absf(overworld.boat.speed) / overworld.boat.max_speed, 0.0, 1.0) if running else 0.0
+	Sfx.loop("motor_small_idle_loop", (1.0 - k) * 0.55 if running else 0.0)
+	Sfx.loop("motor_small_run_loop", k * 0.4 if running else 0.0, 0.85 + 0.35 * k)   # open throttle no louder than idle
+
+
+## The pond's ambience (autoload Ambience): off on the title, softer while fishing or
+## in a menu, and told where the angler is so the riffle, frogs and fire carry.
+func _ambience() -> void:
+	var m := "game"
+	if GameState.show_title:
+		m = "off"
+	elif mode == Mode.UNDERWATER:
+		m = "fishing"
+	elif mode == Mode.MENU:
+		m = "menu"
+	Ambience.set_mode(m)
+	Ambience.update(overworld.player.position / LakeMap.TILE, overworld.player.in_boat)
+
+
+## Sleeping: fade to night and back, then say how long and what time it is.
+func _on_slept(hours: float) -> void:
+	fade.color.a = 1.0
+	var tw := create_tween()
+	tw.tween_interval(0.2)
+	tw.tween_property(fade, "color:a", 0.0, 0.6)   # quick, so you see yourself still lying there
+	hud.toast("You sleep %.0f hours. It's %s, day %d." % [hours, WorldClock.time_text(), WorldClock.day], 5.0)
+	if view_3d:
+		# wake by the tent: a moment lying there, then getting up
+		if Camp.has_camp():
+			overworld.player.position = LakeMap.tile_center(Camp.camp_tile) + Vector2(6, 6)
+		overworld.player.busy_t = minf(iso.player_model.wake_up(), 6.0)
+	GameState.save_game()
+
+
+func _open_menu(m: MenuBase) -> void:
+	if mode == Mode.MENU:
+		return
+	if m == help:
+		help.view_text = ("3D, " + LOOK_NAMES[look].to_lower()) if view_3d else "2D"
+	_menu_return = mode
+	mode = Mode.MENU
+	hud.visible = false   # the menus are full pages; the HUD would peek over them
+	overworld.player.locked = true
+	WorldClock.paused = true
+	m.open()
+
+
+func _on_menu_closed(m: MenuBase) -> void:
+	mode = _menu_return
+	hud.visible = true
+	WorldClock.paused = false
+	_grace = 0.2   # don't let the button that closed the menu also cast
+	if m == shop or m == catch_popup:
+		GameState.save_game()
+
+
+func _on_cast_landed(origin: Vector2, landing: Vector2, in_boat: bool) -> void:
+	mode = Mode.UNDERWATER
+	overworld.set_active(false)
+	underwater.render_3d = view_3d
+	underwater.start(overworld.map, map_data, origin, landing, in_boat)
+	if view_3d:
+		slice.begin(underwater)
+	_apply_views()
+
+
+func _on_underwater_finished(r: Dictionary) -> void:
+	overworld.set_active(true)
+	mode = Mode.OVERWORLD
+	_grace = 0.25
+	if r.result == "landed" and view_3d:
+		iso.player_model.act("land")   # lifting the fish out while the catch card shows
+	if r.result == "landed":
+		var sp: FishSpecies = r.species
+		var lure: LureData = r.lure
+		var pb := FishLog.record_catch(sp.id, float(r.weight), float(r.length), lure.display_name)
+		catch_popup.species = sp
+		catch_popup.weight = float(r.weight)
+		catch_popup.length = float(r.length)
+		catch_popup.lure_name = lure.display_name
+		catch_popup.personal_best = pb and FishLog.caught_count(sp.id) > 1
+		catch_popup.legend = String(r.get("legend", ""))
+		_open_menu(catch_popup)
+		if r.has("legend"):
+			hud.toast("You caught %s, the legend of the Swimming Hole!" % r.legend, 6.0)
+	elif r.has("message"):
+		hud.toast(String(r.message))
+	if r.result == "junk" and r.has("id"):
+		Ambience.play("fish_jump", 0.8)   # it comes up out of the water
+		# reeled-in junk goes in your haul for the dumpster (or onto the bank if the haul's full)
+		if not HomeBase.pulled_from_water(String(r.id), String(r.junk), overworld.player.position / LakeMap.TILE):
+			hud.toast("Haul full", 3.0)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		GameState.save_game()
+		explore.save_state()
+
+
+## The angler, rendered again on its own over the filtered world so it stays crisp.
+func _build_actor_pass() -> void:
+	actor_vp = SubViewport.new()
+	actor_vp.transparent_bg = true
+	actor_vp.world_3d = get_viewport().find_world_3d()
+	actor_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	actor_cam = Camera3D.new()
+	actor_cam.cull_mask = Angler.LAYER | Angler.OCCLUDER
+	# no fog on the angler: up close the haze only washes him out
+	actor_cam.environment = Environment.new()
+	actor_cam.environment.background_mode = Environment.BG_CLEAR_COLOR
+	actor_cam.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	actor_cam.environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	actor_vp.add_child(actor_cam)
+	add_child(actor_vp)
+	actor_rect = TextureRect.new()
+	actor_rect.texture = actor_vp.get_texture()
+	actor_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	actor_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	actor_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	actor_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	actor_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	# trees and buildings come through in pure magenta: cut them out, leaving only the
+	# parts of the angler that nothing stands in front of
+	var key := ShaderMaterial.new()
+	key.shader = Shader.new()
+	key.shader.code = "shader_type canvas_item;\nvoid fragment() {\n\tvec4 c = texture(TEXTURE, UV);\n\tif (c.g < 0.03 && c.r > 0.25 && c.b > 0.25) { c.a = 0.0; }\n\tCOLOR = c;\n}\n"
+	actor_rect.material = key
+	post_layer.add_child(actor_rect)
+
+
+## The pause menu's choices.
+func _on_pause_request(what: String) -> void:
+	match what:
+		"fish_log":
+			help.close()
+			await get_tree().process_frame
+			_open_menu(fish_log)
+		"view":
+			if _menu_return == Mode.OVERWORLD:
+				set_view_3d(not view_3d)
+			help.view_text = ("3D, " + LOOK_NAMES[look].to_lower()) if view_3d else "2D"
+			help.refresh()
+		"look":
+			set_look(LOOK_ORDER[(LOOK_ORDER.find(look) + 1) % LOOK_ORDER.size()])
+			help.view_text = ("3D, " + LOOK_NAMES[look].to_lower()) if view_3d else "2D"
+			help.refresh()
+		"quit":
+			GameState.save_game()
+			explore.save_state()
+			get_tree().quit()
+		"menu":
+			GameState.save_game()
+			explore.save_state()
+			if GameState.free_fish:
+				Camp.set_enabled(GameState.career_camp_enabled)
+				GameState.free_fish = false
+			GameState.show_title = true
+			get_tree().reload_current_scene()
+
+
+# ------------------------------------------------------------ main menu
+
+func _show_title() -> void:
+	title = TitleScreen.new()
+	title.has_save = _loaded
+	title.save_summary = "Day %d  ·  $%d" % [WorldClock.day, GameState.cash]
+	for id in GameState.unlocked_maps:
+		if DB.maps.has(id):
+			title.lakes.append([String(id), DB.maps[id].display_name])
+	title.chosen.connect(_on_title_chosen)
+	ui_root.add_child(title)
+	ui_root.move_child(fade, -1)
+	mode = Mode.MENU
+	hud.visible = false
+	overworld.player.locked = true
+	WorldClock.paused = true
+	iso.zoom = TitleScreen.CAM_ZOOM
+
+
+func _on_title_chosen(what: String, arg: String) -> void:
+	match what:
+		"quit":
+			get_tree().quit()
+		"continue":
+			_leave_title()
+			hud.toast("Welcome back to %s." % map_data.display_name)
+		"new":
+			GameState.show_title = false
+			if _loaded:
+				# start over: the save is erased and everything goes back to day one
+				GameState.new_game()
+				GameState.reset_progress()
+				GameState.show_title = false
+				get_tree().reload_current_scene()
+			else:
+				_leave_title()
+				_open_menu(help)
+		"free":
+			GameState.career_camp_enabled = Camp.enabled
+			GameState.free_fish = true
+			Camp.set_enabled(false)
+			GameState.show_title = false
+			if StringName(arg) != GameState.map_id:
+				GameState.map_id = StringName(arg)
+				WorldClock.paused = false
+				get_tree().reload_current_scene()
+			else:
+				_leave_title()
+				hud.toast("Free Fish: %s" % map_data.display_name)
+
+
+func _leave_title() -> void:
+	GameState.show_title = false
+	title.leave()
+	title = null
+	Music.set_mode("game")
+	mode = Mode.OVERWORLD
+	hud.visible = true
+	WorldClock.paused = false
+	_grace = 0.4   # the button that picked shouldn't also cast
+	create_tween().tween_property(iso, "zoom", 12.0, 1.2).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)

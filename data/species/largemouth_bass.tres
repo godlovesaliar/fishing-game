@@ -1,0 +1,41 @@
+[gd_resource type="Resource" script_class="FishSpecies" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/fish_species.gd" id="1_s"]
+[ext_resource type="Texture2D" path="res://assets/art/fish_largemouth.png" id="2_e"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"largemouth"
+display_name = "Largemouth Bass"
+scientific_name = "Micropterus salmoides"
+log_notes = "Ambush hunter of weeds, lily pads and fallen trees. Big mouth, big appetite: frogs, crawfish, baitfish and worms. Most active at dawn and dusk; loves an overcast day."
+sprite = ExtResource("2_e")
+min_weight_lb = 0.8
+max_weight_lb = 9.0
+size_skew = 2.4
+min_length_in = 10.0
+max_length_in = 24.0
+price_per_lb = 3.0
+release_credit = 3.0
+depth_min_m = 0.5
+depth_max_m = 4.0
+seasonal_depth_offset = PackedFloat32Array(-0.8, 0.0, 0.3, 2.5)
+cover_prefs = {"weeds": 1.0, "lily": 0.9, "wood": 0.9, "dock": 0.8, "rock": 0.3, "open": 0.15}
+temp_min_f = 65.0
+temp_max_f = 85.0
+school_size = Vector2i(1, 2)
+hourly_activity = PackedFloat32Array(0.25, 0.2, 0.2, 0.2, 0.3, 0.6, 0.9, 0.85, 0.65, 0.5, 0.4, 0.35, 0.3, 0.3, 0.3, 0.35, 0.45, 0.6, 0.85, 0.9, 0.7, 0.45, 0.35, 0.3)
+weather_mods = {"sunny": -0.1, "overcast": 0.12, "rain": 0.15, "cold_front": -0.3}
+wariness = 0.35
+sight_range = 80.0
+diet = {"baitfish": 0.8, "crawfish": 0.8, "worm": 0.75, "insect": 0.3, "frog": 1.0}
+size_prefs = {"tiny": 0.15, "small": 0.55, "medium": 0.9, "large": 1.0}
+color_prefs = {"natural": 0.8, "bright": 0.7, "dark": 0.85, "metallic": 0.6}
+pull_lb = 5.0
+stamina = 1.0
+jump_chance = 0.35
+headshake = 0.6
+run_chance = 0.3
+dive = 0.3
+soft_mouth = false
+swim_speed = 30.0

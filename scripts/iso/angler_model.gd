@@ -1,0 +1,203 @@
+class_name AnglerModel
+extends RefCounted
+## The angler's body and clothes: the meshes in assets/models/angler/angler_<body>.glb
+## (built by tools/blender/build_angler.py), hung on a Mixamo skeleton.
+##
+## There is one file per body type (m_normal, f_heavy, ...), each holding the body and
+## every piece of clothing fitted to it. Every mesh is named <Slot>_<Variant>
+## (Top_Flannel, Hat_CapBack, Bottom_Waders ...). One variant per slot shows at a time.
+## apply() dresses the whole angler from a look (see AnglerLook); wear() swaps one slot:
+##     model.apply(AnglerLook.current())
+##     model.wear("Hat", "")          # no hat
+## The files carry no pictures: a material named angler_<texture>[_suffix] gets
+## tex/<texture>.png, through a shader that tints it where its alpha says so (0.6 takes
+## the colour picked in the editor, 1 keeps the paint's own, 0 is cut away). The suffix
+## picks the shader: none angler_cloth, _lin angler_skin, _cut angler_cut (hair, beards),
+## _soft angler_soft (stubble, eyebrows).
+## The meshes are re-bound to the skeleton they are given (the Y Bot's, which all
+## the Mixamo animations drive), so no animation needs retargeting.
+
+const DIR := "res://assets/models/angler/"
+const ROD := "res://assets/models/angler/rod.glb"
+const CLOTH_SHADER := "res://assets/shaders/angler_cloth.gdshader"
+const CUT_SHADER := "res://assets/shaders/angler_cut.gdshader"
+const SKIN_SHADER := "res://assets/shaders/angler_skin.gdshader"
+const SOFT_SHADER := "res://assets/shaders/angler_soft.gdshader"
+## look key -> mesh slot
+const SLOTS := {"hair": "Hair", "beard": "Beard", "hat": "Hat", "top": "Top", "vest": "Vest", "jacket": "Jacket", "bottom": "Bottom"}
+
+var skeleton: Skeleton3D
+var parts := {}      # "Top_Flannel" -> MeshInstance3D
+var outfit := {}     # slot -> variant now worn
+var look := {}       # the look last applied
+var shape := ""      # the body type now loaded, e.g. "m_normal"
+var _mats := {}      # part -> ShaderMaterial
+
+
+static func path_of(body_shape: String) -> String:
+	return DIR + "angler_%s.glb" % body_shape
+
+
+static func available() -> bool:
+	return ResourceLoader.exists(path_of("m_normal"))
+
+
+func _init(skel: Skeleton3D, wearing: Dictionary = {}) -> void:
+	skeleton = skel
+	apply(AnglerLook.current() if wearing.is_empty() else wearing)
+
+
+## Swaps in the meshes of one body type (the old ones are freed).
+func _load_shape(body_shape: String) -> void:
+	if not ResourceLoader.exists(path_of(body_shape)):
+		body_shape = "m_normal"
+	if body_shape == shape:
+		return
+	shape = body_shape
+	var layers := 1          # (the angler puts its meshes on its own render layer; keep them there)
+	for key in parts:
+		layers = (parts[key] as MeshInstance3D).layers
+		(parts[key] as Node).queue_free()
+	parts.clear()
+	_mats.clear()
+	outfit.clear()
+	var src: Node = (load(path_of(shape)) as PackedScene).instantiate()
+	var skins := {}
+	var shaders := {"": load(CLOTH_SHADER), "_cut": load(CUT_SHADER), "_lin": load(SKIN_SHADER), "_soft": load(SOFT_SHADER)}
+	var made := {}     # material name -> the material, shared by the meshes that use it
+	for n in src.find_children("*", "MeshInstance3D", true, false):
+		var from := n as MeshInstance3D
+		var mi := MeshInstance3D.new()
+		mi.name = from.name
+		mi.mesh = from.mesh
+		mi.visible = false
+		mi.layers = layers
+		if from.skin:
+			if not skins.has(from.skin):
+				skins[from.skin] = _rebind(from.skin)
+			mi.skin = skins[from.skin]
+		skeleton.add_child(mi)
+		mi.skeleton = mi.get_path_to(skeleton)
+		var key := String(from.name)
+		parts[key] = mi
+		var src_mat := from.mesh.surface_get_material(0) as BaseMaterial3D
+		if src_mat == null:
+			continue
+		var mname := src_mat.resource_name
+		if not made.has(mname):
+			made[mname] = _material(mname, src_mat.roughness, shaders)
+		mi.material_override = made[mname]
+		if made[mname] is ShaderMaterial:
+			_mats[key] = made[mname]
+	src.free()
+	for key in parts:
+		outfit[slot_of(key)] = ""
+
+
+## The game's material for one of the model's: its texture, found by name, in the
+## shader its suffix asks for. (The eyes are plain: matte, never tinted.)
+func _material(mname: String, rough: float, shaders: Dictionary) -> Material:
+	var tname := mname.trim_prefix("angler_")
+	var suffix := ""
+	for s in ["_cut", "_lin", "_soft"]:
+		if tname.ends_with(s):
+			suffix = s
+			tname = tname.trim_suffix(s)
+	var tex: Texture2D = load(DIR + "tex/%s.png" % tname) if ResourceLoader.exists(DIR + "tex/%s.png" % tname) else null
+	if tname == "eyes":
+		var plain := StandardMaterial3D.new()
+		plain.albedo_texture = tex
+		plain.roughness = 1.0
+		plain.metallic_specular = 0.0
+		return plain
+	var sm := ShaderMaterial.new()
+	sm.shader = shaders[suffix]
+	sm.set_shader_parameter("tex", tex)
+	sm.set_shader_parameter("roughness", rough)
+	return sm
+
+
+## The model's vertices sit in the same space as the skeleton's rest pose (meters,
+## T-pose), so each bone's bind is simply the inverse of its rest.
+func _rebind(skin: Skin) -> Skin:
+	var out := Skin.new()
+	for i in skin.get_bind_count():
+		var bone := String(skin.get_bind_name(i))
+		var idx := skeleton.find_bone(bone)
+		var pose := skin.get_bind_pose(i)
+		if idx >= 0:
+			pose = skeleton.get_bone_global_rest(idx).affine_inverse()
+		out.add_named_bind(bone, pose)
+	return out
+
+
+static func slot_of(part: String) -> String:
+	return part.get_slice("_", 0)
+
+
+## Dresses the angler: body shape, skin, hair and every piece of clothing.
+func apply(new_look: Dictionary) -> void:
+	look = AnglerLook.complete(new_look)
+	_load_shape("%s_%s" % [look.body, look.build])
+	for k in SLOTS:
+		wear(SLOTS[k], look[k])
+	if look.hat != "" and look.hair != "":
+		wear("Hair", look.hair + "_Hat")          # the same hair, pressed flat under the hat
+	if look.jacket != "":
+		wear("Vest", "")                          # (a vest goes under the rain jacket, out of sight)
+	wear("Feet", "Boots")
+	# bare skin shows only where nothing covers it
+	var no_jacket: bool = look.jacket == ""
+	for part in ["Body_Head", "Body_Eyes", "Body_Brows", "Body_Hands"]:
+		_show(part, true)
+	_show("Body_Torso", look.top == "Tank" and no_jacket)
+	_show("Body_Arms", look.top in ["Tank", "Tee"] and no_jacket)
+	_show("Body_Forearms", look.top in ["Tank", "Tee", "Flannel"] and no_jacket)
+	_show("Body_Legs", look.bottom == "Shorts")
+	# colours
+	var skin := AnglerLook.skin_color(look)
+	var hair := AnglerLook.color_of("hair_color", look)
+	for key in _mats:
+		var slot := slot_of(key)
+		var c := Color.WHITE
+		match slot:
+			"Body":
+				c = hair if key == "Body_Brows" else skin
+			"Hair", "Beard":
+				c = hair
+			"Hat", "Top", "Vest", "Jacket", "Bottom":
+				var k: String = SLOTS.find_key(slot)
+				c = AnglerLook.color_of(k + "_color", look)
+		(_mats[key] as ShaderMaterial).set_shader_parameter("tint", c)
+
+
+func _show(part: String, on: bool) -> void:
+	if parts.has(part):
+		(parts[part] as MeshInstance3D).visible = on
+
+
+## Shows `variant` in `slot` and hides the slot's other meshes. "" takes it off.
+func wear(slot: String, variant: String) -> void:
+	outfit[slot] = variant.trim_suffix("_Hat")
+	for key in parts:
+		if slot_of(key) == slot:
+			(parts[key] as MeshInstance3D).visible = variant == "*" or key == slot + "_" + variant
+
+
+func slots() -> Array:
+	return outfit.keys()
+
+
+func variants(slot: String) -> Array:
+	var out := []
+	for key in parts:
+		if slot_of(key) == slot:
+			out.append(String(key).trim_prefix(slot + "_"))
+	return out
+
+
+## The spinning rod: grip at the origin, running up +Y to the tip at 2.0, reel on -Z.
+static func make_rod() -> Node3D:
+	if not ResourceLoader.exists(ROD):
+		return null
+	return (load(ROD) as PackedScene).instantiate() as Node3D

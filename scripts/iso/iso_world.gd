@@ -1,0 +1,1591 @@
+class_name IsoWorld
+extends Node3D
+## Prototype isometric 3D view of the lake. It renders the same map and
+## mirrors the same angler and boat that the 2D overworld simulates, so the
+## two looks can be compared with one key. 1 map tile = 1 meter-ish unit here.
+
+const H_GRASS := 0.30
+const H_PATH := 0.27
+const H_SAND := 0.13
+const H_RAMP := 0.04
+const SHORE_H := -0.09
+const BED_SCALE := 0.2
+const DOCK_H := 0.36
+const BRIDGE_H := 0.2        # plank footbridge, low over the water
+const ROAD_MIN_H := 0.22      # roads stay this high where they cross water (culvert, dam)
+const H_HILL := 0.65          # hillside below the road
+const H_UP := 1.05            # hilltop, the road's level where the pond sits below it
+const MARGIN := 10   # tiles of woods drawn past the map edge so the camera never sees the void
+
+const C_GRASS := Color(0.36, 0.56, 0.21)    # summer; the world itself uses SeasonLook colors
+const C_GRASS2 := Color(0.43, 0.61, 0.24)
+const C_SAND := Color(0.74, 0.66, 0.49)
+const C_PATH := Color(0.56, 0.44, 0.30)
+const C_RAMP := Color(0.55, 0.55, 0.52)
+const C_BED := Color(0.50, 0.46, 0.35)
+const C_BED_DEEP := Color(0.20, 0.23, 0.20)
+const C_PLANK := Color(0.55, 0.40, 0.27)
+const C_POST := Color(0.32, 0.23, 0.16)
+
+var map: LakeMap
+var ow: Overworld
+var camera: Camera3D
+var sun: DirectionalLight3D
+var env: Environment
+var world_env: WorldEnvironment
+var player_model: Angler
+var _last_state := -1
+var boat_model: Node3D
+var rod_mesh: MeshInstance3D
+var lines: ImmediateMesh
+var ripples: ImmediateMesh
+var _occ_mat: ShaderMaterial
+var night_lights: Array[Light3D] = []
+var lamp := 0.0   # headlamp strength now, 0 to 1
+## How much the headlamp lifts the night ambient (0.5 normally)
+const LAMP_AMBIENT_LIFT := 0.4
+var night_glows: Array[StandardMaterial3D] = []
+var water_mat: ShaderMaterial
+var zoom := 12.0
+const ZOOM_MIN := 2.5          # close enough to see the angler's clothes
+const ZOOM_MAX := 22.0
+var _corner_h: PackedFloat32Array
+var _corner_wet: PackedByteArray
+const JITTER := 0.32         # how far tile corners wander, so the ground never reads as a grid
+var _rng := RandomNumberGenerator.new()
+var _cam_target := Vector3.ZERO
+var _t := 0.0
+var pal: Dictionary = SeasonLook.palette(1)   # this season's colors (season_look.gd)
+var fog_fx: WeatherFog
+var trees: IsoTrees
+var content: PondContent
+var home: HomeProps
+
+## yaw 45°, pitch 30° (2:1 dimetric). Far enough back that, zoomed all the way out, the
+## bottom edge of the orthographic view still starts above the ground and trees.
+const CAM_OFFSET := Vector3(20.0, 16.33, 20.0)
+var yaw := 0.0   # camera turned around the angler (radians); 0 is the classic view
+
+
+func build(overworld: Overworld) -> void:
+	ow = overworld
+	map = overworld.map
+	_rng.seed = 4242
+	pal = SeasonLook.palette(WorldClock.season)
+	_build_env()
+	_compute_corners()
+	_build_terrain()
+	_build_water()
+	var n0 := get_child_count()
+	_build_trees()
+	_occlude_children(n0)
+	_build_cover()
+	_build_dock()
+	n0 = get_child_count()
+	_build_shop()
+	_occlude_children(n0)
+	_build_roadside()
+	n0 = get_child_count()
+	_build_props()
+	_occlude_children(n0)
+	_build_lines()
+	content = PondContent.new()   # trails' props, jeeps, dam spillway, vernal pools, junk, shore plants
+	add_child(content)
+	content.build(self)
+	home = HomeProps.new()   # the home base loop: pickups, stumps, dumpster, fire rings, your camp and home
+	add_child(home)
+	HomeBase.tree_near = func(at: Vector2, reach: float) -> Vector2: return trees.nearest_tree(at, reach)
+	HomeBase.tree_fell = func(at: Vector2) -> void: trees.fell([at])
+	home.build(self)
+	HomeBase.water_changed.connect(refresh_water)
+	boat_model = _make_boat()
+	add_child(boat_model)
+	player_model = Angler.new()
+	add_child(player_model)
+	var lm := MeshInstance3D.new()
+	lines = ImmediateMesh.new()
+	lm.mesh = lines
+	var lmat := StandardMaterial3D.new()
+	lmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	lmat.vertex_color_use_as_albedo = true
+	lmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	lmat.no_depth_test = true
+	lmat.render_priority = 11   # after the transparent water, or the water washes the aim out
+	lm.material_override = lmat
+	lm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(lm)
+	# fish rings sit on the water and respect depth, so roads and banks cover them
+	var rm := MeshInstance3D.new()
+	ripples = ImmediateMesh.new()
+	rm.mesh = ripples
+	var rmat := StandardMaterial3D.new()
+	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rmat.vertex_color_use_as_albedo = true
+	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rmat.render_priority = 10   # after the (transparent) water surface
+	rm.material_override = rmat
+	rm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(rm)
+	camera = Camera3D.new()
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = zoom
+	camera.cull_mask = 0xFFFFF & ~(Angler.LAYER | Angler.OCCLUDER)   # the angler is drawn by the unfiltered pass
+	camera.near = 0.1
+	camera.far = 160.0
+	add_child(camera)
+	_cam_target = to3(ow.player.position)
+	_place_camera(1.0)
+	fog_fx = WeatherFog.new()
+	add_child(fog_fx)
+	fog_fx.setup(self, map)
+
+
+func set_active(on: bool) -> void:
+	visible = on
+	if camera:
+		camera.current = on
+
+
+# ------------------------------------------------------------ coordinates
+
+static func to3(p: Vector2, y: float = 0.0) -> Vector3:
+	return Vector3(p.x / LakeMap.TILE, y, p.y / LakeMap.TILE)
+
+
+static func to_px(v: Vector3) -> Vector2:
+	return Vector2(v.x * LakeMap.TILE, v.z * LakeMap.TILE)
+
+
+## Mouse position projected onto the water plane, in map pixels (for aiming).
+func mouse_ground_px() -> Vector2:
+	var mp := get_viewport().get_mouse_position()
+	var o := camera.project_ray_origin(mp)
+	var d := camera.project_ray_normal(mp)
+	if absf(d.y) < 0.0001:
+		return ow.player.position
+	var t := -o.y / d.y
+	return to_px(o + d * t)
+
+
+func _wet(t: Vector2i) -> bool:
+	return map.is_water(t) or map.char_at(t) == "D"
+
+
+func _land_h(c: String) -> float:
+	match c:
+		"s", "@":
+			return H_SAND
+		"p":
+			return H_PATH
+		"R":
+			return H_RAMP
+		"=", "Z":
+			return H_PATH
+		"M":
+			return H_SAND
+		"^":
+			return H_HILL
+		"u", "X":
+			return H_UP
+	return H_GRASS
+
+
+## Land height of a tile; a road running past the hilltop sits up at hilltop level.
+func _tile_land_h(t: Vector2i) -> float:
+	var c := map.char_at(t)
+	if c == "=":
+		for dy in range(-2, 3):
+			for dx in range(-2, 3):
+				if map.char_at(t + Vector2i(dx, dy)) in ["u", "X"]:
+					return H_UP
+	return _land_h(c)
+
+
+func _compute_corners() -> void:
+	var w := map.width + 1
+	_corner_h.resize(w * (map.height + 1))
+	_corner_wet.resize(w * (map.height + 1))
+	for cy in map.height + 1:
+		for cx in map.width + 1:
+			var wet := 0
+			var depth_sum := 0.0
+			var land_sum := 0.0
+			var land_n := 0
+			for t in [Vector2i(cx - 1, cy - 1), Vector2i(cx, cy - 1), Vector2i(cx - 1, cy), Vector2i(cx, cy)]:
+				if _wet(t):
+					wet += 1
+					depth_sum += map.depth_at_tile(t)
+				else:
+					land_sum += _tile_land_h(t)
+					land_n += 1
+			var h := 0.0
+			if wet == 4:
+				h = -maxf(0.15, depth_sum / 4.0 * BED_SCALE)
+			elif wet > 0:
+				h = SHORE_H
+			else:
+				h = land_sum / land_n
+			_corner_h[cy * w + cx] = h
+			_corner_wet[cy * w + cx] = wet
+	_smooth_corners()
+
+
+## Softens the tile steps into graded banks and gentle rises: a few blur passes, keeping
+## open water below the surface and dry land above it so the shoreline stays put.
+func _smooth_corners() -> void:
+	var w := map.width + 1
+	var hgt := map.height + 1
+	for pass_i in 4:
+		var src := _corner_h.duplicate()
+		for cy in hgt:
+			for cx in w:
+				var sum := 0.0
+				var n := 0.0
+				for dy in range(-1, 2):
+					for dx in range(-1, 2):
+						var k := 2.0 if dx == 0 and dy == 0 else 1.0
+						sum += src[clampi(cy + dy, 0, hgt - 1) * w + clampi(cx + dx, 0, w - 1)] * k
+						n += k
+				var i := cy * w + cx
+				var hh := lerpf(src[i], sum / n, 0.7)
+				if _corner_wet[i] == 4:
+					hh = minf(hh, -0.06)
+				elif _corner_wet[i] == 0:
+					hh = maxf(hh, 0.04)
+				_corner_h[i] = hh
+
+
+func corner_h(cx: int, cy: int) -> float:
+	cx = clampi(cx, 0, map.width)
+	cy = clampi(cy, 0, map.height)
+	return _corner_h[cy * (map.width + 1) + cx]
+
+
+## Terrain height at a 3D x/z point (bilinear over the tile corners).
+func ground_h(x: float, z: float) -> float:
+	var cx := floori(x)
+	var cz := floori(z)
+	var fx := x - cx
+	var fz := z - cz
+	return lerpf(lerpf(corner_h(cx, cz), corner_h(cx + 1, cz), fx), lerpf(corner_h(cx, cz + 1), corner_h(cx + 1, cz + 1), fx), fz)
+
+
+# ------------------------------------------------------------ environment
+
+func _build_env() -> void:
+	env = Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.45, 0.65, 0.9)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.5, 0.62, 0.8)
+	env.ambient_light_energy = 0.5
+	# Filmic flattened and greyed the colors; AgX keeps them rich without going neon. Weather fog is drawn by WeatherFog instead of
+	# Environment fog: with the orthographic camera every pixel is the same distance away,
+	# so distance fog was just a flat grey veil over the whole screen.
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.1
+	env.fog_enabled = false
+	world_env = WorldEnvironment.new()
+	world_env.environment = env
+	add_child(world_env)
+	sun = DirectionalLight3D.new()
+	sun.shadow_enabled = true
+	# One stable shadow map over everything the camera can see; normal bias keeps the
+	# low-poly trees from shimmering in their own shadow as the camera moves.
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS   # Godot keeps split shadows texel-stable as the camera moves
+	sun.directional_shadow_split_1 = 0.45
+	sun.directional_shadow_blend_splits = true
+	sun.directional_shadow_max_distance = 70.0
+	sun.shadow_normal_bias = 2.0
+	sun.shadow_bias = 0.05
+	sun.shadow_blur = 1.5
+	add_child(sun)
+
+
+func _update_lighting() -> void:
+	var h := WorldClock.hour()
+	# key times: [hour, sun color, sun energy, ambient color, sky color, morning mist on the water]
+	var keys := [
+		[0.0, Color(0.55, 0.62, 0.9), 0.18, Color(0.16, 0.2, 0.32), Color(0.05, 0.07, 0.13), 0.2],
+		[4.5, Color(0.55, 0.62, 0.9), 0.15, Color(0.18, 0.21, 0.32), Color(0.08, 0.1, 0.18), 0.45],
+		[6.0, Color(1.0, 0.72, 0.5), 0.7, Color(0.55, 0.52, 0.64), Color(0.9, 0.74, 0.66), 0.9],
+		[8.0, Color(1.0, 0.9, 0.76), 1.0, Color(0.5, 0.6, 0.76), Color(0.55, 0.72, 0.92), 0.5],
+		[10.0, Color(1.0, 0.95, 0.86), 1.1, Color(0.5, 0.62, 0.8), Color(0.45, 0.66, 0.92), 0.0],
+		[12.0, Color(1.0, 0.97, 0.9), 1.2, Color(0.5, 0.62, 0.8), Color(0.42, 0.64, 0.92), 0.0],
+		[17.0, Color(1.0, 0.9, 0.72), 1.05, Color(0.52, 0.6, 0.74), Color(0.5, 0.66, 0.88), 0.0],
+		[19.3, Color(1.0, 0.62, 0.4), 0.8, Color(0.52, 0.46, 0.6), Color(0.85, 0.6, 0.55), 0.1],
+		[21.0, Color(0.55, 0.62, 0.9), 0.2, Color(0.2, 0.22, 0.34), Color(0.1, 0.11, 0.2), 0.2],
+		[24.0, Color(0.55, 0.62, 0.9), 0.18, Color(0.16, 0.2, 0.32), Color(0.05, 0.07, 0.13), 0.2],
+	]
+	var a: Array = keys[0]
+	var b: Array = keys[1]
+	for i in keys.size() - 1:
+		if h >= float(keys[i][0]) and h <= float(keys[i + 1][0]):
+			a = keys[i]
+			b = keys[i + 1]
+			break
+	var k := (h - float(a[0])) / maxf(0.001, float(b[0]) - float(a[0]))
+	var sun_col: Color = (a[1] as Color).lerp(b[1], k)
+	var sun_e := lerpf(a[2], b[2], k)
+	var amb: Color = (a[3] as Color).lerp(b[3], k)
+	var sky: Color = (a[4] as Color).lerp(b[4], k)
+	var mist := lerpf(a[5], b[5], k)
+	var cloud := 0.0
+	if WorldClock.weather == &"overcast" or WorldClock.weather == &"rain":
+		sun_e *= 0.6
+		var g := sky.get_luminance()
+		sky = sky.lerp(Color(g, g, g * 1.04), 0.7)
+		var ga := amb.get_luminance() * 1.1
+		amb = amb.lerp(Color(ga, ga, ga * 1.05), 0.5)
+		cloud = 0.3 if WorldClock.weather == &"overcast" else 0.6
+	elif WorldClock.weather == &"foggy":
+		# a fog day: soft grey light, banks of fog rolling through all day, thickest on the water
+		sun_e *= 0.5
+		var gf := sky.get_luminance()
+		sky = sky.lerp(Color(gf, gf * 1.02, gf * 1.05), 0.8)
+		var gaf := amb.get_luminance() * 1.15
+		amb = amb.lerp(Color(gaf, gaf * 1.02, gaf * 1.06), 0.6)
+		cloud = 0.65
+		mist = maxf(mist, 0.75)
+	elif WorldClock.weather == &"cold_front":
+		mist *= 0.3   # dry, clear air behind the front
+	sun.light_color = sun_col
+	sun.light_energy = sun_e
+	env.ambient_light_color = amb
+	# with the headlamp on, your eyes get a bit more out of the dark: lift the night ambient
+	# so paths, trees and the shore keep their shapes beyond the beam
+	env.ambient_light_energy = 0.5 + LAMP_AMBIENT_LIFT * lamp
+	env.background_color = sky
+	if water_mat:
+		water_mat.set_shader_parameter("sky", clampf(sun_e, 0.0, 1.0))
+		water_mat.set_shader_parameter("sky_tint", sky)
+	if fog_fx:
+		fog_fx.mist = mist
+		fog_fx.cloud = cloud
+		var lightness := clampf(sun_e, 0.12, 1.0)
+		fog_fx.color = sky.lerp(Color(1, 1, 1), 0.6).lerp(sun_col, 0.25) * lerpf(0.3, 1.0, lightness)
+		fog_fx.shade = fog_fx.color.lerp(amb, 0.3) * 0.9
+	# sun path: rises east (+x), sets west; the moon stands in at night
+	# The sun steps every 6 game minutes (3 real seconds) instead of creeping every
+	# frame: a shadow map re-aimed each frame makes every shadow edge shimmer.
+	var hs := floorf(h * 10.0) / 10.0
+	var day := clampf((hs - 5.0) / 16.0, 0.0, 1.0)
+	var ang := day * PI
+	var dir := Vector3(cos(ang), maxf(0.25, sin(ang)), 0.55).normalized()
+	if h < 5.0 or h > 21.0:
+		dir = Vector3(-0.4, 0.8, 0.5).normalized()
+	sun.global_transform = Transform3D(Basis.looking_at(-dir, Vector3.UP), Vector3.ZERO)
+	var night := 1.0 - WorldClock.daylight()
+	for l in night_lights:
+		l.light_energy = night * 1.6
+		l.visible = night > 0.05
+	for m in night_glows:
+		m.emission_energy_multiplier = 0.2 + night * 2.5
+
+
+# ------------------------------------------------------------ terrain and water
+
+## Corner position in 3D: the tile corner nudged by a fixed random offset.
+func corner_pos(cx: int, cy: int) -> Vector3:
+	var hsh := hash(Vector2i(cx, cy))
+	var j := Vector2(float(hsh & 1023) / 1023.0 - 0.5, float((hsh >> 10) & 1023) / 1023.0 - 0.5) * 2.0 * JITTER
+	return Vector3(cx + j.x, corner_h(cx, cy), cy + j.y)
+
+
+func _build_terrain() -> void:
+	var x0 := -MARGIN
+	var y0 := -MARGIN
+	var tw := map.width + MARGIN * 2
+	var th := map.height + MARGIN * 2
+	# one color per tile, then each corner blends its four tiles so colors fade, not step
+	var tile_c := PackedColorArray()
+	tile_c.resize(tw * th)
+	var tile_k := PackedVector3Array()   # ground kind per tile (grass, sand, forest floor) for ground.gdshader
+	tile_k.resize(tw * th)
+	for y in th:
+		for x in tw:
+			tile_c[y * tw + x] = _tile_color(Vector2i(x + x0, y + y0))
+			tile_k[y * tw + x] = _tile_kind(Vector2i(x + x0, y + y0))
+	var corner_c := PackedColorArray()
+	corner_c.resize((tw + 1) * (th + 1))
+	var corner_k := PackedVector3Array()
+	corner_k.resize((tw + 1) * (th + 1))
+	for cy in th + 1:
+		for cx in tw + 1:
+			var c := Color(0, 0, 0)
+			for dy in [-1, 0]:
+				for dx in [-1, 0]:
+					c += tile_c[clampi(cy + dy, 0, th - 1) * tw + clampi(cx + dx, 0, tw - 1)]
+			corner_c[cy * (tw + 1) + cx] = c / 4.0
+			var kk := Vector3.ZERO
+			for dy in [-1, 0]:
+				for dx in [-1, 0]:
+					kk += tile_k[clampi(cy + dy, 0, th - 1) * tw + clampi(cx + dx, 0, tw - 1)]
+			corner_k[cy * (tw + 1) + cx] = kk / 4.0
+	# built in 16 x 16 tile chunks: the camera skips chunks it can't see, and the
+	# Compatibility renderer only lights a mesh with spot and omni lights (the headlamp,
+	# lanterns) when the mesh is small, not one sheet across the whole map
+	const CHUNK := 16
+	var tools := {}
+	for y in th:
+		for x in tw:
+			var key := Vector2i(x / CHUNK, y / CHUNK)
+			var st: SurfaceTool = tools.get(key)
+			if st == null:
+				st = SurfaceTool.new()
+				st.begin(Mesh.PRIMITIVE_TRIANGLES)
+				st.set_smooth_group(0xFFFFFFFF)   # faceted low poly, but no longer square
+				tools[key] = st
+			var gx := x + x0
+			var gy := y + y0
+			var a := corner_pos(gx, gy)
+			var b := corner_pos(gx + 1, gy)
+			var c := corner_pos(gx + 1, gy + 1)
+			var d := corner_pos(gx, gy + 1)
+			var ca := corner_c[y * (tw + 1) + x]
+			var cb := corner_c[y * (tw + 1) + x + 1]
+			var cc := corner_c[(y + 1) * (tw + 1) + x + 1]
+			var cd := corner_c[(y + 1) * (tw + 1) + x]
+			var ka := corner_k[y * (tw + 1) + x]
+			var kb := corner_k[y * (tw + 1) + x + 1]
+			var kc := corner_k[(y + 1) * (tw + 1) + x + 1]
+			var kd := corner_k[(y + 1) * (tw + 1) + x]
+			var tris := [[a, ca, ka], [c, cc, kc], [b, cb, kb], [a, ca, ka], [d, cd, kd], [c, cc, kc]]
+			if hash(Vector2i(gx, gy)) & 1:
+				tris = [[a, ca, ka], [d, cd, kd], [b, cb, kb], [b, cb, kb], [d, cd, kd], [c, cc, kc]]
+			for v in tris:
+				st.set_color(v[1])
+				st.set_uv(Vector2(v[2].x, v[2].y))
+				st.set_uv2(Vector2(v[2].z, 0.0))
+				st.add_vertex(v[0])
+	var mat := _ground_material()
+	for key in tools:
+		var st: SurfaceTool = tools[key]
+		st.generate_normals()
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = mat
+		add_child(mi)
+
+
+## Ground kind for the detail shader: x = grass, y = sand, z = forest floor (rest is dirt).
+func _tile_kind(t: Vector2i) -> Vector3:
+	if _wet(t):
+		return Vector3(0, 0.6, 0)   # pond bottom: muddy sand
+	match map.char_at(t):
+		"s", "@", "K":
+			return Vector3(0, 1, 0)
+		"p":
+			return Vector3(0.3, 0, 0)
+		"=", "R", "Z", "U":
+			return Vector3.ZERO
+		"T":
+			return Vector3(0.25, 0, 0.75)
+		"C":
+			return Vector3(0.15, 0, 0.85)
+		_:
+			return Vector3(1, 0, 0)
+
+
+func _ground_material() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://assets/shaders/ground.gdshader")
+	m.set_shader_parameter("snow", float(pal["snow"]))
+	var lit: Array = pal["litter"]
+	m.set_shader_parameter("litter_a", lit[0])
+	m.set_shader_parameter("litter_b", lit[1])
+	m.set_shader_parameter("litter_c", lit[2])
+	m.set_shader_parameter("bloom", pal["bloom"])
+	m.set_shader_parameter("bloom_amount", float(pal["bloom_amount"]))
+	return m
+
+
+func _tile_color(t: Vector2i) -> Color:
+	var c := map.char_at(t)
+	var n := _rng.randf_range(-0.02, 0.02)
+	var col: Color
+	if _wet(t):
+		var d := map.depth_at_tile(t) / 7.5
+		col = C_BED.lerp(C_BED_DEEP, clampf(d, 0.0, 1.0))
+		if map.cover_at_tile(t) == "weeds":
+			col = col.lerp(pal["weed"], 0.5)
+	else:
+		var grass: Color = pal["grass"]
+		var grass2: Color = pal["grass2"]
+		match c:
+			"s", "@":
+				col = pal["sand"]
+			"p":
+				col = grass.lerp(pal["path"], 0.55)
+			"R":
+				col = C_RAMP
+			",":
+				col = grass2
+			"=":
+				col = grass.lerp(Color(0.45, 0.43, 0.38), 0.5)   # road shoulder; the asphalt is drawn on top
+			"Z":
+				col = Color(0.6, 0.59, 0.55)    # concrete dam
+			"M":
+				col = pal["fen"]   # bog and shrub fen
+			"C":
+				col = pal["moss"]   # dark cedar-swamp moss
+			"^":
+				col = pal["hill"]   # dry hillside grass
+			"u", "X":
+				col = pal["lawn"]   # mown lawns up top
+			_:
+				col = grass if _rng.randf() < 0.7 else grass2
+		if float(pal["snow"]) > 0.0 and _rng.randf() < 0.12:
+			col = col.lerp(pal["fen"], 0.45)   # brown grass showing through the snow
+	return Color(col.r + n, col.g + n, col.b + n)
+
+
+func _build_water() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for y in map.height:
+		for x in map.width:
+			var any_low := corner_h(x, y) < 0.0 or corner_h(x + 1, y) < 0.0 or corner_h(x, y + 1) < 0.0 or corner_h(x + 1, y + 1) < 0.0
+			if not any_low:
+				continue
+			var cs := [Vector2i(x, y), Vector2i(x + 1, y), Vector2i(x + 1, y + 1), Vector2i(x, y + 1)]
+			var verts: Array[Vector3] = []
+			var cols: Array[Color] = []
+			for c in cs:
+				var h := corner_h(c.x, c.y)
+				var depth := clampf(-h / (7.5 * BED_SCALE), 0.0, 1.0)
+				var shore := 1.0 if h > -0.12 else 0.0
+				var cp := corner_pos(c.x, c.y)
+				verts.append(Vector3(cp.x, 0.0, cp.z))
+				cols.append(Color(depth, shore, 0.0))
+			for i in [0, 2, 1, 0, 3, 2]:
+				st.set_color(cols[i])
+				st.set_normal(Vector3.UP)
+				st.add_vertex(verts[i])
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	water_mat = ShaderMaterial.new()
+	water_mat.shader = load("res://assets/shaders/water.gdshader")
+	if ow.map_data:
+		water_mat.set_shader_parameter("shallow_color", ow.map_data.water_shallow)
+		water_mat.set_shader_parameter("deep_color", ow.map_data.water_deep)
+		water_mat.set_shader_parameter("clear_alpha", ow.map_data.surface_opacity if ow.map_data.surface_opacity > 0.0 else lerpf(0.92, 0.6, ow.map_data.clarity))
+	mi.material_override = water_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	refresh_water()
+
+
+## The pond's water as the cleanup has left it (HomeBase.apply_water sets the map's colors).
+func refresh_water() -> void:
+	if water_mat == null or ow.map_data == null:
+		return
+	HomeBase.apply_water(ow.map_data)
+	water_mat.set_shader_parameter("shallow_color", ow.map_data.water_shallow)
+	water_mat.set_shader_parameter("deep_color", ow.map_data.water_deep)
+	water_mat.set_shader_parameter("clear_alpha", ow.map_data.surface_opacity)
+	water_mat.set_shader_parameter("murk", (1.0 - HomeBase.health) if ow.map_data.id == &"turner_pond" else 0.0)
+
+
+func _vc_material(unshaded := false) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true   # palette constants are picked in sRGB
+	m.roughness = 1.0
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if unshaded:
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	return m
+
+
+func _mat(c: Color, rough := 1.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = rough
+	return m
+
+
+# ------------------------------------------------------------ props
+
+## Instanced props, split into 16 x 16 tile chunks so the camera only draws the
+## chunks it can see (the whole lake in one batch is millions of triangles).
+func _multimesh(mesh: Mesh, xforms: Array, colors: Array) -> void:
+	const CHUNK := 16.0
+	var groups := {}
+	for i in xforms.size():
+		var o: Vector3 = (xforms[i] as Transform3D).origin
+		var key := Vector2i(floori(o.x / CHUNK), floori(o.z / CHUNK))
+		if not groups.has(key):
+			groups[key] = []
+		groups[key].append(i)
+	var mat := _vc_material()
+	for key in groups:
+		var idx: Array = groups[key]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = mesh
+		mm.instance_count = idx.size()
+		for j in idx.size():
+			mm.set_instance_transform(j, xforms[idx[j]])
+			mm.set_instance_color(j, colors[idx[j]])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.material_override = mat
+		add_child(mmi)
+
+
+## The woods are their own node: models, placement and levels of detail in iso_trees.gd.
+func _build_trees() -> void:
+	trees = IsoTrees.new()
+	add_child(trees)
+	trees.build(self)
+
+
+func _build_cover() -> void:
+	var rock := SphereMesh.new()
+	rock.radius = 0.5
+	rock.height = 0.7
+	rock.radial_segments = 6
+	rock.rings = 3
+	var blade := BoxMesh.new()
+	blade.size = Vector3(0.03, 0.55, 0.03)
+	var pad := CylinderMesh.new()
+	pad.top_radius = 0.17
+	pad.bottom_radius = 0.17
+	pad.height = 0.012
+	pad.radial_segments = 8
+	pad.rings = 1
+	var log_mesh := CylinderMesh.new()
+	log_mesh.top_radius = 0.09
+	log_mesh.bottom_radius = 0.12
+	log_mesh.height = 1.8
+	log_mesh.radial_segments = 6
+	log_mesh.rings = 1
+	var xr := []
+	var cr := []
+	var xw := []
+	var cw := []
+	var xp := []
+	var cp := []
+	var xl := []
+	var cl := []
+	for y in map.height:
+		for x in map.width:
+			var t := Vector2i(x, y)
+			var cv := map.cover_at_tile(t)
+			var c := Vector3(x + 0.5, 0, y + 0.5)
+			match cv:
+				"rock":
+					for i in 2:
+						var s := _rng.randf_range(0.35, 0.75)
+						var p := c + Vector3(_rng.randf_range(-0.3, 0.3), 0, _rng.randf_range(-0.3, 0.3))
+						var gh := ground_h(p.x, p.z)
+						p.y = gh + 0.05
+						if not _shoreline(t):
+							# out in the pond a rock sits on the bottom, under the surface
+							s = minf(s, maxf(0.12, (-gh - 0.06) / 0.35))
+						xr.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * 0.8, s * 0.9)), p))
+						cr.append(SeasonLook.snowed(pal, Color(0.45, 0.45, 0.43).lightened(_rng.randf_range(0.0, 0.15)), 0.5))
+				"weeds":
+					var emergent := _shoreline(t)   # grass along the edge stands out of the water
+					for i in 7:
+						var p := c + Vector3(_rng.randf_range(-0.45, 0.45), 0.02, _rng.randf_range(-0.45, 0.45))
+						var b := Basis(Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)).normalized(), _rng.randf_range(0.0, 0.35))
+						if not emergent:
+							# submerged weed bed: rooted on the bottom, tops below the surface
+							var gh2 := ground_h(p.x, p.z)
+							var hgt := maxf(0.05, -gh2 - 0.06)
+							b = b.scaled(Vector3(1, hgt / 0.55, 1))
+							p.y = gh2 + hgt * 0.5
+						xw.append(Transform3D(b, p))
+						cw.append((pal["weed"] as Color).lightened(_rng.randf_range(0.0, 0.15)))
+				"lily":
+					for i in 4:
+						var p := c + Vector3(_rng.randf_range(-0.38, 0.38), 0.015, _rng.randf_range(-0.38, 0.38))
+						var s := _rng.randf_range(0.7, 1.2)
+						xp.append(Transform3D(Basis.IDENTITY.scaled(Vector3(s, 1, s)), p))
+						cp.append(pal["lily"] if _rng.randf() < 0.85 else pal["lily_flower"])
+				"wood":
+					if _rng.randf() < 0.6:
+						var ang := _rng.randf() * TAU
+						if _shoreline(t):
+							# a blowdown from the bank, its end poking out of the water
+							var b := Basis(Vector3.UP, ang) * Basis(Vector3.FORWARD, PI / 2 - 0.12)
+							xl.append(Transform3D(b, c + Vector3(0, -0.02, 0)))
+						else:
+							# a sunken log or stump field: lying on the bottom, out of sight from above
+							var b2 := Basis(Vector3.UP, ang) * Basis(Vector3.FORWARD, PI / 2)
+							xl.append(Transform3D(b2, c + Vector3(0, ground_h(c.x, c.z) + 0.1, 0)))
+						cl.append(Color(0.36, 0.28, 0.2))
+	# shore boulders on the rocky point
+	for y in map.height:
+		for x in map.width:
+			var t := Vector2i(x, y)
+			if map.is_walkable(t) and map.char_at(t) in ["s", "."] and _near_cover(t, "rock") and _rng.randf() < 0.5:
+				var p := Vector3(x + 0.5 + _rng.randf_range(-0.3, 0.3), 0, y + 0.5 + _rng.randf_range(-0.3, 0.3))
+				p.y = ground_h(p.x, p.z)
+				var s := _rng.randf_range(0.3, 0.6)
+				xr.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * 0.7, s)), p))
+				cr.append(Color(0.5, 0.5, 0.47))
+	_multimesh(rock, xr, cr)
+	_multimesh(blade, xw, cw)
+	_multimesh(pad, xp, cp)
+	if not xl.is_empty():
+		_multimesh(log_mesh, xl, cl)
+
+
+## A water tile right at the bank (touching land).
+func _shoreline(t: Vector2i) -> bool:
+	for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		if not _wet(t + d):
+			return true
+	return false
+
+
+func _near_cover(t: Vector2i, kind: String) -> bool:
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			if map.cover_at_tile(t + Vector2i(dx, dy)) == kind:
+				return true
+	return false
+
+
+func _build_dock() -> void:
+	var plank := BoxMesh.new()
+	plank.size = Vector3(1.0, 0.07, 0.3)
+	var post := CylinderMesh.new()
+	post.top_radius = 0.05
+	post.bottom_radius = 0.05
+	post.height = 1.4
+	post.radial_segments = 5
+	post.rings = 1
+	var xp := []
+	var cp := []
+	var xs := []
+	var cs := []
+	var lantern_at := Vector3.ZERO
+	var far_y := 9999
+	for y in map.height:
+		for x in map.width:
+			if map.char_at(Vector2i(x, y)) != "D":
+				continue
+			for k in 3:
+				var vertical := map.char_at(Vector2i(x, y - 1)) == "D" or map.char_at(Vector2i(x, y + 1)) == "D"
+				var b := Basis(Vector3.UP, PI / 2) if vertical else Basis.IDENTITY
+				var off := Vector3(0, 0, -0.33 + k * 0.33)
+				if vertical:
+					off = Vector3(-0.33 + k * 0.33, 0, 0)
+				xp.append(Transform3D(b, Vector3(x + 0.5, DOCK_H, y + 0.5) + off))
+				cp.append(C_PLANK.lightened(_rng.randf_range(-0.05, 0.08)))
+			for corner in [Vector3(0.08, 0, 0.08), Vector3(0.92, 0, 0.92)]:
+				xs.append(Transform3D(Basis.IDENTITY, Vector3(x, DOCK_H - 0.7, y) + corner))
+				cs.append(C_POST)
+			if y < far_y:
+				far_y = y
+				lantern_at = Vector3(x + 0.85, DOCK_H, y + 0.15)
+	if xp.is_empty():
+		return
+	_multimesh(plank, xp, cp)
+	_multimesh(post, xs, cs)
+	# lantern post at the end of the dock
+	var pole := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = 0.03
+	pm.bottom_radius = 0.03
+	pm.height = 0.9
+	pole.mesh = pm
+	pole.material_override = _mat(C_POST)
+	pole.position = lantern_at + Vector3(0, 0.45, 0)
+	add_child(pole)
+	_add_lamp(lantern_at + Vector3(0, 0.95, 0), 4.0)
+
+
+func _add_lamp(pos: Vector3, rng_dist: float, parent: Node3D = null) -> void:
+	if parent == null:
+		parent = self
+	var glow := MeshInstance3D.new()
+	var gm := SphereMesh.new()
+	gm.radius = 0.08
+	gm.height = 0.16
+	glow.mesh = gm
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.85, 0.55)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.75, 0.4)
+	glow.material_override = mat
+	glow.position = pos
+	parent.add_child(glow)
+	night_glows.append(mat)
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.72, 0.42)
+	light.omni_range = rng_dist
+	light.position = pos
+	parent.add_child(light)
+	night_lights.append(light)
+
+
+func _build_shop() -> void:
+	var lo := Vector2i(9999, 9999)
+	var hi := Vector2i(-1, -1)
+	for y in map.height:
+		for x in map.width:
+			if map.char_at(Vector2i(x, y)) in ["H", "W", "O"]:
+				lo = Vector2i(mini(lo.x, x), mini(lo.y, y))
+				hi = Vector2i(maxi(hi.x, x), maxi(hi.y, y))
+	if hi.x < 0:
+		return
+	var w := float(hi.x - lo.x + 1)
+	var d := float(hi.y - lo.y + 1)
+	var center := Vector3(lo.x + w / 2.0, H_GRASS, lo.y + d / 2.0)
+	var walls := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(w - 0.1, 1.3, d - 0.2)
+	walls.mesh = bm
+	walls.material_override = _mat(Color(0.82, 0.78, 0.66))
+	walls.position = center + Vector3(0, 0.65, 0)
+	add_child(walls)
+	var roof := MeshInstance3D.new()
+	var rm := PrismMesh.new()
+	rm.size = Vector3(d + 0.3, 0.9, w + 0.3)
+	roof.mesh = rm
+	roof.material_override = _mat(Color(0.52, 0.24, 0.2))
+	roof.rotation.y = PI / 2
+	roof.position = center + Vector3(0, 1.3 + 0.45, 0)
+	add_child(roof)
+	var door_x := float(map.shop_door.x) + 0.5
+	var front_z := lo.y + d - 0.1
+	var door := MeshInstance3D.new()
+	var dm := BoxMesh.new()
+	dm.size = Vector3(0.5, 0.85, 0.05)
+	door.mesh = dm
+	door.material_override = _mat(Color(0.3, 0.2, 0.13))
+	door.position = Vector3(door_x, H_GRASS + 0.43, front_z)
+	add_child(door)
+	for wx in [lo.x + 0.8, hi.x + 0.2]:
+		var win := MeshInstance3D.new()
+		var wm := BoxMesh.new()
+		wm.size = Vector3(0.55, 0.4, 0.05)
+		win.mesh = wm
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.35, 0.45, 0.5)
+		mat.emission_enabled = true
+		mat.emission = Color(1.0, 0.75, 0.4)
+		night_glows.append(mat)
+		win.material_override = mat
+		win.position = Vector3(wx, H_GRASS + 0.75, front_z)
+		add_child(win)
+	# sign board
+	var sign := MeshInstance3D.new()
+	var sm := BoxMesh.new()
+	sm.size = Vector3(1.4, 0.3, 0.06)
+	sign.mesh = sm
+	sign.material_override = _mat(Color(0.86, 0.8, 0.6))
+	sign.position = Vector3(center.x, H_GRASS + 1.15, front_z + 0.02)
+	add_child(sign)
+	_add_lamp(Vector3(door_x + 0.45, H_GRASS + 1.0, front_z + 0.2), 5.0)
+
+
+# ------------------------------------------------------------ models
+
+func _box(parent: Node3D, size: Vector3, pos: Vector3, col: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var m := BoxMesh.new()
+	m.size = size
+	mi.mesh = m
+	mi.material_override = _mat(col)
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+
+## The jon boat (tools/blender/build_boat.py), modelled in real metres like the angler:
+## bow down +X, waterline at y 0. Spots aboard are in those boat metres.
+const BOAT_MODEL := "res://assets/models/boat/boat.glb"
+const BOAT_SCALE := Angler.HEIGHT / Angler.RIG_HEIGHT
+const BOAT_STAND := Vector3(-0.45, 0.11, 0.0)   # standing to cast, between the benches
+const BOAT_SEAT := Vector3(-0.93, 0.11, 0.3)    # on the stern bench, left hand on the tiller
+## The canoe (tools/blender/build_canoe.py), where the map's boat is one: same scale
+## and axes, with its paddle (scripts/iso/canoe_paddle.gd has the spots aboard).
+const CANOE_MODEL := "res://assets/models/boat/canoe.glb"
+var _boat_spot := BOAT_SEAT
+var _boat_prop: Node3D
+var _boat_built := false
+var _paddle: CanoePaddle       # the canoe's paddle (null in the jon boat)
+
+
+func is_canoe() -> bool:
+	return ow != null and ow.boat.kind == &"canoe" and ResourceLoader.exists(CANOE_MODEL)
+
+
+## Where the angler fishes from (on his feet in the jon boat, still seated in the
+## canoe) and sits to drive, in boat metres.
+func boat_stand() -> Vector3:
+	return CanoePaddle.SEAT if is_canoe() else BOAT_STAND
+
+
+func boat_seat() -> Vector3:
+	return CanoePaddle.SEAT if is_canoe() else BOAT_SEAT
+var _wake: BoatWake            # prop wash, wake and bow spray
+
+
+func _make_boat() -> Node3D:
+	var root := Node3D.new()
+	var canoe := is_canoe()
+	var path := CANOE_MODEL if canoe else BOAT_MODEL
+	if ResourceLoader.exists(path):
+		var m := (load(path) as PackedScene).instantiate() as Node3D
+		m.scale = Vector3.ONE * BOAT_SCALE
+		root.add_child(m)
+		_boat_built = true
+		# (the side view makes a second boat for itself: the first one is the world's)
+		if canoe:
+			var pd := CanoePaddle.new()
+			m.add_child(pd)
+			if _paddle == null:
+				_paddle = pd
+		elif _boat_prop == null:
+			_boat_prop = m.find_child("Prop", true, false) as Node3D
+		return root
+	_box(root, Vector3(1.5, 0.22, 0.62), Vector3(0, 0.05, 0), Color(0.42, 0.48, 0.43))
+	_box(root, Vector3(1.36, 0.06, 0.5), Vector3(0, 0.14, 0), Color(0.3, 0.34, 0.31))
+	_box(root, Vector3(0.14, 0.06, 0.5), Vector3(-0.2, 0.18, 0), Color(0.6, 0.48, 0.32))
+	_box(root, Vector3(0.14, 0.06, 0.5), Vector3(0.35, 0.18, 0), Color(0.6, 0.48, 0.32))
+	_box(root, Vector3(0.2, 0.32, 0.18), Vector3(-0.82, 0.26, 0), Color(0.18, 0.19, 0.2))
+	_box(root, Vector3(0.06, 0.3, 0.06), Vector3(-0.86, 0.0, 0), Color(0.18, 0.19, 0.2))
+	return root
+
+
+func _make_angler() -> Node3D:
+	var root := Node3D.new()
+	var body := Node3D.new()
+	body.name = "Body"
+	root.add_child(body)
+	_box(body, Vector3(0.1, 0.24, 0.08), Vector3(0, 0.12, -0.06), Color(0.3, 0.27, 0.24))
+	_box(body, Vector3(0.1, 0.24, 0.08), Vector3(0, 0.12, 0.06), Color(0.3, 0.27, 0.24))
+	_box(body, Vector3(0.18, 0.28, 0.28), Vector3(0, 0.38, 0), Color(0.28, 0.42, 0.5))
+	_box(body, Vector3(0.2, 0.2, 0.3), Vector3(0, 0.42, 0), Color(0.45, 0.52, 0.38))   # vest
+	var head := MeshInstance3D.new()
+	var hm := SphereMesh.new()
+	hm.radius = 0.1
+	hm.height = 0.2
+	hm.radial_segments = 8
+	hm.rings = 4
+	head.mesh = hm
+	head.material_override = _mat(Color(0.85, 0.68, 0.53))
+	head.position = Vector3(0, 0.62, 0)
+	body.add_child(head)
+	_box(body, Vector3(0.22, 0.06, 0.22), Vector3(0, 0.7, 0), Color(0.72, 0.3, 0.24))
+	_box(body, Vector3(0.1, 0.02, 0.18), Vector3(0.13, 0.68, 0), Color(0.72, 0.3, 0.24))
+	rod_mesh = MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.006
+	cm.bottom_radius = 0.015
+	cm.height = 1.3
+	cm.radial_segments = 4
+	cm.rings = 1
+	rod_mesh.mesh = cm
+	rod_mesh.material_override = _mat(Color(0.15, 0.13, 0.12))
+	rod_mesh.position = Vector3(0.35, 0.65, 0.1)
+	rod_mesh.rotation = Vector3(0, 0, -0.95)
+	body.add_child(rod_mesh)
+	return root
+
+
+# ------------------------------------------------------------ per frame
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible:
+		return
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			zoom = clampf(zoom - 1.0, ZOOM_MIN, ZOOM_MAX)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			zoom = clampf(zoom + 1.0, ZOOM_MIN, ZOOM_MAX)
+
+
+func _process(dt: float) -> void:
+	if not visible:
+		return
+	_t += dt
+	_update_lighting()
+	var p := ow.player
+	var b := ow.boat
+	# boat
+	var bpos := to3(b.position)
+	if _boat_built:
+		# The built boat rocks gently and rides a touch high: its deck (0.11 m up) has to
+		# clear the water's ripples (0.03 either way) at the low end of every bob and pitch.
+		bpos.y = sin(_t * 1.7) * 0.012 + 0.02
+		boat_model.position = bpos
+		var roll := sin(_t * 1.3) * 0.012
+		if _paddle:
+			# the canoe is tippier, and heels toward the paddle on each pull
+			roll = sin(_t * 1.3) * 0.016 + b.paddle_side * b.stroke_power * 0.03 * maxf(0.0, sin(b.stroke * TAU))
+		boat_model.rotation = Vector3(roll, -b.heading, sin(_t * 1.1) * 0.015)
+		if _wake == null:
+			_wake = BoatWake.new()
+			add_child(_wake)
+			if _paddle:
+				_wake.set_hull(0.86, 0.05, false)
+		_wake.position = Vector3(bpos.x, 0.04, bpos.z)
+		_wake.rotation.y = -b.heading
+		_wake.drive(absf(b.speed) / maxf(b.max_speed, 1.0), dt)
+	else:
+		bpos.y = sin(_t * 1.7) * 0.02 - 0.02
+		boat_model.position = bpos
+		boat_model.rotation = Vector3(sin(_t * 1.3) * 0.02, -b.heading, sin(_t * 1.1) * 0.025)
+	# angler
+	var ppos := to3(p.position)
+	var driving: bool = p.in_boat and p.state == Player.State.BOAT
+	if _boat_prop:
+		_boat_prop.rotate_x(dt * b.speed * 0.6)
+	if p.in_boat and _boat_built:
+		# seated (at the tiller, or with the paddle) while under way, on his feet amidships to fish
+		_boat_spot = _boat_spot.lerp(boat_seat() if driving else boat_stand(), clampf(dt * 6.0, 0.0, 1.0))
+		ppos = boat_model.transform * (_boat_spot * BOAT_SCALE)
+	elif p.in_boat:
+		ppos = bpos + Vector3(0, 0.12, 0)
+	else:
+		var tile := LakeMap.to_tile(p.position)
+		var under := map.char_at(tile)
+		ppos.y = DOCK_H + 0.04 if under == "D" else (BRIDGE_H + 0.04 if under == "F" else ground_h(ppos.x, ppos.z))
+		if under == "U" or under == "=" or under == "Z":
+			ppos.y = maxf(ppos.y, ROAD_MIN_H) + 0.05
+	var pace := Vector2(ppos.x - player_model.position.x, ppos.z - player_model.position.z).length() / maxf(dt, 0.0001)
+	player_model.position = ppos
+	var face: Vector2 = p.aim_dir if p.state == Player.State.AIM else p.facing
+	# in the canoe he stays on the seat, facing the bow, and turns at the waist to cast
+	player_model.seated = p.in_boat and _paddle != null
+	var twist := 0.0
+	if player_model.seated:
+		face = Vector2.from_angle(b.heading)
+		if p.state == Player.State.AIM or p.state == Player.State.FLIGHT:
+			twist = clampf(-angle_difference(b.heading, p.aim_dir.angle()), -1.4, 1.4)
+	player_model.pose.sit_twist = twist
+	# Mixamo rigs face +Z; the map's angle 0 is +X
+	player_model.rotation.y = lerp_angle(player_model.rotation.y, -atan2(face.y, face.x) + PI / 2.0, clampf(dt * 12.0, 0.0, 1.0))
+	match p.state:
+		Player.State.AIM:
+			player_model.aim()
+		Player.State.FLIGHT:
+			if _last_state == Player.State.AIM:
+				player_model.release()
+		_:
+			if player_model.state == "cast" and player_model._hold_top:
+				player_model.play("idle", 0.3)   # aim cancelled: lower the rod
+			var seated := "paddle" if _paddle else "drive"
+			if driving and _boat_built and player_model.anim.has_animation("a/" + seated):
+				if not player_model.busy():
+					player_model.play(seated, 0.3)
+			elif player_model.state != "cast":
+				player_model.locomote(0.0 if p.in_boat else pace, p.in_boat, p.jogging)
+	if _paddle:
+		var paddling: bool = driving and player_model.state == "paddle"
+		_paddle.tick(dt, b, paddling)
+		player_model.pose.paddle = _paddle
+		player_model.pose.paddle_target = 1.0 if paddling else 0.0
+	_last_state = p.state
+	# camera
+	_cam_target = _cam_target.lerp(ppos, clampf(dt * 4.0, 0.0, 1.0))
+	_place_camera(dt)
+	_draw_lines()
+
+
+func _place_camera(_dt: float) -> void:
+	# Right stick up / down zooms, left / right turns the camera around the angler
+	# (Z / X on the keyboard). It's only used for the rod while fishing.
+	if camera.current:
+		var rs := GameInput.right_stick()
+		if absf(rs.y) > 0.25 and absf(rs.y) >= absf(rs.x):
+			zoom = clampf(zoom + rs.y * _dt * 14.0, ZOOM_MIN, ZOOM_MAX)
+		var turn := Input.get_axis("cam_left", "cam_right")
+		if absf(rs.x) > 0.25 and absf(rs.x) > absf(rs.y):
+			turn = rs.x
+		yaw = wrapf(yaw - turn * _dt * 2.2, -PI, PI)
+		# walking and aiming follow the camera: stick up is always "into the screen"
+		GameInput.move_rotation = -PI / 4.0 - yaw
+	camera.size = lerpf(camera.size, zoom, 0.15)
+	# zoomed out, the angler grows a little so he still reads as a person
+	player_model.scale = Vector3.ONE * clampf(1.0 + (camera.size - 6.0) / 16.0 * 0.6, 1.0, 1.6)
+	# the headlamp comes on after dark, if you own one and haven't switched it off
+	# (fades in through dusk, and eases on and off when switched)
+	var lamp_want := 0.0
+	if GameState.has_gear(&"headlamp") and GameState.headlamp_on:
+		lamp_want = clampf((0.35 - WorldClock.daylight()) / 0.25, 0.0, 1.0)
+	lamp = move_toward(lamp, lamp_want, _dt * 3.0)
+	player_model.set_lamp(lamp)
+	camera.global_transform = Transform3D(Basis.IDENTITY, _cam_target + Basis(Vector3.UP, yaw) * CAM_OFFSET)
+	camera.look_at(_cam_target, Vector3.UP)
+	if fog_fx:
+		fog_fx.update_view(camera, _cam_target)
+
+
+func _draw_lines() -> void:
+	lines.clear_surfaces()
+	ripples.clear_surfaces()
+	var p := ow.player
+	var have := false
+	# ripples from the shared "read the water" cues
+	var cues = ow.cues
+	if not cues._rings.is_empty():
+		ripples.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+		for r in cues._rings:
+			var k: float = r.age / r.life
+			var c := to3(r.pos, 0.03)
+			var rad := (0.05 + k * 0.45) if r.kind == "swirl" else (0.1 + k * 0.5)
+			var col := Color(1, 1, 1, 0.55 * (1.0 - k))
+			for i in 12:
+				var a0 := TAU * i / 12.0
+				var a1 := TAU * (i + 1) / 12.0
+				_seg(c + Vector3(cos(a0), 0, sin(a0)) * rad, c + Vector3(cos(a1), 0, sin(a1)) * rad, col, 0.06, ripples)
+		ripples.surface_end()
+	if p.state == Player.State.AIM:
+		if not have:
+			lines.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+			have = true
+		var origin := player_model.position + Vector3(0, 0.05, 0)
+		var dist: float = p.cast_distance(p.power) / LakeMap.TILE
+		var max_d: float = p.cast_distance(1.0) / LakeMap.TILE
+		var dir := Vector3(p.aim_dir.x, 0, p.aim_dir.y)
+		var steps := int(max_d / 0.4)
+		for i in steps:
+			var d0 := i * 0.4 + 0.2
+			var col := Color(1, 1, 1, 0.9) if d0 < dist else Color(1, 1, 1, 0.25)
+			var q := origin + dir * d0
+			q.y = 0.05
+			_seg(q, q + dir * 0.18, col)
+		var land := origin + dir * dist
+		land.y = 0.04
+		var water: bool = map.is_water(LakeMap.to_tile(to_px(land)))
+		var mc := Color(0.6, 1.0, 0.7) if water else Color(1.0, 0.5, 0.4)
+		for i in 16:
+			var a0 := TAU * i / 16.0
+			var a1 := TAU * (i + 1) / 16.0
+			_seg(land + Vector3(cos(a0), 0, sin(a0)) * 0.25, land + Vector3(cos(a1), 0, sin(a1)) * 0.25, mc)
+	elif p.state == Player.State.FLIGHT:
+		if not have:
+			lines.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+			have = true
+		var tip := player_model.rod_tip_position()
+		var fp: Vector2 = p.flight_point()
+		var t := clampf(p._flight_t / Player.FLIGHT_TIME, 0.0, 1.0)
+		var lp := to3(p._flight_from.lerp(p._flight_to, t), 0.1 + sin(t * PI) * 1.5)
+		_seg(tip, lp, Color(1, 1, 1, 0.7))
+	if have:
+		lines.surface_end()
+
+
+## A line segment as a thin camera-facing quad, so it survives the look filters.
+func _seg(a: Vector3, b: Vector3, col: Color, w: float = 0.06, into: ImmediateMesh = null) -> void:
+	var m := into if into else lines
+	var side := (b - a).cross(camera.global_transform.basis.z).normalized() * w
+	for v in [a - side, b - side, b + side, a - side, b + side, a + side]:
+		m.surface_set_color(col)
+		m.surface_add_vertex(v)
+
+
+## Gives every mesh added since child `from` a key-coloured twin on the occluder layer.
+func _occlude_children(from: int) -> void:
+	if not Angler.CRISP:
+		return
+	for i in range(from, get_child_count()):
+		_occlude(get_child(i))
+
+
+func _occlude(n: Node) -> void:
+	for c in n.get_children():
+		_occlude(c)
+	if not (n is MeshInstance3D or n is MultiMeshInstance3D):
+		return
+	if (n as VisualInstance3D).layers & Angler.OCCLUDER:
+		return
+	if _occ_mat == null:
+		_occ_mat = ShaderMaterial.new()
+		_occ_mat.shader = Shader.new()
+		_occ_mat.shader.code = "shader_type spatial;\nrender_mode unshaded, cull_disabled;\nvoid fragment() { ALBEDO = vec3(1.0, 0.0, 1.0); }\n"
+	var twin: GeometryInstance3D
+	if n is MultiMeshInstance3D:
+		twin = MultiMeshInstance3D.new()
+		(twin as MultiMeshInstance3D).multimesh = (n as MultiMeshInstance3D).multimesh
+	else:
+		twin = MeshInstance3D.new()
+		(twin as MeshInstance3D).mesh = (n as MeshInstance3D).mesh
+	twin.material_override = _occ_mat
+	twin.layers = Angler.OCCLUDER
+	twin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.add_child(twin)
+
+
+## Screen position (canvas coords) above the angler, for the power meter.
+func angler_screen_pos() -> Vector2:
+	return camera.unproject_position(player_model.position + Vector3(0, 1.1, 0))
+
+
+# ------------------------------------------------------------ roads, culvert, swamp
+
+## Road deck over the culvert, guardrails along the water, stepping stones down to it,
+## cedar-swamp reeds on the bog.
+func _build_roadside() -> void:
+	var road_chars := "=UZ"
+	var deck := BoxMesh.new()
+	deck.size = Vector3(1.0, 0.12, 1.0)
+	var rail := BoxMesh.new()
+	rail.size = Vector3(1.0, 0.07, 0.04)   # stretched between posts
+	var post := BoxMesh.new()
+	post.size = Vector3(0.05, 0.32, 0.05)
+	var stone := CylinderMesh.new()
+	stone.top_radius = 0.14
+	stone.bottom_radius = 0.17
+	stone.height = 0.05
+	stone.radial_segments = 6
+	stone.rings = 1
+	var reed := BoxMesh.new()
+	reed.size = Vector3(0.02, 0.4, 0.02)
+	var xd := []
+	var cd := []
+	var xr := []
+	var cr := []
+	var xpost := []
+	var cpost := []
+	var xs := []
+	var cs := []
+	var xreed := []
+	var creed := []
+	var rail_pts: Array[Vector3] = []
+	for y in map.height:
+		for x in map.width:
+			var t := Vector2i(x, y)
+			var c := map.char_at(t)
+			if c == "F":   # plank footbridge: three planks across, a post at each end
+				for k in 3:
+					xd.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, 0.4, 0.3)), Vector3(x + 0.5, BRIDGE_H, y + 0.2 + k * 0.3)))
+					cd.append(C_PLANK.lightened(_rng.randf_range(-0.05, 0.08)))
+				for side in [0.05, 0.95]:
+					xpost.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1.4, 2.0, 1.4)), Vector3(x + 0.5, BRIDGE_H - 0.1, y + side)))
+					cpost.append(C_POST)
+			elif c == "K" and HomeBase.premade_rings.has(t):   # the island's old fire ring (other camps you build yourself)
+				_build_camp(Vector3(x + 0.5, ground_h(x + 0.5, y + 0.5), y + 0.5), self, false)
+			if c == "M":
+				for k in 6:
+					var p := Vector3(x + _rng.randf(), 0, y + _rng.randf())
+					p.y = ground_h(p.x, p.z) + 0.18
+					var tilt := Basis(Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)).normalized(), _rng.randf_range(0.0, 0.3))
+					xreed.append(Transform3D(tilt, p))
+					creed.append((pal["reed"][0] as Color).lerp(pal["reed"][1], _rng.randf()))
+	for pair in [[deck, xd, cd], [rail, xr, cr], [post, xpost, cpost], [stone, xs, cs], [reed, xreed, creed]]:
+		if not (pair[1] as Array).is_empty():
+			_multimesh(pair[0], pair[1], pair[2])
+
+
+func _near_water(t: Vector2i, r: int) -> bool:
+	for dy in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			if map.is_water(t + Vector2i(dx, dy)):
+				return true
+	return false
+
+
+## The suggested campsite: a canvas tent, a stone fire ring that glows at night, two log seats.
+func _build_camp(at: Vector3, parent: Node3D, tent_and_fire: bool) -> void:
+	var tent := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(0.9, 0.6, 1.1)
+	tent.mesh = pm
+	tent.material_override = _mat(Color(0.24, 0.4, 0.28))   # forest-green canvas, stands out on sand
+	tent.position = at + Vector3(-0.35, 0.3, -0.3)
+	tent.rotation.y = 0.4
+	if tent_and_fire:
+		parent.add_child(tent)
+		if Angler.CRISP:
+			_occlude(tent)
+	for i in 8:
+		var a := TAU * i / 8.0
+		var st := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.05
+		sm.height = 0.07
+		sm.radial_segments = 5
+		sm.rings = 2
+		st.mesh = sm
+		st.material_override = _mat(Color(0.5, 0.49, 0.46))
+		st.position = at + Vector3(0.5 + cos(a) * 0.16, 0.03, 0.4 + sin(a) * 0.16)
+		parent.add_child(st)
+	for k in 2:
+		var lg := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.06
+		cm.bottom_radius = 0.06
+		cm.height = 0.5
+		cm.radial_segments = 6
+		cm.rings = 1
+		lg.mesh = cm
+		lg.material_override = _mat(Color(0.4, 0.3, 0.2))
+		lg.position = at + Vector3(0.5 + (k * 2 - 1) * 0.38, 0.06, 0.4)
+		lg.rotation = Vector3(PI / 2, 0, 0)
+		parent.add_child(lg)
+	if tent_and_fire:
+		_add_lamp(at + Vector3(0.5, 0.08, 0.4), 3.0, parent)
+
+
+# ------------------------------------------------------------ smooth roads and paths
+
+const LINE_LOOK := {
+	"road": [Color(0.31, 0.31, 0.3), 0.06],    # old asphalt
+	"dirt": [Color(0.46, 0.39, 0.29), 0.05],   # fire lane
+	"trail": [Color(0.5, 0.43, 0.32), 0.04],   # worn foot path
+	"foot": [Color(0.47, 0.39, 0.28), 0.05],   # trails through the woods (Turner Pond)
+	"overgrown": [Color(0.42, 0.42, 0.26), 0.06],   # faint side paths, grassed over
+	"gravel": [Color(0.38, 0.35, 0.3), 0.1],  # roadside pull-off
+	"deer": [Color(0.36, 0.33, 0.22), 0.08],  # a deer trail: trodden ferns and swamp floor
+}
+
+
+## Roads and paths as smooth ribbons along curved center lines (from the layout), laid
+## over the ground, lifted over the culvert and the dam; guardrails where a road runs
+## by the water; stepping stones down the walk-down trail.
+func _build_lines() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var paint := SurfaceTool.new()
+	paint.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var trail_ends: Array[Vector2] = []
+	for ln in map.lines:
+		if ln.kind == "trail" and (ln.points as PackedVector2Array).size() > 0:
+			trail_ends.append((ln.points as PackedVector2Array)[0])
+	var rail_posts := {-1: [], 1: []}
+	var xr := []
+	var cr := []
+	var xp := []
+	var cp := []
+	var xs := []
+	var cs := []
+	for ln in map.lines:
+		var look: Array = LINE_LOOK.get(ln.kind, LINE_LOOK["trail"])
+		var half: float = float(ln.width) * 0.5
+		var pts := _curve(ln.points, 0.5)
+		if pts.size() < 2:
+			continue
+		var road: bool = ln.kind == "road"
+		var prev_l := Vector3.ZERO
+		var prev_r := Vector3.ZERO
+		var prev_cl := Vector3.ZERO
+		var prev_cr := Vector3.ZERO
+		var last_post := {-1: Vector3.INF, 1: Vector3.INF}
+		var dist_along := 0.0
+		for i in pts.size():
+			var p := pts[i]
+			var tdir := (pts[mini(i + 1, pts.size() - 1)] - pts[maxi(i - 1, 0)]).normalized()
+			var side := Vector2(-tdir.y, tdir.x)
+			var lp := p + side * half
+			var rp := p - side * half
+			var l := Vector3(lp.x, _line_h(lp, road), lp.y)
+			var r := Vector3(rp.x, _line_h(rp, road), rp.y)
+			var shade: float = float(absi(hash(i + int(p.x * 7.0))) % 100) / 100.0 * float(look[1])
+			var col: Color = (look[0] as Color).lightened(shade)
+			if i > 0:
+				for v in [prev_l, l, r, prev_l, r, prev_r]:
+					st.set_color(col)
+					st.add_vertex(v)
+				if road:   # skirt down the sides, so over water it reads as a deck
+					for v in [prev_l, prev_l - Vector3(0, 0.18, 0), l - Vector3(0, 0.18, 0), prev_l, l - Vector3(0, 0.18, 0), l,
+							prev_r, r - Vector3(0, 0.18, 0), prev_r - Vector3(0, 0.18, 0), prev_r, r, r - Vector3(0, 0.18, 0)]:
+						st.set_color(Color(0.45, 0.44, 0.4))
+						st.add_vertex(v)
+					# double yellow center line
+					for off in [-0.05, 0.05]:
+						var a1: Vector2 = pts[i - 1] + Vector2(-((pts[i] - pts[i - 1]).normalized().y), (pts[i] - pts[i - 1]).normalized().x) * off
+						var a2: Vector2 = p + side * off
+						var w2 := side * 0.025
+						var q := [Vector3(a1.x + w2.x, _line_h(a1, road) + 0.004, a1.y + w2.y), Vector3(a2.x + w2.x, _line_h(a2, road) + 0.004, a2.y + w2.y),
+								Vector3(a2.x - w2.x, _line_h(a2, road) + 0.004, a2.y - w2.y), Vector3(a1.x - w2.x, _line_h(a1, road) + 0.004, a1.y - w2.y)]
+						for k in [0, 1, 2, 0, 2, 3]:
+							paint.set_color(Color(0.8, 0.66, 0.24))
+							paint.add_vertex(q[k])
+			prev_l = l
+			prev_r = r
+			if i > 0:
+				dist_along += p.distance_to(pts[i - 1])
+			# guardrail posts every ~0.8 tiles on a side that runs by the water
+			if road:
+				for sgn in [-1, 1]:
+					var sp: Vector2 = p + side * (half + 0.12) * sgn
+					var near_trail := false
+					for te in trail_ends:
+						if te.distance_to(sp) < 1.4:
+							near_trail = true
+					if near_trail or not _near_water(Vector2i(floori(sp.x), floori(sp.y)), 2):
+						last_post[sgn] = Vector3.INF
+						continue
+					var post := Vector3(sp.x, _line_h(sp, true), sp.y)
+					if last_post[sgn] == Vector3.INF or (last_post[sgn] as Vector3).distance_to(post) > 0.8:
+						var rusty := _near_dam(Vector2i(floori(sp.x), floori(sp.y)))   # Old Fall River Rd: rusted brown rail
+						xp.append(Transform3D(Basis.IDENTITY, post + Vector3(0, 0.15, 0)))
+						cp.append(Color(0.33, 0.2, 0.12) if rusty else Color(0.5, 0.51, 0.5))
+						if last_post[sgn] != Vector3.INF:
+							var a3: Vector3 = last_post[sgn]
+							var dd := post - a3
+							var len := dd.length()
+							if len < 1.6:
+								var fwd := dd / len
+								var sd := fwd.cross(Vector3.UP).normalized()
+								xr.append(Transform3D(Basis(fwd * len, Vector3.UP, sd), (a3 + post) * 0.5 + Vector3(0, 0.26, 0)))
+								cr.append(Color(0.42, 0.2, 0.1) if rusty else Color(0.6, 0.62, 0.62))
+						last_post[sgn] = post
+			elif ln.kind == "trail" and i % 1 == 0:
+				var sp2 := p + side * randf_range(-0.15, 0.15)
+				xs.append(Transform3D(Basis(Vector3.UP, randf() * TAU), Vector3(sp2.x, _line_h(sp2, false) + 0.01, sp2.y)))
+				cs.append(Color(0.62, 0.6, 0.56))
+	var mi := MeshInstance3D.new()
+	st.generate_normals()
+	mi.mesh = st.commit()
+	mi.material_override = _vc_material()
+	add_child(mi)
+	var pm := MeshInstance3D.new()
+	paint.generate_normals()
+	pm.mesh = paint.commit()
+	pm.material_override = _vc_material()
+	pm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(pm)
+	var rail := BoxMesh.new()
+	rail.size = Vector3(1.0, 0.07, 0.04)
+	var postm := BoxMesh.new()
+	postm.size = Vector3(0.05, 0.32, 0.05)
+	var stone := CylinderMesh.new()
+	stone.top_radius = 0.14
+	stone.bottom_radius = 0.17
+	stone.height = 0.05
+	stone.radial_segments = 6
+	stone.rings = 1
+	for pair in [[rail, xr, cr], [postm, xp, cp], [stone, xs, cs]]:
+		if not (pair[1] as Array).is_empty():
+			_multimesh(pair[0], pair[1], pair[2])
+
+
+## Near the dam (Old Fall River Rd), where the guardrail is old rusted steel.
+func _near_dam(t: Vector2i) -> bool:
+	for dy in range(-6, 7):
+		for dx in range(-16, 17):
+			if map.char_at(t + Vector2i(dx, dy)) == "Z":
+				return true
+	return false
+
+
+func _line_h(p: Vector2, road: bool) -> float:
+	var h := ground_h(p.x, p.y)
+	return (maxf(h, ROAD_MIN_H) if road else maxf(h, -0.02)) + 0.05
+
+
+## Catmull-Rom through the points, sampled about every `step` tiles.
+func _curve(pts: PackedVector2Array, step: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if pts.size() < 2:
+		return pts
+	for i in pts.size() - 1:
+		var p0 := pts[maxi(i - 1, 0)]
+		var p1 := pts[i]
+		var p2 := pts[i + 1]
+		var p3 := pts[mini(i + 2, pts.size() - 1)]
+		var n := maxi(1, int(p1.distance_to(p2) / step))
+		for k in n:
+			var t := float(k) / n
+			var t2 := t * t
+			var t3 := t2 * t
+			out.append(0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3))
+	out.append(pts[-1])
+	return out
+
+
+
+# ------------------------------------------------------------ your camp and traps
+
+var _trap_node: Node3D
+
+
+## Your tent (and the fire rings, the fire and the home you build) are drawn by HomeProps.
+func refresh_camp() -> void:
+	if home:
+		home._refresh_built()
+
+
+func refresh_traps() -> void:
+	if _trap_node:
+		_trap_node.queue_free()
+	_trap_node = Node3D.new()
+	add_child(_trap_node)
+	for tr in Camp.traps:
+		var t: Vector2i = tr.tile
+		# the float marking the trap line, on the water just off the bank
+		var best := Vector3(t.x + 0.5, 0.0, t.y + 0.5)
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			if map.is_water(t + d):
+				best = Vector3(t.x + d.x + 0.5, 0.02, t.y + d.y + 0.5)
+				break
+		var buoy := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.07
+		sm.height = 0.12
+		buoy.mesh = sm
+		buoy.material_override = _mat(Color(0.85, 0.5, 0.15))
+		buoy.position = best
+		_trap_node.add_child(buoy)
+		var stake := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.02
+		cm.bottom_radius = 0.025
+		cm.height = 0.4
+		stake.mesh = cm
+		stake.material_override = _mat(C_POST)
+		stake.position = Vector3(t.x + 0.5, ground_h(t.x + 0.5, t.y + 0.5) + 0.2, t.y + 0.5)
+		_trap_node.add_child(stake)
+
+
+
+# ------------------------------------------------------------ buildings on the hill
+
+## The little white church and the houses on the hilltop, facing the road.
+func _build_props() -> void:
+	for pr in map.props:
+		var pos: Vector2 = pr.pos
+		var root := Node3D.new()
+		root.position = Vector3(pos.x, ground_h(pos.x, pos.y), pos.y)
+		root.rotation.y = float(pr.angle)
+		add_child(root)
+		if pr.kind == "church":
+			_building(root, Vector3(2.0, 1.3, 3.0), Color(0.93, 0.92, 0.88), Color(0.3, 0.3, 0.32), 1.1)
+			# steeple over the front door: a square tower and a spire
+			_box(root, Vector3(0.7, 1.2, 0.7), Vector3(0, 1.9, 1.2), Color(0.93, 0.92, 0.88))
+			var spire := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.0
+			cm.bottom_radius = 0.5
+			cm.height = 1.3
+			cm.radial_segments = 4
+			cm.rings = 1
+			spire.mesh = cm
+			spire.material_override = _mat(Color(0.3, 0.3, 0.32))
+			spire.position = Vector3(0, 3.15, 1.2)
+			spire.rotation.y = PI / 4
+			root.add_child(spire)
+			_box(root, Vector3(0.5, 0.8, 0.05), Vector3(0, 0.4, 1.52), Color(0.35, 0.25, 0.18))   # door
+			for z in [-0.8, 0.0, 0.8]:
+				for side in [-1.0, 1.0]:
+					_box(root, Vector3(0.05, 0.6, 0.35), Vector3(1.01 * side, 0.75, z), Color(0.25, 0.3, 0.38))   # tall windows
+		else:
+			var hues := [Color(0.85, 0.8, 0.62), Color(0.62, 0.7, 0.78), Color(0.8, 0.8, 0.76)]
+			_building(root, Vector3(1.6, 1.0, 1.4), hues[absi(hash(pos)) % hues.size()], Color(0.36, 0.3, 0.28), 0.7)
+			_box(root, Vector3(0.4, 0.7, 0.05), Vector3(0, 0.35, 0.72), Color(0.4, 0.3, 0.22))
+			_box(root, Vector3(0.45, 0.35, 0.05), Vector3(-0.5, 0.6, 0.72), Color(0.25, 0.3, 0.38))
+			_box(root, Vector3(0.45, 0.35, 0.05), Vector3(0.5, 0.6, 0.72), Color(0.25, 0.3, 0.38))
+
+
+## Walls and a gable roof.
+func _building(root: Node3D, size: Vector3, wall: Color, roof_c: Color, roof_h: float) -> void:
+	_box(root, size, Vector3(0, size.y * 0.5, 0), wall)
+	var roof := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(size.x + 0.2, roof_h, size.z + 0.2)
+	roof.mesh = pm
+	roof.material_override = _mat(roof_c)
+	roof.position = Vector3(0, size.y + roof_h * 0.5, 0)
+	root.add_child(roof)

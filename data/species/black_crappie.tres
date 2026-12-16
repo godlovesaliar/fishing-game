@@ -1,0 +1,41 @@
+[gd_resource type="Resource" script_class="FishSpecies" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/fish_species.gd" id="1_s"]
+[ext_resource type="Texture2D" path="res://assets/art/fish_crappie.png" id="2_e"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"black_crappie"
+display_name = "Black Crappie"
+scientific_name = "Pomoxis nigromaculatus"
+log_notes = "Schools around brush, fallen trees and docks. Eats small minnows and insects, bites best at dusk and into the night. Paper-thin mouth: go easy or the hook tears out."
+sprite = ExtResource("2_e")
+min_weight_lb = 0.25
+max_weight_lb = 2.5
+size_skew = 2.2
+min_length_in = 6.0
+max_length_in = 15.0
+price_per_lb = 5.0
+release_credit = 1.5
+depth_min_m = 1.5
+depth_max_m = 5.0
+seasonal_depth_offset = PackedFloat32Array(-0.8, 0.0, 0.3, 1.5)
+cover_prefs = {"wood": 1.0, "dock": 0.9, "weeds": 0.7, "lily": 0.4, "rock": 0.3, "open": 0.5}
+temp_min_f = 58.0
+temp_max_f = 80.0
+school_size = Vector2i(2, 5)
+hourly_activity = PackedFloat32Array(0.45, 0.4, 0.35, 0.35, 0.4, 0.6, 0.85, 0.75, 0.55, 0.45, 0.35, 0.3, 0.3, 0.3, 0.3, 0.35, 0.45, 0.6, 0.85, 0.9, 0.8, 0.65, 0.55, 0.5)
+weather_mods = {"sunny": -0.1, "overcast": 0.1, "rain": 0.05, "cold_front": -0.25}
+wariness = 0.3
+sight_range = 60.0
+diet = {"baitfish": 1.0, "insect": 0.6, "worm": 0.45, "crawfish": 0.15, "frog": 0.0}
+size_prefs = {"tiny": 1.0, "small": 0.8, "medium": 0.3, "large": 0.05}
+color_prefs = {"natural": 0.8, "bright": 0.9, "dark": 0.5, "metallic": 0.7}
+pull_lb = 1.6
+stamina = 0.6
+jump_chance = 0.0
+headshake = 0.25
+run_chance = 0.15
+dive = 0.2
+soft_mouth = true
+swim_speed = 22.0

@@ -1,0 +1,400 @@
+class_name AnglerPose
+extends SkeletonModifier3D
+## Works the angler's arms and rod on top of the Mixamo clips, every frame:
+##
+##  - The rod lies in the right hand: across the palm, thumb up the grip, the reel
+##    stem between the fingers (GRIP). While a clip has the rod (walking, the cast,
+##    chores) it simply rides in that hand.
+##  - While fishing (`weight` 1), the rod is aimed instead (pitch / yaw, springy, so
+##    it whips and settles), the right arm reaches to its grip with two-bone IK, the
+##    left hand turns the reel handle, the fingers close round grip and knob, and the
+##    torso leans into the fish.
+##  - The blank bends toward the line by the load on it, plus a little whip when the
+##    rod is snapped about (twitches, the hookset, the cast).
+##
+## Space: everything here is in the skeleton's frame (metres, the angler faces +Z).
+
+## The rod in the right hand's bone frame (GRIP = rod frame seen from the hand).
+## Hand bone axes (Mixamo): +Y to the fingertips, +Z out of the palm, +X to the thumb
+## side. Spinning grip: the palm sits low on the right of the grip, the fingers run
+## under it (the reel stem between middle and ring finger) and curl up the left
+## side, the thumb lies along the top toward the tip.
+static var GRIP := _grip()
+
+
+static func _grip() -> Transform3D:
+	var thumb := Vector3(0, 1, 0)                          # in the rod frame
+	var fingers := Vector3(-1, 0, -1).normalized()
+	var palm := thumb.cross(fingers)                       # out of the palm, toward the rod
+	var wrist := -palm * 0.028 - fingers * 0.088 + Vector3(0, 0.006, 0)
+	return Transform3D(Basis(thumb, fingers, palm), wrist).affine_inverse()
+
+
+## The left hand on the reel knob: the knob sits in the curled fingers.
+const KNOB_REACH := 0.118     # wrist to knob along the fingers
+const KNOB_PALM := 0.018      # and out of the palm
+
+## Resting fishing pose: where the rod hand grips (skeleton space) and the rod angle.
+const BASE_GRIP := Vector3(-0.10, 1.16, 0.36)
+const BASE_PITCH := deg_to_rad(28.0)
+const BASE_YAW := deg_to_rad(14.0)         # tip a little across the body, to the left
+const POLE_R := Vector3(-0.55, 0.85, -0.15)   # where the elbows point
+const POLE_L := Vector3(0.50, 0.80, 0.05)
+
+var weight := 0.0          # 0: the clip holds the rod; 1: fishing pose
+var weight_target := 0.0
+var left_weight := 0.0     # left hand on the reel
+var left_target := 0.0
+var rod: FishingRod
+var show_rod := true
+
+# rod aim (radians) and its springs
+var pitch := BASE_PITCH
+var yaw := BASE_YAW
+var _pitch_v := 0.0
+var _yaw_v := 0.0
+var pitch_target := BASE_PITCH
+var yaw_target := BASE_YAW
+var stiffness := 60.0      # spring constant of the aim
+var damping := 9.0
+var lean := 0.0            # torso lean back (radians)
+var lean_target := 0.0
+var twist := 0.0
+var reel_rate := 0.0       # handle turns per second
+var crank := 0.0
+## Load on the line, 0..1, and where the line goes (skeleton space). The rod bends
+## toward it; rods with less power bend more.
+var line_load := 0.0
+var line_to := Vector3.ZERO
+var has_line := false
+var softness := 1.0
+var _bend := Vector3.ZERO       # current bend vector (rod frame)
+var _bend_v := Vector3.ZERO
+var _prev_rod_dir := Vector3.ZERO
+var _rod_basis := Basis()
+## carrying (walking): the rod points ahead whatever the arm does
+var carry := false
+var carry_dir := Vector3(0.0, 0.3, 1.0)
+var _carry_q := Quaternion.IDENTITY
+var _carry_w := 0.0
+## mid-cast: both hands are on the rod (Mixamo's two-handed cast), so it runs from
+## the left hand up through the right
+var two_hands := false
+var _two_w := 0.0
+## seated (in the canoe): the hips and legs are held in the seated pose under the clip,
+## so the cast and the fishing pose play from the seat. `sit_twist` turns the torso
+## (radians, to the left) toward where the cast is aimed, since the legs cannot turn.
+var sit_target := 0.0
+var sit_weight := 0.0
+var sit_twist := 0.0
+var _sit_rot := {}              # bone index -> pose rotation of the seated lower body
+var _sit_hips := Vector3.ZERO
+var _sit_drop := 0.0            # how far the hips sit below the clip's (negative), this frame
+var _sit_w := 0.0
+var _twist := 0.0
+const SIT_RAISE := 0.20         # seated, the rod is held this much higher on the body, clear of the knees
+## paddling the canoe: both hands on the paddle, wherever it is (scripts/iso/canoe_paddle.gd)
+var paddle: CanoePaddle
+var paddle_target := 0.0
+var paddle_weight := 0.0
+var _hold_at := {"Right": 0.0, "Left": 0.0}     # how far down the shaft each hand holds
+const POLE_PADDLE := Vector3(0.6, 0.25, -0.25)  # elbows low and out (mirrored for the right)
+
+var _bones := {}
+
+
+func _ready() -> void:
+	pass
+
+
+func _bone(name: String) -> int:
+	if not _bones.has(name):
+		_bones[name] = get_skeleton().find_bone("mixamorig_" + name)
+	return _bones[name]
+
+
+## Takes the seated lower body from a seated pose clip (Angler's "paddle").
+func set_sit(a: Animation, sk: Skeleton3D) -> void:
+	for t in a.get_track_count():
+		var bone := String(a.track_get_path(t).get_concatenated_subnames())
+		var i := sk.find_bone(bone)
+		if i < 0:
+			continue
+		if a.track_get_type(t) == Animation.TYPE_POSITION_3D:
+			_sit_hips = a.track_get_key_value(t, 0)
+		elif a.track_get_type(t) == Animation.TYPE_ROTATION_3D and (bone.ends_with("Hips") or bone.contains("Leg") or bone.contains("Foot") or bone.contains("Toe")):
+			_sit_rot[i] = a.track_get_key_value(t, 0)
+
+
+## Kick the rod tip: `dir` is (toward the water, up), each -1..1; `strength` 1 is a
+## sharp twitch.
+func kick(dir: Vector2, strength := 1.0) -> void:
+	_pitch_v += dir.y * 9.0 * strength
+	# toward the water lowers and pushes the tip out; away sweeps it back and across
+	if dir.x < 0.0:
+		_yaw_v += -dir.x * 7.0 * strength
+		_pitch_v += -dir.x * 2.5 * strength
+	else:
+		_pitch_v -= dir.x * 4.0 * strength
+
+
+func _process_modification_with_delta(dt: float) -> void:
+	var sk := get_skeleton()
+	if sk == null:
+		return
+	dt = clampf(dt, 0.0, 0.05)
+	weight = move_toward(weight, weight_target, dt / 0.22)
+	left_weight = move_toward(left_weight, left_target * weight, dt / 0.2)
+	# aim springs
+	_pitch_v += ((pitch_target - pitch) * stiffness - _pitch_v * damping) * dt
+	_yaw_v += ((yaw_target - yaw) * stiffness - _yaw_v * damping) * dt
+	pitch += _pitch_v * dt
+	yaw += _yaw_v * dt
+	lean = lerpf(lean, lean_target, clampf(dt * 6.0, 0.0, 1.0))
+	crank += reel_rate * TAU * dt
+	var w := smoothstep(0.0, 1.0, weight)
+
+	# seated: hips and legs to the seat, torso turned toward the aim
+	sit_weight = move_toward(sit_weight, sit_target, dt / 0.3)
+	_sit_w = smoothstep(0.0, 1.0, sit_weight) if not _sit_rot.is_empty() else 0.0
+	_sit_drop = 0.0
+	_twist = lerpf(_twist, sit_twist, clampf(dt * 8.0, 0.0, 1.0))
+	if _sit_w > 0.0:
+		for i in _sit_rot:
+			sk.set_bone_pose_rotation(i, sk.get_bone_pose_rotation(i).slerp(_sit_rot[i], _sit_w))
+		var hips := _bone("Hips")
+		var at := sk.get_bone_pose_position(hips)
+		_sit_drop = (_sit_hips.y - at.y) * _sit_w
+		sk.set_bone_pose_position(hips, at.lerp(_sit_hips, _sit_w))
+		for b in ["Spine", "Spine1", "Spine2"]:
+			_add_rot(sk, b, Vector3.UP, _twist * _sit_w / 3.0)
+	var turn := Transform3D(Basis(Vector3.UP, _twist * _sit_w), Vector3.ZERO)
+	var pole_shift := Vector3(0, _sit_drop, 0)
+
+	# torso: lean back against the fish, turn the shoulders a touch to the right so
+	# the left hand reaches the reel
+	if w > 0.0:
+		_add_rot(sk, "Spine", Vector3.RIGHT, -lean * 0.4 * w)
+		_add_rot(sk, "Spine1", Vector3.RIGHT, -lean * 0.35 * w)
+		_add_rot(sk, "Spine1", Vector3.UP, -(deg_to_rad(16.0) + twist) * w)
+		_add_rot(sk, "Spine2", Vector3.RIGHT, -lean * 0.25 * w)
+
+	# the rod: carried by the clip's right hand, or aimed
+	var hand := sk.get_bone_global_pose(_bone("RightHand"))
+	var held := hand * GRIP
+	if carry:
+		var want := Quaternion(Vector3.UP, carry_dir.normalized())
+		_carry_q = want if _carry_w <= 0.0 else _carry_q.slerp(want, clampf(dt * 10.0, 0.0, 1.0))
+		_carry_w = minf(1.0, _carry_w + dt * 5.0)
+	else:
+		_carry_w = maxf(0.0, _carry_w - dt * 5.0)
+		_carry_q = held.basis.get_rotation_quaternion()
+	if _carry_w > 0.0:
+		held.basis = Basis(held.basis.get_rotation_quaternion().slerp(_carry_q, _carry_w))
+	_two_w = move_toward(_two_w, 1.0 if two_hands else 0.0, dt / 0.15)
+	if _two_w > 0.0:
+		var lh := sk.get_bone_global_pose(_bone("LeftHand")).origin
+		var along := held.origin - lh
+		if along.length() > 0.04:
+			var d := along.normalized()
+			var z := held.basis.z - d * held.basis.z.dot(d)
+			if z.length() < 0.01:
+				z = Vector3.UP - d * d.y
+			z = z.normalized()
+			var two := Basis(d.cross(z), d, z).get_rotation_quaternion()
+			held.basis = Basis(held.basis.get_rotation_quaternion().slerp(two, _two_w))
+	var aimed := _aimed_rod()
+	var rod_xf := held.interpolate_with(aimed, w) if w > 0.0 else held
+
+	if w > 0.0:
+		_reach(sk, "RightArm", "RightForeArm", "RightHand", rod_xf * GRIP.affine_inverse(), turn * (POLE_R + pole_shift))
+		_curl(sk, "Right", w)
+		# thumb along the top of the grip, toward the tip
+		_aim_bone(sk, "RightHandThumb1", (rod_xf.basis.y * 0.9 - rod_xf.basis.z * 0.3 - rod_xf.basis.x * 0.1).normalized(), w)
+	if rod:
+		rod.set_crank(crank)
+		var lw := smoothstep(0.0, 1.0, left_weight)
+		if lw > 0.0:
+			var knob := rod_xf * rod.knob_position()
+			var axis := rod_xf.basis * rod.handle_axis()   # out of the reel, toward the knob
+			var sh := sk.get_bone_global_pose(_bone("LeftArm")).origin
+			# fingers wrap the knob, thumb pointing in toward the reel
+			var to := knob - sh
+			var y := (to - axis * to.dot(axis)).normalized()
+			y = (y + Vector3(0, -0.25, 0.35)).normalized()
+			y = (y - axis * y.dot(axis)).normalized()
+			var x := axis   # left hand: the thumb side is -X, so +X points out along the axis
+			var z := x.cross(y)
+			var target := Transform3D(Basis(x, y, z), knob - y * KNOB_REACH - z * KNOB_PALM)
+			var cur := sk.get_bone_global_pose(_bone("LeftHand"))
+			_reach(sk, "LeftArm", "LeftForeArm", "LeftHand", cur.interpolate_with(target, lw), turn * (POLE_L + pole_shift))
+			_curl(sk, "Left", lw)
+			_aim_bone(sk, "LeftHandThumb1", (-axis * 0.7 + y * 0.5).normalized(), lw)
+		rod.visible = show_rod
+		rod.transform = rod_xf
+		_flex(rod_xf, dt)
+	var has_paddle := paddle != null and is_instance_valid(paddle)
+	paddle_weight = move_toward(paddle_weight, paddle_target if has_paddle else 0.0, dt / 0.3)
+	if has_paddle and paddle_weight > 0.0:
+		_paddle_arms(sk, dt)
+
+
+## Both hands on the canoe paddle: the hand on the paddle's side holds the shaft, the
+## other caps the grip, and the torso leans and turns into the stroke. Changing sides,
+## the hands trade places, each letting go for a moment on its way along the shaft.
+func _paddle_arms(sk: Skeleton3D, dt: float) -> void:
+	var w := smoothstep(0.0, 1.0, paddle_weight)
+	_add_rot(sk, "Spine", Vector3.RIGHT, paddle.lean * 0.5 * w)
+	_add_rot(sk, "Spine1", Vector3.RIGHT, paddle.lean * 0.5 * w)
+	_add_rot(sk, "Spine1", Vector3.UP, -paddle.twist * 0.5 * w)
+	_add_rot(sk, "Spine2", Vector3.UP, -paddle.twist * 0.5 * w)
+	var xf: Transform3D = sk.global_transform.affine_inverse() * paddle.paddle.global_transform
+	xf.basis = xf.basis.orthonormalized()
+	var down := -xf.basis.y                  # along the shaft, grip to blade
+	for hand in ["Right", "Left"]:
+		var right: bool = hand == "Right"
+		var lower: bool = (paddle.hand_side > 0.0) == right
+		_hold_at[hand] = move_toward(_hold_at[hand], CanoePaddle.LOWER if lower else 0.0, dt * CanoePaddle.LOWER / 0.3)
+		var d: float = _hold_at[hand]
+		var k := d / CanoePaddle.LOWER
+		var sh := sk.get_bone_global_pose(_bone(hand + "Arm")).origin
+		# round the shaft: thumb toward the grip, palm turned to the shaft from the shoulder's side
+		var pt := xf.origin + down * d
+		var x := -down if right else down
+		var z := pt - sh
+		z = (z - down * z.dot(down)).normalized()
+		var y := z.cross(x)
+		var on_shaft := Transform3D(Basis(x, y, z), pt - y * 0.085 - z * 0.03)
+		# over the grip: palm down on its top, fingers folded over the far side
+		var gx := xf.basis.x
+		var gy := down.cross(gx)
+		if gy.z < 0.0:
+			gx = -gx
+			gy = -gy
+		var on_grip := Transform3D(Basis(gx, gy, down), xf.origin - down * 0.035 - gy * 0.07)
+		var target := on_grip.interpolate_with(on_shaft, k)
+		target.origin += (sh - target.origin).normalized() * 0.10 * sin(PI * k)
+		var cur := sk.get_bone_global_pose(_bone(hand + "Hand"))
+		var pole := POLE_PADDLE * Vector3(-1.0 if right else 1.0, 1, 1)
+		_reach(sk, hand + "Arm", hand + "ForeArm", hand + "Hand", cur.interpolate_with(target, w), pole)
+		_curl(sk, hand, w)
+
+
+## The fishing rod frame from the aim angles.
+func _aimed_rod() -> Transform3D:
+	var d := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
+	var up := (Vector3.UP - d * d.y).normalized()
+	if up.length() < 0.1:
+		up = Vector3(0, 0, -1)
+	var x := d.cross(up)
+	# raise the hands as the rod comes up, and bring them in toward the chest
+	var rise := sin(pitch) - sin(BASE_PITCH)
+	var p := BASE_GRIP + Vector3(0.02 * rise, 0.16 * rise, -0.08 * rise)
+	p.z += lean * -0.25
+	p.y += _sit_drop + SIT_RAISE * _sit_w
+	# seated, the whole aim swings round with the torso
+	return Transform3D(Basis(Vector3.UP, _twist * _sit_w), Vector3.ZERO) * Transform3D(Basis(x, d, up), p)
+
+
+## Bend: the load pulls the tip toward the line; swinging the rod about leaves the
+## tip lagging behind (a springy blank), then it whips back.
+func _flex(rod_xf: Transform3D, dt: float) -> void:
+	var dir := rod_xf.basis.y.normalized()
+	var target := Vector3.ZERO
+	if has_line and line_load > 0.0:
+		var to := (rod_xf.affine_inverse() * line_to).normalized()   # rod frame
+		var perp := to - Vector3.UP * to.y
+		if perp.length() > 0.001:
+			var off := acos(clampf(to.y, -1.0, 1.0))      # angle between rod and line
+			var amt := minf(off * 0.85, line_load * 1.35 * softness)
+			target = Vector3.UP.cross(perp.normalized()) * amt
+	# inertia: the tip trails the way the rod is swinging
+	if _prev_rod_dir != Vector3.ZERO and dt > 0.0:
+		var swing := _prev_rod_dir.cross(dir) / dt        # angular velocity (skeleton space)
+		var local := rod_xf.basis.inverse() * swing
+		local.y = 0.0
+		_bend_v += -local * 0.9 * softness * dt * 14.0
+	_prev_rod_dir = dir
+	_bend_v += ((target - _bend) * 140.0 - _bend_v * 11.0) * dt
+	_bend += _bend_v * dt
+	if _bend.length() > 1.6:
+		_bend = _bend.normalized() * 1.6
+	if rod:
+		rod.set_bend_vec(_bend)
+
+
+## Turns a bone so it points along `dir` (skeleton space), blended by `w`.
+func _aim_bone(sk: Skeleton3D, bone: String, dir: Vector3, w: float) -> void:
+	var i := _bone(bone)
+	if i < 0:
+		return
+	var g := sk.get_bone_global_pose(i)
+	var q := Quaternion(g.basis.y.normalized(), dir)
+	var want := Basis(q) * g.basis
+	var parent := sk.get_bone_global_pose(sk.get_bone_parent(i))
+	var local := (parent.basis.orthonormalized().inverse() * want.orthonormalized()).get_rotation_quaternion()
+	sk.set_bone_pose_rotation(i, sk.get_bone_pose_rotation(i).slerp(local, w))
+
+
+## Adds a turn to a bone's pose (about an axis in the bone's own frame).
+func _add_rot(sk: Skeleton3D, bone: String, axis: Vector3, ang: float) -> void:
+	var i := _bone(bone)
+	if i < 0 or absf(ang) < 0.00001:
+		return
+	sk.set_bone_pose_rotation(i, sk.get_bone_pose_rotation(i) * Quaternion(axis, ang))
+
+
+## Closes the hand (the mitten's finger chain and the thumb) round a grip.
+func _curl(sk: Skeleton3D, side: String, w: float) -> void:
+	var curls := [["HandMiddle1", 0.95], ["HandMiddle2", 0.85], ["HandMiddle3", 0.55],
+		["HandIndex1", 1.15], ["HandIndex2", 1.1], ["HandRing1", 1.3], ["HandRing2", 1.15], ["HandPinky1", 1.35], ["HandPinky2", 1.1]]
+	for c in curls:
+		var i := _bone(side + c[0])
+		if i < 0:
+			continue
+		var rest := sk.get_bone_rest(i).basis.get_rotation_quaternion()
+		var want := rest * Quaternion(Vector3.RIGHT, c[1])
+		sk.set_bone_pose_rotation(i, sk.get_bone_pose_rotation(i).slerp(want, w))
+	# thumb straight (the caller lays it along the grip or the knob)
+	for b in ["HandThumb2", "HandThumb3"]:
+		var t := _bone(side + b)
+		if t >= 0:
+			sk.set_bone_pose_rotation(t, sk.get_bone_pose_rotation(t).slerp(sk.get_bone_rest(t).basis.get_rotation_quaternion(), w))
+
+
+## Two-bone IK: upper arm, forearm and hand so the hand lands on `target` (skeleton
+## space), the elbow bending toward `pole`.
+func _reach(sk: Skeleton3D, upper: String, lower: String, hand: String, target: Transform3D, pole: Vector3) -> void:
+	var u := _bone(upper)
+	var l := _bone(lower)
+	var h := _bone(hand)
+	if u < 0 or l < 0 or h < 0:
+		return
+	var ug := sk.get_bone_global_pose(u)
+	var lg := sk.get_bone_global_pose(l)
+	var hg := sk.get_bone_global_pose(h)
+	var a := ug.origin
+	var l1 := a.distance_to(lg.origin)
+	var l2 := lg.origin.distance_to(hg.origin)
+	var t := target.origin
+	var to := t - a
+	var d := clampf(to.length(), 0.05, (l1 + l2) * 0.999)
+	var dir := to.normalized()
+	var cos_a := clampf((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), -1.0, 1.0)
+	var pv := pole - a
+	pv = (pv - dir * pv.dot(dir))
+	pv = pv.normalized() if pv.length() > 0.0001 else Vector3.DOWN
+	var elbow := a + dir * (l1 * cos_a) + pv * (l1 * sqrt(1.0 - cos_a * cos_a))
+	# upper arm: swing so the elbow lands there
+	var q1 := Quaternion((lg.origin - a).normalized(), (elbow - a).normalized())
+	var new_u := Transform3D(Basis(q1) * ug.basis, a)
+	var parent_u := sk.get_bone_global_pose(sk.get_bone_parent(u))
+	sk.set_bone_pose_rotation(u, (parent_u.basis.inverse() * new_u.basis).get_rotation_quaternion())
+	# forearm: swing so the wrist lands on the target
+	var new_l := new_u * sk.get_bone_pose(l)
+	var wrist := new_l * sk.get_bone_pose(h).origin
+	var q2 := Quaternion((wrist - new_l.origin).normalized(), (t - new_l.origin).normalized())
+	new_l.basis = Basis(q2) * new_l.basis
+	sk.set_bone_pose_rotation(l, (new_u.basis.inverse() * new_l.basis).get_rotation_quaternion())
+	# hand: take the target's orientation
+	sk.set_bone_pose_rotation(h, (new_l.basis.orthonormalized().inverse() * target.basis.orthonormalized()).get_rotation_quaternion())

@@ -1,0 +1,193 @@
+class_name Hud
+extends Control
+## The on-screen layer, kept out of the way: most of the time only a wristwatch in the
+## corner (time, the day in its date window, energy and hunger as two arcs round the
+## bezel). Everything else shows up when it's needed:
+##  - a button prompt for something you can do right here (board the boat, set the
+##    hook) floats by the angler; prompts you already know (walk, cast, reel) stay hidden
+##  - the bait tag shows while you aim, and for a moment after you change lures
+##  - cash shows for a moment when it changes
+##  - stand still a few seconds and it all fades in: time and weather, cash, the bait
+##    tag and the usual prompts
+## Text is written straight on the picture in light ink with a soft shadow, no cards.
+
+const IDLE_PEEK := 4.0       # seconds with no input before everything fades in
+const SHOW_FOR := 4.0        # how long a change (lure, cash) stays up
+## Prompts the player learns in the first minute: shown only when peeking.
+const FAMILIAR := ["Walk", "Jog", "Cast", "Tackle", "Camp", "Steer", "Throttle", "Paddle", "Aim",
+	"Release to cast", "Cancel", "Reel", "Twitch", "Reel in", "Drag -", "Drag +",
+	"Lower rod on jumps"]
+
+var depth_label: Label
+var toast_label: Label
+## Set by main each frame: where the angler is on screen (INF when not shown), and
+## whether the bait tag should be up (aiming a cast).
+var anchor := Vector2.INF
+var show_tag := false
+var fishing := false   # in the side view: the reel shows the gear there, so no bait tag
+## 0..1: how far the "stand still and everything fades in" view is showing.
+var peek := 0.0
+
+var _toast_t := 0.0
+var _idle := 0.0
+var _cash_t := 0.0
+var _lure_t := 0.0
+var _context: Array = []
+var _familiar: Array = []
+var _tag: Control
+var _tag_name: Label
+var _lure_pic: Control
+var _lure_id := &"-"
+
+
+## A small ink-outlined bar on paper (the camp journal's meters).
+class Meter extends Control:
+	var value := 1.0
+	var color := Color("3f6b3a")
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.23, 0.17, 0.13, 0.25))
+		draw_rect(Rect2(Vector2(1, 1), Vector2((size.x - 2) * clampf(value, 0.0, 1.0), size.y - 2)), color)
+		for k in range(1, 4):   # quarter ticks
+			var x := size.x * k / 4.0
+			draw_line(Vector2(x, 1), Vector2(x, size.y - 1), Color(0.23, 0.17, 0.13, 0.35), 1.0)
+		draw_rect(Rect2(Vector2.ZERO, size), Paper.INK, false, 1.0)
+
+
+func _ready() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# bait tag, bottom right: a kraft luggage tag with the lure on it
+	_tag = Control.new()
+	_tag.position = Vector2(352, 222)
+	_tag.size = Vector2(118, 34)
+	_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tag.draw.connect(_draw_tag)
+	_tag.rotation = 0.04
+	add_child(_tag)
+	_tag_name = Paper.text(_tag, Vector2(14, 18), "", 8, Gauges.DARK, true)
+	_tag_name.size = Vector2(100, 12)
+	_tag_name.clip_text = true
+	# depth readout (depth finder), right side above the tag
+	depth_label = _ink_label(Vector2(296, 208), Vector2(178, 12), 8)
+	depth_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	# messages, written across the top
+	toast_label = _ink_label(Vector2(20, 18), Vector2(440, 14), 9)
+	toast_label.add_theme_font_override("font", UiTheme.hud_font(true))
+	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast_label.modulate.a = 0.0
+	GameState.cash_changed.connect(func(_c): _cash_t = SHOW_FOR)
+
+
+func _ink_label(pos: Vector2, sz: Vector2, font_size: int) -> Label:
+	var l := Paper.text(self, pos, "", font_size, Gauges.INK)
+	l.add_theme_font_override("font", UiTheme.hud_font())
+	l.size = sz
+	l.add_theme_color_override("font_shadow_color", Gauges.SHADOW)
+	l.add_theme_constant_override("shadow_offset_x", 0)
+	l.add_theme_constant_override("shadow_offset_y", 1)
+	l.add_theme_constant_override("shadow_outline_size", 2)
+	return l
+
+
+func _input(event: InputEvent) -> void:
+	if event.is_echo():
+		return
+	var moved := event is InputEventJoypadMotion and absf(event.axis_value) > 0.35
+	if moved or (event is InputEventKey and event.pressed) or (event is InputEventMouseButton and event.pressed) or (event is InputEventJoypadButton and event.pressed):
+		_idle = 0.0
+
+
+func _process(dt: float) -> void:
+	if not visible:
+		_idle = 0.0
+		peek = 0.0
+	_idle += dt
+	var peek_target := 1.0 if _idle > IDLE_PEEK else 0.0
+	peek = move_toward(peek, peek_target, dt * (2.0 if peek_target > peek else 4.0))
+	_cash_t = maxf(0.0, _cash_t - dt)
+	_lure_t = maxf(0.0, _lure_t - dt)
+	var lure := GameState.lure()
+	var lid: StringName = lure.id if lure else &"-"
+	if lid != _lure_id:
+		_lure_t = SHOW_FOR if _lure_id != &"-" else 0.0   # (not on the first frame)
+		_lure_id = lid
+		if _lure_pic:
+			_lure_pic.queue_free()
+			_lure_pic = null
+		if lure:
+			_lure_pic = ItemView.make(lure, Vector2(40, 16))
+			_lure_pic.position = Vector2(16, 2)
+			_tag.add_child(_lure_pic)
+	_tag_name.text = ("%s  x%d" % [lure.display_name, GameState.lure_count(lure.id)]) if lure else "No lure"
+	var tag_a := 0.0 if fishing else maxf(peek, 1.0 if show_tag else minf(_lure_t, 1.0))
+	_tag.modulate.a = move_toward(_tag.modulate.a, tag_a, dt * 5.0)
+	_tag.visible = _tag.modulate.a > 0.01
+	if _toast_t > 0.0:
+		_toast_t -= dt
+		toast_label.modulate.a = clampf(_toast_t, 0.0, 1.0)
+	queue_redraw()
+
+
+func _draw() -> void:
+	# the watch, bottom left
+	var c := Vector2(24, 233)
+	var e := -1.0
+	var f := -1.0
+	var ec := Gauges.MOSS
+	var fc := Gauges.RUST
+	if Camp.enabled:
+		e = Camp.energy / 100.0
+		f = Camp.fullness / 100.0
+		var pulse := 0.6 + 0.4 * sin(Time.get_ticks_msec() * 0.006)
+		if Camp.energy < Camp.ENERGY_LOW:
+			ec = Gauges.RUST.lerp(Color("e07a5a"), pulse)
+		if Camp.is_well_fed():
+			fc = Gauges.SLATE
+		elif Camp.fullness < 25.0:
+			fc = Gauges.RUST.lerp(Color("e07a5a"), pulse)
+	Gauges.watch(self, c, WorldClock.minutes, WorldClock.day, e, f, ec, fc)
+	# time, weather and cash beside it when peeking; cash alone right after it changes
+	var x := c.x + 22.0
+	if peek > 0.01:
+		var col := Color(Gauges.INK, peek)
+		Gauges.ink(self, Vector2(x, 230), WorldClock.time_text(), 10, col, true)
+		Gauges.ink(self, Vector2(x, 241), "Day %d  ·  %s  ·  water %d°F" % [WorldClock.day, WorldClock.weather_text(), int(round(WorldClock.water_temp_f()))], 7, Color(Gauges.INK_DIM, peek))
+	var cash_a := maxf(peek, minf(_cash_t, 1.0))
+	if cash_a > 0.01:
+		Gauges.ink(self, Vector2(x, 252), "$%d" % GameState.cash, 8, Color("c9d6a8", cash_a), true)
+	# prompts: what you can do right here, by the angler (or bottom centre)
+	if not _context.is_empty():
+		var w := Gauges.prompt_row_width(_context)
+		var at := Vector2(240.0 - w * 0.5, 258.0)
+		if anchor != Vector2.INF:
+			at = Vector2(clampf(anchor.x - w * 0.5, 4.0, 476.0 - w), clampf(anchor.y - 16.0, 14.0, 250.0))
+		Gauges.prompt_row(self, at, _context)
+	if peek > 0.01 and not _familiar.is_empty():
+		var w2 := Gauges.prompt_row_width(_familiar)
+		Gauges.prompt_row(self, Vector2(240.0 - w2 * 0.5, 262.0), _familiar, peek)
+
+
+func _draw_tag() -> void:
+	var s := _tag.size
+	var pts := PackedVector2Array([Vector2(8, 0), Vector2(s.x, 0), Vector2(s.x, s.y), Vector2(8, s.y), Vector2(0, s.y * 0.5)])
+	_tag.draw_colored_polygon(pts + PackedVector2Array([Vector2(1, 2), Vector2(1, 2), Vector2(1, 2), Vector2(1, 2), Vector2(1, 2)]), Color(0.1, 0.08, 0.06, 0.35))
+	_tag.draw_colored_polygon(pts, Gauges.KRAFT)
+	_tag.draw_circle(Vector2(6, s.y * 0.5), 1.6, Color("4f463a"), true, -1.0, true)
+	_tag.draw_line(Vector2(6, s.y * 0.5), Vector2(-4, s.y * 0.5 - 14), Color("8d8172"), 0.8, true)
+
+
+func set_prompts(pairs: Array) -> void:
+	_context = []
+	_familiar = []
+	for p in pairs:
+		if p[1] in FAMILIAR:
+			_familiar.append(p)
+		else:
+			_context.append(p)
+
+
+func toast(text: String, secs: float = 3.5) -> void:
+	toast_label.text = text
+	_toast_t = secs
+	toast_label.modulate.a = 1.0
