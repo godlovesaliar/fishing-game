@@ -1,0 +1,381 @@
+class_name PackMenu
+extends MenuBase
+## What you carry and what you wear, in one 3D scene (PackView).
+##
+## Pack: your rucksack stands open on a groundsheet with what's in it laid out around it:
+## stones, sticks and logs in piles as big as what you have, the axe, the junk you're
+## hauling, your kept fish, food and gear. The thing picked out gets a pencil ring and
+## lifts up; a taped note says what it is and how many. Cross eats a meal or switches
+## the headlamp.
+##
+## Gear: Triangle lifts the camera to your angler. Up / Down goes through the places you
+## can wear something (back, torso, waist, legs) and the angler turns to show it; L1 / R1
+## turns them by hand. Nothing can be put on here yet: the slots show what you have on.
+
+## Lines with voice are Booker's to write; these stand in until then.
+const TEXT := {
+	"stones": "[Booker: field stones]",
+	"sticks": "[Booker: sticks]",
+	"logs": "[Booker: logs]",
+	"axe": "[Booker: the wood axe]",
+	"junk": "[Booker: junk you're hauling out]",
+	"fish": "[Booker: fish you kept]",
+	"antler": "[Booker: the shed antler]",
+}
+## The small things' places, filled in order: four across, three deep, in front of the bag.
+const GRID_X := [-0.185, -0.055, 0.075, 0.205]
+const GRID_Z := [0.0, 0.165, 0.33]
+const CELL := Vector3(0.112, 0.10, 0.112)
+## (these are built with their faces to the side: turned to look at you)
+const FACE_FRONT := ["food:trail_mix", "gear:depth_finder"]
+## Gear kept in the pack, in the order it's laid out.
+const GEAR_ORDER := [&"tent", &"sleeping_bag", &"cook_kit", &"headlamp", &"cooler", &"depth_finder", &"wire_leader"]
+const SLOTS := [["back", "Back"], ["torso", "Torso"], ["waist", "Waist"], ["legs", "Legs"]]
+const TURN_SPEED := 2.4
+
+var view: PackView
+var _entries := {}          # key -> {name, n, cap, desc, res, act}
+var _sel := ""
+var _gear := false
+var _slot := 1
+var _note: Control
+var _note_n := 0            # (only the latest rebuild of the note finishes)
+var _marks: Control
+
+
+func title() -> String:
+	return "Pack"
+
+
+func page_size() -> Vector2:
+	return Vector2(480, 270)
+
+
+func _layout() -> void:
+	reset_size()
+	size = page_size()
+	position = Vector2.ZERO
+	_add_backdrop()
+
+
+func build() -> void:
+	_gear = false
+	_sel = ""
+	_slot = 1
+	view = PackView.new()
+	canvas.add_child(view)   # (the angler needs to be in the tree to start moving)
+	view.setup(page_size())
+	_lay_out()
+	_marks = Control.new()
+	_marks.size = page_size()
+	_marks.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_marks.draw.connect(_draw_marks)
+	_note = Control.new()
+	_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	canvas.add_child(_note)
+	canvas.add_child(_marks)
+	for k in ["axe", "sticks", "stones", "logs"]:
+		if _entries.has(k):
+			_sel = k
+	if _sel == "" and not _entries.is_empty():
+		_sel = _entries.keys()[0]
+	Sfx.play("rod_bail_open_01", 0.4)
+	_update()
+
+
+# ------------------------------------------------------------ what's in the pack
+
+func _add(key: String, title_text: String, n: int, cap: int, desc: String, act := "") -> void:
+	_entries[key] = {"name": title_text, "n": n, "cap": cap, "desc": desc, "act": act}
+
+
+func _lay_out() -> void:
+	_entries.clear()
+	var pk := HomeBase.pack
+	if int(pk.logs) > 0:
+		_add("logs", "Logs", pk.logs, HomeBase.CARRY.logs, TEXT.logs)
+		view.lay("logs", view.logs(pk.logs), Vector2(-0.45, -0.28), Vector2(0.215, 0.135))
+	if int(pk.sticks) > 0:
+		_add("sticks", "Sticks", pk.sticks, HomeBase.CARRY.sticks, TEXT.sticks)
+		view.lay("sticks", view.sticks(pk.sticks), Vector2(-0.465, 0.0), Vector2(0.21, 0.105))
+	if HomeBase.has_axe:
+		_add("axe", "Wood Axe", 1, 0, TEXT.axe)
+		var axe := view.part("PK_Axe")
+		axe.scale = Vector3.ONE * 0.66
+		axe.rotation.y = 0.5
+		view.lay("axe", axe, Vector2(-0.465, 0.29), Vector2(0.2, 0.15))
+	if int(pk.stones) > 0:
+		_add("stones", "Stones", pk.stones, HomeBase.CARRY.stones, TEXT.stones)
+		view.lay("stones", view.stones(pk.stones), Vector2(0.45, -0.29), Vector2(0.175, 0.155))
+	if not HomeBase.haul.is_empty():
+		var kinds: Array = HomeBase.haul.map(func(h): return String(h.kind))
+		_add("junk", "Junk", kinds.size(), HomeBase.HAUL_MAX, TEXT.junk)
+		view.lay("junk", view.junk(kinds), Vector2(0.47, 0.03), Vector2(0.23, 0.155))
+	if not GameState.creel.is_empty():
+		_add("fish", "Kept Fish", GameState.creel.size(), GameState.CREEL_LIMIT, TEXT.fish)
+		view.lay("fish", _fish(), Vector2(0.45, 0.335), Vector2(0.2, 0.12))
+	# the small things, in rows in front of the bag
+	var cell := 0
+	for id in DB.food:
+		if int(Camp.food.get(id, 0)) > 0:
+			var f: FoodData = DB.food[id]
+			_add("food:" + String(id), f.display_name, int(Camp.food[id]), 0, f.description, "Eat")
+			cell = _lay_small("food:" + String(id), ItemView.model_for(f), cell)
+	for id in GEAR_ORDER:
+		if not GameState.has_gear(id) or (id == &"tent" and Camp.has_camp()):
+			continue   # (a pitched tent isn't in the pack)
+		var g: GearData = DB.gear.get(id)
+		if g == null:
+			continue
+		_add("gear:" + String(id), g.display_name, int(GameState.gear[id]), 0, g.description, "Switch" if id == &"headlamp" else "")
+		cell = _lay_small("gear:" + String(id), ItemView.model_for(g), cell)
+	if GameState.finds.has("antler"):
+		_add("antler", "Antler", 1, 0, TEXT.antler)
+		cell = _lay_small("antler", view.part("PK_Antler"), cell)
+
+
+func _lay_small(key: String, model: Node3D, cell: int) -> int:
+	if cell >= GRID_X.size() * GRID_Z.size():
+		_entries.erase(key)
+		return cell
+	var f := PackView.fitted(model, CELL * (1.3 if key == "antler" else 1.0))
+	f.rotation.y = 0.2 * sin(cell * 2.1) + (-PI / 2.0 if key in FACE_FRONT else 0.0)
+	view.lay(key, f, Vector2(GRID_X[cell % 4], GRID_Z[cell / 4]), Vector2(0.066, 0.066))
+	return cell + 1
+
+
+## Up to four of the fish you kept, side by side, longest catch first.
+func _fish() -> Node3D:
+	var root := Node3D.new()
+	var kept: Array = GameState.creel.duplicate()
+	kept.sort_custom(func(a, b): return float(a.length) > float(b.length))
+	var shown := mini(kept.size(), 4)
+	for i in shown:
+		var sp: FishSpecies = DB.species.get(StringName(kept[i].species))
+		if sp == null:
+			continue
+		var m := ItemView.model_for(sp)
+		var side := Node3D.new()       # laid on its side
+		side.add_child(m)
+		m.rotation.x = -PI / 2.0
+		var long := clampf(0.34 * float(kept[i].length) / maxf(float(kept[0].length), 1.0), 0.14, 0.34)
+		var f := PackView.fitted(side, Vector3(long, 0.1, 0.2))
+		f.position = Vector3(0.012 * sin(i * 2.0), 0.004 * i, (i - (shown - 1) * 0.5) * 0.052)
+		f.rotation.y = 0.08 * sin(i * 3.1)
+		root.add_child(f)
+	return root
+
+
+# ------------------------------------------------------------ input
+
+func _process(dt: float) -> void:
+	if not visible or view == null:
+		return
+	if _gear:
+		var t := Input.get_axis("drag_down", "drag_up")
+		var rs := GameInput.right_stick()
+		if absf(rs.x) > 0.25:
+			t += rs.x
+		view.turn = wrapf(view.turn + t * TURN_SPEED * dt, -PI, PI)
+	_marks.queue_redraw()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible:
+		return
+	if event.is_action_pressed("pack"):
+		get_viewport().set_input_as_handled()
+		close()
+		return
+	var dir := Vector2i.ZERO
+	if event.is_action_pressed("ui_up", true):
+		dir = Vector2i.UP
+	elif event.is_action_pressed("ui_down", true):
+		dir = Vector2i.DOWN
+	elif event.is_action_pressed("ui_left", true):
+		dir = Vector2i.LEFT
+	elif event.is_action_pressed("ui_right", true):
+		dir = Vector2i.RIGHT
+	if dir != Vector2i.ZERO:
+		_move(dir)
+	elif event.is_action_pressed("tackle"):
+		flip()
+	elif event.is_action_pressed("ui_accept"):
+		_press()
+	else:
+		super._unhandled_input(event)
+		return
+	get_viewport().set_input_as_handled()
+
+
+## Between the groundsheet and the angler.
+func flip() -> void:
+	_gear = not _gear
+	view.gear = _gear
+	view.turn = 0.0
+	Sfx.play("rod_bail_close_01" if _gear else "rod_bail_open_01", 0.35)
+	_update()
+
+
+func _move(dir: Vector2i) -> void:
+	if _gear:
+		if dir.y != 0:
+			_slot = clampi(_slot + dir.y, 0, SLOTS.size() - 1)
+			view.turn = 0.0
+	elif _sel != "":
+		# the nearest thing that way, counting distance off to the side double
+		var from := view.place_of(_sel)
+		var best := ""
+		var best_d := INF
+		for key in view.keys():
+			var d: Vector2 = view.place_of(key) - from
+			var ahead := d.dot(Vector2(dir))
+			var off := absf(d.dot(Vector2(dir).orthogonal()))
+			if ahead < 0.04 or off > ahead * 2.5:
+				continue
+			if ahead + off * 2.0 < best_d:
+				best_d = ahead + off * 2.0
+				best = key
+		if best != "":
+			_sel = best
+	_update()
+
+
+func _press() -> void:
+	if _gear or not _entries.has(_sel):
+		return
+	var e: Dictionary = _entries[_sel]
+	match e.act:
+		"Eat":
+			var id := StringName(_sel.trim_prefix("food:"))
+			Camp.eat(id)
+			e.n = int(Camp.food.get(id, 0))
+			if e.n <= 0:
+				var at := view.place_of(_sel)
+				view.replace(_sel, null)
+				_entries.erase(_sel)
+				_sel = _nearest(at)
+		"Switch":
+			GameState.headlamp_on = not GameState.headlamp_on
+			Sfx.play("rod_bail_close_01", 0.3)
+	_update()
+
+
+func _nearest(at: Vector2) -> String:
+	var best := ""
+	for key in view.keys():
+		if best == "" or view.place_of(key).distance_to(at) < view.place_of(best).distance_to(at):
+			best = key
+	return best
+
+
+# ------------------------------------------------------------ the note
+
+func _update() -> void:
+	view.selected = _sel
+	view.slot = SLOTS[_slot][0]
+	_build_note()
+
+
+func _build_note() -> void:
+	_note_n += 1
+	var mine := _note_n
+	for ch in _note.get_children():
+		ch.queue_free()
+	_note.modulate.a = 0.0   # (until it's been measured)
+	var w := 128.0
+	var paper := Paper.panel(_note, Rect2(0, 0, w, 10), Paper.box(Gauges.KRAFT, Color(0, 0, 0, 0), 0, 1, true))
+	var col := VBoxContainer.new()
+	col.position = Vector2(8, 7)
+	col.custom_minimum_size = Vector2(w - 16, 0)
+	col.add_theme_constant_override("separation", 1)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_note.add_child(col)
+	var ink := Gauges.DARK
+	var soft := Color("4f463a")
+	var picked: Label
+	if _gear:
+		var look := AnglerLook.current()
+		for i in SLOTS.size():
+			var lab := Paper.text(col, Vector2.ZERO, SLOTS[i][1], 10, ink, true, w - 16)
+			Paper.text(col, Vector2.ZERO, _worn(SLOTS[i][0], look), 8, soft, false, w - 16)
+			if i == _slot:
+				picked = lab
+	elif _entries.has(_sel):
+		var e: Dictionary = _entries[_sel]
+		Paper.text(col, Vector2.ZERO, e.name, 11, ink, true, w - 16)
+		if e.cap > 0:
+			Paper.text(col, Vector2.ZERO, "%d / %d" % [e.n, e.cap], 9, soft, true)
+		elif e.n > 1:
+			Paper.text(col, Vector2.ZERO, "x%d" % e.n, 9, soft, true)
+		if e.act == "Eat":
+			Paper.text(col, Vector2.ZERO, "Meals %d / %d" % [Camp.food_count(), Camp.food_capacity()], 8, soft)
+		elif e.act == "Switch":
+			Paper.text(col, Vector2.ZERO, "On" if GameState.headlamp_on else "Off", 9, soft, true)
+		if _sel == "junk":
+			for h in HomeBase.haul:
+				Paper.text(col, Vector2.ZERO, PondContent.JUNK_NAMES.get(String(h.kind), "Junk"), 8, soft)
+		Paper.text(col, Vector2.ZERO, e.desc, 7, soft, false, w - 16)
+	else:
+		Paper.text(col, Vector2.ZERO, "Empty", 11, ink, true, w - 16)
+	await get_tree().process_frame
+	if mine != _note_n or not is_instance_valid(col):
+		return
+	paper.size = Vector2(w, col.get_combined_minimum_size().y + 14)
+	_note.position = Vector2(480 - w - 10, clampf(128 - paper.size.y * 0.5, 8, 250 - paper.size.y))
+	_note.rotation = 0.015
+	_note.modulate.a = 1.0
+	if picked:
+		var u := ColorRect.new()
+		u.color = Gauges.DARK
+		u.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		u.position = col.position + picked.position + Vector2(0, picked.size.y - 2)
+		u.size = Vector2(picked.get_theme_font("font").get_string_size(picked.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x, 1.2)
+		_note.add_child(u)
+	var tape := ColorRect.new()
+	tape.color = Color(0.86, 0.82, 0.69, 0.75)
+	tape.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tape.position = Vector2(w * 0.5 - 16, -5)
+	tape.size = Vector2(32, 10)
+	tape.rotation = -0.05
+	_note.add_child(tape)
+
+
+## What's on in a slot now, by the names Create an Angler uses.
+func _worn(slot: String, look: Dictionary) -> String:
+	match slot:
+		"torso":
+			for k in ["jacket", "vest", "top"]:
+				if look[k] != "":
+					return _label(k, look[k])
+		"legs":
+			return _label("bottom", look.bottom)
+	return "Empty"
+
+
+func _label(key: String, value: String) -> String:
+	for o in AnglerLook.row(key).options:
+		if o[0] == value:
+			return o[1]
+	return value
+
+
+func _draw_marks() -> void:
+	var pairs := []
+	if _gear:
+		pairs = [["move", "pick"], ["drag_down", ""], ["drag_up", "turn"], ["tackle", "pack"]]
+	else:
+		pairs = [["move", "pick"]]
+		var act: String = _entries[_sel].act if _entries.has(_sel) else ""
+		if act != "":
+			pairs.append(["accept", "eat" if act == "Eat" else "switch"])
+		pairs.append(["tackle", "gear"])
+	pairs.append(["cancel", "close"])
+	var w := Gauges.prompt_row_width(pairs)
+	Gauges.prompt_row(_marks, Vector2(240.0 - w * 0.5, 261.0), pairs)
+
+
+func close() -> void:
+	if view:
+		view.stop()
+	super.close()

@@ -11,6 +11,7 @@ var hud: Hud
 var ui_root: Control
 var shop: ShopMenu
 var tackle: TackleMenu
+var pack_menu: PackMenu
 var fish_log: FishLogMenu
 var catch_popup: CatchPopup
 var help: HelpMenu
@@ -132,6 +133,7 @@ func _ready() -> void:
 	shop = ShopMenu.new()
 	shop.shop_name = "%s Bait Shack" % map_data.display_name
 	tackle = TackleMenu.new()
+	pack_menu = PackMenu.new()
 	fish_log = FishLogMenu.new()
 	fish_log.map_data = map_data
 	catch_popup = CatchPopup.new()
@@ -152,7 +154,7 @@ func _ready() -> void:
 	fade.color = Color(0.02, 0.02, 0.05, 0.0)
 	fade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for m in [shop, tackle, fish_log, catch_popup, help, camp_menu, map_menu]:
+	for m in [shop, tackle, pack_menu, fish_log, catch_popup, help, camp_menu, map_menu]:
 		ui_root.add_child(m)
 		m.closed.connect(_on_menu_closed.bind(m))
 	ui_root.add_child(fade)
@@ -204,6 +206,8 @@ func _process(dt: float) -> void:
 			elif idle and _grace <= 0.0:
 				if Input.is_action_just_pressed("tackle"):
 					_open_menu(tackle)
+				elif Input.is_action_just_pressed("pack"):
+					_open_menu(pack_menu)
 				elif Input.is_action_just_pressed("map"):
 					_open_menu(map_menu)
 				elif Input.is_action_just_pressed("fish_log") or (Input.is_action_just_pressed("cancel") and overworld.player.state == Player.State.WALK):   # (Circle on foot: nothing else uses it there)
