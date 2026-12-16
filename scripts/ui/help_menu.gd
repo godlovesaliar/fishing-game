@@ -5,14 +5,14 @@ extends MenuBase
 ## else shows until you pick something: Controls turns the card to the button list,
 ## Circle / Esc turns it back.
 
-signal request(what: String)   # "fish_log", "view", "look", "menu", "quit"
+signal request(what: String)   # "fish_log", "look", "menu", "quit"
 
 const CARD := Vector2(26, 100)  # where the card sits (as the title screen's)
 const W := 176.0
 const RULE0 := 18.0
 const STEP := Paper.STEP
 
-var view_text := ""   # e.g. "3D, painterly": set by main before opening
+var view_text := ""   # the current look, e.g. "painterly": set by main before opening
 var page := "main"
 var _focus_memory := {}
 
@@ -66,8 +66,7 @@ func _rows() -> Array:
 		["Fish log", func(): request.emit("fish_log")],
 		["Controls", func(): _turn("controls")],
 		["Energy and hunger", func(): Camp.set_enabled(not Camp.enabled); _turn("main"), "on" if Camp.enabled else "off"],
-		["View", func(): request.emit("view"), view_text],
-		["Change the look", func(): request.emit("look")],
+		["Change the look", func(): request.emit("look"), view_text],
 		["Main menu", func(): request.emit("menu")],
 		["Save and quit", func(): request.emit("quit")],
 	]

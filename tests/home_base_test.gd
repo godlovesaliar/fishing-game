@@ -40,7 +40,7 @@ func _run() -> void:
 	var labels: Array = main.overworld.prompts().map(func(x): return x[1])
 	_expect(labels.has("Take stones"), "standing on stones offers Take stones (%s)" % [labels])
 	p._interact()
-	await process_frame
+	await create_timer(1.2).timeout   # (walk up, reach down, take it)
 	_expect(hb.pack.stones == int(s.n) and hb.taken.has(s.id) and not main.iso.home._items.has(s.id), "picking up stones fills the pack and the pile goes (%d)" % hb.pack.stones)
 	var k: Dictionary = hb.sticks[0]
 	hb.act({"kind": "sticks", "id": k.id})
@@ -146,17 +146,60 @@ func _run() -> void:
 	var sc: Color = main.iso.water_mat.get_shader_parameter("shallow_color")
 	_expect(sc.is_equal_approx(now), "and the 3D lake shows it")
 
+	# placing with the ghost: exactly where it stands, turned as you turned it
+	var spot2 := Vector2(80.37, 194.61)
+	p.position = (spot2 - Vector2(1.0, 0.0)) * 16.0
+	p.facing = Vector2(1, 0)
+	main._start_placing("ring")
+	hb.pack.stones = 8
+	await process_frame
+	_expect(main.place_spot().distance_to(spot2) < 0.01, "the ghost stands a step ahead of the angler")
+	_expect(main.iso.home._ghost != null, "the ghost shows in the 3D world")
+	_expect(not hb.can_place("ring", Vector2(map.boat_start) + Vector2(0.5, 0.5)), "no fire ring on the water")
+	main._place_yaw = 1.2
+	main.place_here(spot2)
+	var rt := Vector2i(80, 194)
+	_expect(hb.rings.has(rt) and hb.ring_spot(rt).distance_to(spot2) < 0.001 and absf(hb.ring_yaw(rt) - 1.2) < 0.001, "the ring goes exactly there (%s)" % hb.ring_spot(rt))
+	_expect(main.iso.home._ghost == null and not p.placing, "placing ends")
+	_expect(not hb.can_place("tent", spot2 + Vector2(0.3, 0.0)), "a tent can't go on top of the ring")
+	var tspot := spot2 + Vector2(-1.6, 1.4)
+	main._start_placing("tent")
+	main._place_yaw = -0.7
+	main.place_here(tspot)
+	_expect(camp.tent_spot() == tspot and absf(camp.camp_yaw + 0.7) < 0.001 and camp.camp_tile == Vector2i(floori(tspot.x), floori(tspot.y)), "the tent goes exactly there, turned")
+
+	# chores: the axe swing and the quick pick-up, and walking up to a tree to chop it
+	var am = main.iso.player_model
+	_expect(am.act("pickup") < 1.0 and am.pose.chore == "pickup", "picking up is quick (under a second)")
+	await create_timer(1.0).timeout
+	var chop_len: float = am.act("chop")
+	await create_timer(0.5).timeout
+	_expect(chop_len > 2.0 and am.pose.chore == "chop" and am.pose.axe.visible, "chopping swings the axe")
+	await create_timer(chop_len - 0.2).timeout
+	_expect(not am.pose.axe.visible, "and puts it away")
+	var tree2: Vector2 = hb.tree_near.call(Vector2(57.0, 162.0), 5.0)
+	var n_felled: int = hb.felled.size()
+	p.position = (tree2 + Vector2(0.95, 0.0)) * 16.0
+	main._world_do({"kind": "tree", "id": "", "label": "Chop tree", "pos": tree2})
+	await create_timer(0.8).timeout
+	_expect((p.position / 16.0).distance_to(tree2) < 0.6 and hb.felled.size() == n_felled, "walks up to the tree and starts swinging (it's still standing)")
+	await create_timer(3.5).timeout
+	_expect(hb.felled.size() == n_felled + 1, "the tree comes down on the last swing")
+
 	# save and load
 	var snap: Dictionary = hb.to_dict()
 	gs.save_game()
 	hb.pack.stones = 0
 	hb.home_level = 0
 	hb.felled.clear()
+	hb.ring_spots.clear()
+	camp.camp_spot = Vector2.INF
 	hb.dumped.clear()
 	hb.health = 0.0
 	hb.has_axe = false
 	gs.load_game()
-	_expect(hb.home_level == 3 and hb.felled.size() == 1 and hb.dumped.size() == snap.dumped.size() and absf(hb.health - float(snap.health)) < 0.001 and hb.has_axe, "the home base is saved")
+	_expect(hb.ring_spot(rt).distance_to(spot2) < 0.001 and camp.tent_spot() == tspot, "exact spots are saved")
+	_expect(hb.home_level == 3 and hb.felled.size() == 2 and hb.dumped.size() == snap.dumped.size() and absf(hb.health - float(snap.health)) < 0.001 and hb.has_axe, "the home base is saved")
 
 	print("\nhome base test: %s" % ("PASS" if errors.is_empty() else "FAIL: " + ", ".join(errors)))
 	quit(0 if errors.is_empty() else 1)

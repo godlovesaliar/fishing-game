@@ -40,6 +40,8 @@ const ACTIONS := {
 	"cook": [["plant", "cabinet"], 1.6],         # tending the fire
 	"land": [["land"], 1.1],                     # lifting a fish out of the water
 }
+## Chores AnglerPose works out itself (no clip): kind -> seconds.
+const CHORES := {"chop": 3.0 * AnglerPose.CHOP_SWING, "pickup": 0.85, "place": 1.0}
 ## Render layer the angler lives on: the world cameras skip it and a second,
 ## unfiltered pass draws it over the painterly world (main.gd), so it stays crisp.
 const LAYER := 1 << 9
@@ -227,6 +229,9 @@ func _dress() -> void:
 	pose = AnglerPose.new()
 	pose.name = "AnglerPose"
 	skeleton.add_child(pose)
+	pose.axe = _make_axe()
+	skeleton.add_child(pose.axe)
+	pose.struck.connect(_chips)
 	refresh_rod()
 
 
@@ -389,6 +394,13 @@ func release() -> void:
 ## A game action (dig, pull, cook, land): one of its clips plays through once, a
 ## little quicker than Mixamo's pace. Returns how long it takes.
 func act(kind: String) -> float:
+	if CHORES.has(kind):
+		_queue.clear()
+		play("idle", 0.15)
+		state = "chore"   # (the idle clip runs under the pose; the rod is set down)
+		_action_t = CHORES[kind]
+		pose.start_chore("pickup" if kind == "place" else kind, _action_t)
+		return _action_t
 	var spec: Array = ACTIONS.get(kind, [[kind], 1.0])
 	var clips: Array = (spec[0] as Array).filter(func(c): return anim.has_animation("a/" + c))
 	if clips.is_empty():
@@ -432,7 +444,7 @@ func _process(dt: float) -> void:
 	pose.carry_dir = CARRY_DIR
 	pose.two_hands = state == "cast"
 	pose.sit_target = 1.0 if seated else 0.0
-	pose.show_rod = show_rod and not (state in ["dig", "pull", "pick", "land", "plant", "cabinet", "sleep_a", "wake_a", "sleep_b", "wake_b", "drive", "paddle"])   # rod set down for chores, at the tiller and paddling
+	pose.show_rod = show_rod and not (state in ["chore", "dig", "pull", "pick", "land", "plant", "cabinet", "sleep_a", "wake_a", "sleep_b", "wake_b", "drive", "paddle"])   # rod set down for chores, at the tiller and paddling
 	# the aimed fishing pose takes over from the clip while holding the rod (not mid-cast)
 	var aiming := (fishing or state == "hold") and state != "cast"
 	pose.weight_target = 1.0 if aiming else 0.0
@@ -524,3 +536,76 @@ func hookset() -> void:
 ## Bowing to a jumping fish: rod tip down toward it for a moment.
 func lower_rod() -> void:
 	_bow_t = 0.7
+
+
+# ------------------------------------------------------------ chores
+
+## The wood axe, in rig metres: a hickory handle up +Y from the butt, the head at the
+## top with its blade toward +Z.
+func _make_axe() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Axe"
+	root.visible = false
+	var handle := MeshInstance3D.new()
+	var hm := CylinderMesh.new()
+	hm.top_radius = 0.016
+	hm.bottom_radius = 0.02
+	hm.height = 0.72
+	hm.radial_segments = 8
+	handle.mesh = hm
+	handle.position.y = 0.36
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.62, 0.46, 0.28)
+	wood.roughness = 0.8
+	handle.material_override = wood
+	root.add_child(handle)
+	var steel := StandardMaterial3D.new()
+	steel.albedo_color = Color(0.32, 0.33, 0.35)
+	steel.metallic = 0.6
+	steel.roughness = 0.45
+	var head := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.04, 0.09, 0.2)
+	head.mesh = bm
+	head.position = Vector3(0, 0.68, 0.04)
+	head.material_override = steel
+	root.add_child(head)
+	var bit := MeshInstance3D.new()   # the flared cutting edge
+	var pm := PrismMesh.new()
+	pm.size = Vector3(0.15, 0.05, 0.03)
+	bit.mesh = pm
+	bit.rotation = Vector3(PI / 2, 0, PI / 2)
+	bit.position = Vector3(0, 0.68, 0.155)
+	var edge := steel.duplicate() as StandardMaterial3D
+	edge.albedo_color = Color(0.62, 0.63, 0.64)
+	bit.material_override = edge
+	root.add_child(bit)
+	return root
+
+
+## Chips fly off the trunk where the axe bit.
+func _chips(_at: Vector3) -> void:
+	if not pose.axe or not is_inside_tree():
+		return
+	var head: Vector3 = pose.axe.global_transform * Vector3(0, 0.68, 0.12)
+	var p := CPUParticles3D.new()
+	p.one_shot = true
+	p.emitting = false
+	p.amount = 10
+	p.lifetime = 0.6
+	p.explosiveness = 1.0
+	p.direction = Vector3(0, 1, 0)
+	p.spread = 70.0
+	p.initial_velocity_min = 0.4
+	p.initial_velocity_max = 0.9
+	p.gravity = Vector3(0, -3.0, 0)
+	var cm := BoxMesh.new()
+	cm.size = Vector3(0.025, 0.006, 0.018)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.85, 0.72, 0.5)
+	cm.material = m
+	p.mesh = cm
+	get_parent().add_child(p)
+	p.global_position = head
+	p.emitting = true
+	get_tree().create_timer(1.2).timeout.connect(p.queue_free)

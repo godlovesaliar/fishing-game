@@ -44,7 +44,7 @@ func _run() -> void:
 	await process_frame
 	var tent := false
 	for c in main.iso.home._built.get_children():
-		if c is MeshInstance3D and (c as MeshInstance3D).mesh is PrismMesh:
+		if c.find_child("Tent_Canvas", true, false) != null or (c is MeshInstance3D and (c as MeshInstance3D).mesh is PrismMesh):
 			tent = true
 	_expect(camp.has_camp() and tent, "the tent goes up in the 3D world (fires are built and lit separately now)")
 

@@ -24,6 +24,11 @@ var _fire_light: OmniLight3D
 var _t := 0.0
 var _mats := {}
 var _felled_n := 0
+var _yaw := 0.4             # the turn of whatever is being built (tent, home, ring seat)
+var _ghost: Node3D          # the placement preview (main.gd moves it about)
+var _ghost_key := ""
+var _ghost_ok_mat: StandardMaterial3D
+var _ghost_bad_mat: StandardMaterial3D
 
 
 func build(world: IsoWorld) -> void:
@@ -306,11 +311,13 @@ func _refresh_built() -> void:
 	_built = Node3D.new()
 	add_child(_built)
 	for g in HomeBase.rings:
-		_ring(ring_pos(g))
+		_yaw = HomeBase.ring_yaw(g)
+		_ring(HomeBase.ring_spot(g), true)
 	var home := HomeBase.home_tile
 	var lvl := HomeBase.home_level
 	if HomeBase.has_home():
-		var at := Vector2(home) + Vector2(0.15, 0.2)   # (as the tent always stood)
+		var at := HomeBase.home_at()
+		_yaw = HomeBase.home_yaw
 		match lvl:
 			1:
 				_platform(at)
@@ -318,20 +325,28 @@ func _refresh_built() -> void:
 				_shack(at)
 			3:
 				_cabin(at)
-		_woodpile(Vector2(home) + Vector2(1.75, -0.45))
+		_woodpile(HomeBase.woodpile_at())
 	if Camp.has_camp():
 		var tent_home := HomeBase.has_home() and Camp.camp_tile == home and lvl >= 1
 		if not (tent_home and lvl >= 2):
-			_tent(Vector2(Camp.camp_tile) + Vector2(0.15, 0.2), 0.11 if tent_home else 0.0)
+			_yaw = HomeBase.home_yaw if tent_home else Camp.camp_yaw
+			_tent(HomeBase.home_at() if tent_home else Camp.tent_spot(), 0.11 if tent_home else 0.0)
 	if HomeBase.fire_lit():
 		if lvl >= 3 and HomeBase.fire_tile == home:
-			_hearth_glow(Vector2(home) + Vector2(0.15, 0.2))
+			_hearth_glow(HomeBase.home_at())
 		else:
-			_fire(ring_pos(HomeBase.fire_tile))
+			_fire(HomeBase.ring_spot(HomeBase.fire_tile))
 
 
-func _ring(p: Vector2) -> void:
+## Eight stones round a fire pit; a ring you built has a log to sit on, turned by `_yaw`.
+func _ring(p: Vector2, seat := false) -> void:
 	var c := _ground(p)
+	if seat:
+		var root := Node3D.new()
+		root.position = c
+		root.rotation.y = _yaw
+		_built.add_child(root)
+		_wood(root, Vector3(0, 0.06, 0.42), 0.06, 0.5, 0.0, BARK)
 	for i in 8:
 		var a := TAU * i / 8.0
 		var st := MeshInstance3D.new()
@@ -346,14 +361,30 @@ func _ring(p: Vector2) -> void:
 		_built.add_child(st)
 
 
+## The A-frame tent (tools/blender/build_tent.py), modelled in real metres like the angler.
+const TENT_MODEL := "res://assets/models/camp/tent.glb"
+const TENT_SCALE := Angler.HEIGHT / Angler.RIG_HEIGHT
+
+
 func _tent(p: Vector2, lift: float) -> void:
+	if ResourceLoader.exists(TENT_MODEL):
+		var model: Node3D = (load(TENT_MODEL) as PackedScene).instantiate()
+		model.scale = Vector3.ONE * TENT_SCALE
+		model.position = _ground(p) + Vector3(0, lift, 0)
+		model.rotation.y = _yaw
+		if lift > 0.0 and model.has_node("Tent_Lines"):
+			(model.get_node("Tent_Lines") as Node3D).visible = false   # on the platform it's tied to the deck
+		_built.add_child(model)
+		if Angler.CRISP:
+			w._occlude(model)
+		return
 	var tent := MeshInstance3D.new()
 	var pm := PrismMesh.new()
 	pm.size = Vector3(0.9, 0.6, 1.1)
 	tent.mesh = pm
 	tent.material_override = _mat(CANVAS)
 	tent.position = _ground(p) + Vector3(0, 0.3 + lift, 0)
-	tent.rotation.y = 0.4
+	tent.rotation.y = _yaw
 	_built.add_child(tent)
 	if Angler.CRISP:
 		w._occlude(tent)
@@ -363,7 +394,7 @@ func _tent(p: Vector2, lift: float) -> void:
 func _platform(p: Vector2) -> void:
 	var root := Node3D.new()
 	root.position = _ground(p)
-	root.rotation.y = 0.4
+	root.rotation.y = _yaw
 	_built.add_child(root)
 	for z in [-0.45, 0.45]:
 		_wood(root, Vector3(0, 0.04, z), 0.045, 1.1, 0.0, BARK.darkened(0.15))
@@ -375,7 +406,7 @@ func _platform(p: Vector2) -> void:
 func _shack(p: Vector2) -> void:
 	var root := Node3D.new()
 	root.position = _ground(p)
-	root.rotation.y = 0.4
+	root.rotation.y = _yaw
 	_built.add_child(root)
 	_platform_in(root)
 	for row in 4:
@@ -399,7 +430,7 @@ func _platform_in(root: Node3D) -> void:
 func _cabin(p: Vector2) -> void:
 	var root := Node3D.new()
 	root.position = _ground(p)
-	root.rotation.y = 0.4
+	root.rotation.y = _yaw
 	_built.add_child(root)
 	var wx := 0.85
 	var wz := 0.7
@@ -453,7 +484,7 @@ func _cabin(p: Vector2) -> void:
 func _woodpile(p: Vector2) -> void:
 	var root := Node3D.new()
 	root.position = _ground(p)
-	root.rotation.y = 0.4
+	root.rotation.y = _yaw
 	_built.add_child(root)
 	var logs := mini(int(HomeBase.pile.logs), 15)
 	var i := 0
@@ -521,3 +552,69 @@ func _process(dt: float) -> void:
 		var f := _flames[i]
 		f.scale = Vector3(1.0, 0.8 + 0.3 * absf(sin(_t * (6.0 + i * 2.3) + i)), 1.0)
 		f.rotation.y = _t * (1.5 + i)
+
+
+# ------------------------------------------------------------ placing things
+
+## The see-through stand-in for a tent or a fire ring about to be placed, green where it
+## can go and red where it can't, with a ring on the ground round it.
+func show_ghost(kind: String, p: Vector2, yaw: float, ok: bool) -> void:
+	if _ghost_ok_mat == null:
+		_ghost_ok_mat = _ghost_mat(Color(0.55, 0.95, 0.55, 0.5))
+		_ghost_bad_mat = _ghost_mat(Color(1.0, 0.4, 0.35, 0.5))
+	var key := "%s/%s" % [kind, ok]
+	if _ghost == null or key != _ghost_key:
+		hide_ghost()
+		_ghost_key = key
+		_ghost = Node3D.new()
+		add_child(_ghost)
+		var keep := _built
+		var keep_yaw := _yaw
+		_built = _ghost
+		_yaw = 0.0
+		if kind == "tent":
+			_tent(Vector2.ZERO, 0.0)
+		else:
+			_ring(Vector2.ZERO, true)
+		_built = keep
+		_yaw = keep_yaw
+		var disc := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.5 if kind == "tent" else 0.3
+		tm.outer_radius = tm.inner_radius + 0.03
+		tm.rings = 24
+		tm.ring_segments = 4
+		disc.mesh = tm
+		disc.scale = Vector3(1, 0.2, 1)
+		disc.position.y = 0.02
+		_ghost.add_child(disc)
+		_tint_ghost(_ghost, _ghost_ok_mat if ok else _ghost_bad_mat)
+	# (the builders placed it on the ground at the origin: move it to the spot)
+	_ghost.position = Vector3(p.x, w.ground_h(p.x, p.y) - w.ground_h(0.0, 0.0), p.y)
+	_ghost.rotation.y = yaw
+
+
+func hide_ghost() -> void:
+	if _ghost:
+		_ghost.queue_free()
+		_ghost = null
+	_ghost_key = ""
+
+
+func _ghost_mat(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.no_depth_test = true
+	m.render_priority = 12
+	return m
+
+
+func _tint_ghost(n: Node, m: Material) -> void:
+	if n is GeometryInstance3D:
+		(n as GeometryInstance3D).material_override = m
+		(n as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for c in n.get_children():
+		_tint_ghost(c, m)

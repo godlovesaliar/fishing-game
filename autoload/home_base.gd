@@ -81,6 +81,9 @@ var home_tile := Vector2i(-1, -1)
 var home_level := 0             # LEVELS index; 0 is just the tent and woodpile
 var pile := {"stones": 0, "sticks": 0, "logs": 0}
 var rings: Array = []           # Vector2i: fire rings you built
+var ring_spots := {}            # "x,y" (a ring's tile) -> [x, y, yaw]: exactly where it was placed
+var home_spot := Vector2.INF    # where the home stands (map tiles; INF: the old spot on its tile)
+var home_yaw := 0.4
 var fire_tile := Vector2i(-1, -1)
 var fire_until := -1.0          # absolute game minute the fire burns down
 # --- the world
@@ -259,11 +262,18 @@ func near_home(t: Vector2i, r: int = 3) -> bool:
 	return has_home() and absi(t.x - home_tile.x) <= r and absi(t.y - home_tile.y) <= r
 
 
-## Making a camp your home starts a woodpile there. Allowed until you build on it.
+## Making a camp your home starts a woodpile there. Allowed until you build on it. The
+## home goes up where the tent stands, turned the way it is.
 func make_home(t: Vector2i) -> void:
 	if home_level > 0:
 		return
 	home_tile = t   # (a pile already started comes along: nothing's built on it yet)
+	if Camp.has_camp() and Camp.camp_tile == t:
+		home_spot = Camp.tent_spot()
+		home_yaw = Camp.camp_yaw
+	else:
+		home_spot = Vector2.INF
+		home_yaw = 0.4
 	world_changed.emit()
 	changed.emit()
 
@@ -343,14 +353,70 @@ func can_build_ring(t: Vector2i) -> bool:
 
 
 func build_ring(t: Vector2i) -> bool:
+	return build_ring_at(Vector2(t) + Vector2(0.5, 0.5), 0.0)
+
+
+## A ring of stones at an exact spot (map tiles); `yaw` turns the log seat beside it.
+func build_ring_at(spot: Vector2, yaw: float) -> bool:
+	var t := Vector2i(floori(spot.x), floori(spot.y))
 	if not can_build_ring(t):
 		return false
 	use("stones", RING_STONES, t)
 	rings.append(t)
+	ring_spots["%d,%d" % [t.x, t.y]] = [spot.x, spot.y, yaw]
 	WorldClock.advance(20.0)
-	Camp.acted.emit("pull")
+	Camp.acted.emit("place")
 	world_changed.emit()
 	return true
+
+
+## Where a ring stands (map tiles): where it was placed, or on its tile as the island's has always.
+func ring_spot(t: Vector2i) -> Vector2:
+	var r: Array = ring_spots.get("%d,%d" % [t.x, t.y], [])
+	if r.size() >= 2:
+		return Vector2(float(r[0]), float(r[1]))
+	return Vector2(t) + Vector2(1.0, 0.9)
+
+
+func ring_yaw(t: Vector2i) -> float:
+	var r: Array = ring_spots.get("%d,%d" % [t.x, t.y], [])
+	return float(r[2]) if r.size() >= 3 else 0.0
+
+
+## Where the home stands, and where its woodpile goes.
+func home_at() -> Vector2:
+	return home_spot if home_spot != Vector2.INF else Vector2(home_tile) + Vector2(0.15, 0.2)
+
+
+func woodpile_at() -> Vector2:
+	return home_at() + Vector2(1.6, -0.65).rotated(-(home_yaw - 0.4))
+
+
+## Can a tent or a fire ring go exactly here (map tiles)? Clear of the other things you
+## put up, on ground you can camp on. A tent put on the platform at home goes onto it.
+func can_place(kind: String, spot: Vector2) -> bool:
+	if map == null:
+		return false
+	var t := Vector2i(floori(spot.x), floori(spot.y))
+	var on_home := has_home() and home_level >= 1 and spot.distance_to(home_at()) < 1.2
+	if kind == "tent" and on_home:
+		return true
+	if not Camp.can_camp_on(map, t):
+		return false
+	for g in all_rings():
+		if g == home_tile and home_level >= 3:
+			continue
+		if spot.distance_to(ring_spot(g)) < (1.3 if kind == "ring" else 0.85):
+			return false
+	if has_home() and home_level >= 1 and spot.distance_to(home_at()) < 1.5:
+		return false
+	if has_home() and spot.distance_to(woodpile_at()) < 0.7:
+		return false
+	if kind == "ring":
+		if Camp.has_camp() and spot.distance_to(Camp.tent_spot()) < 0.9:
+			return false
+		return can_build_ring(t)
+	return GameState.has_gear(&"tent")
 
 
 func fire_lit() -> bool:
@@ -439,7 +505,7 @@ func act(target: Dictionary) -> String:
 				return "Pack full"
 			add("stones", int(s.n))
 			taken.append(target.id)
-			Camp.acted.emit("land")
+			Camp.acted.emit("pickup")
 			world_changed.emit()
 			return "Stones %d/%d" % [pack.stones, CARRY.stones]
 		"sticks":
@@ -448,7 +514,7 @@ func act(target: Dictionary) -> String:
 				return "Pack full"
 			add("sticks", int(s.n))
 			sticks_taken.append(target.id)
-			Camp.acted.emit("land")
+			Camp.acted.emit("pickup")
 			world_changed.emit()
 			return "Sticks %d/%d" % [pack.sticks, CARRY.sticks]
 		"log":
@@ -456,7 +522,7 @@ func act(target: Dictionary) -> String:
 				return "Pack full"
 			add("logs", 1)
 			_drop_remove(target.id)
-			Camp.acted.emit("land")
+			Camp.acted.emit("pickup")
 			world_changed.emit()
 			return "Logs %d/%d" % [pack.logs, CARRY.logs]
 		"junk":
@@ -471,14 +537,14 @@ func act(target: Dictionary) -> String:
 				kind = String(_find(shore_junk, target.id).get("kind", "junk"))
 				taken.append(target.id)
 			haul.append({"id": target.id, "kind": kind})
-			Camp.acted.emit("land")
+			Camp.acted.emit("pickup")
 			changed.emit()
 			world_changed.emit()
 			return "Junk %d/%d" % [haul.size(), HAUL_MAX]
 		"axe":
 			has_axe = true
 			taken.append("axe")
-			Camp.acted.emit("land")
+			Camp.acted.emit("pickup")
 			changed.emit()
 			world_changed.emit()
 			return "Wood axe"
@@ -489,7 +555,7 @@ func act(target: Dictionary) -> String:
 			clear_culvert()
 			return "Culvert clear"
 		"tree":
-			return "Tree down" if chop(target.pos) else ""
+			return "Tree down" if chop(target.pos, target.get("from", Vector2.INF)) else ""
 	return ""
 
 
@@ -523,7 +589,7 @@ func _drop(kind: String, pos: Vector2, id := "") -> void:
 
 ## Fells the tree nearest a point: a stump stays, two logs lie beside it, a few sticks
 ## go in the pack.
-func chop(at: Vector2) -> bool:
+func chop(at: Vector2, from := Vector2.INF) -> bool:
 	if not has_axe or not tree_near.is_valid():
 		return false
 	var tp: Vector2 = tree_near.call(at, TREE_REACH)
@@ -532,13 +598,15 @@ func chop(at: Vector2) -> bool:
 	felled.append([snappedf(tp.x, 0.001), snappedf(tp.y, 0.001)])
 	if tree_fell.is_valid():
 		tree_fell.call(tp)
-	var away := (tp - at).normalized() if tp.distance_to(at) > 0.01 else Vector2.RIGHT
+	if from == Vector2.INF:
+		from = at
+	var away := (tp - from).normalized() if tp.distance_to(from) > 0.01 else Vector2.RIGHT   # it falls away from you
 	for k in LOGS_PER_TREE:
 		_drop("log", tp + away * (0.45 + 0.3 * k) + away.orthogonal() * (0.12 if k == 0 else -0.12))
 	add("sticks", STICKS_PER_TREE)
 	WorldClock.advance(CHOP_MIN)
 	Camp.drain(5.0)
-	Camp.acted.emit("pull")
+	Camp.acted.emit("chop")
 	world_changed.emit()
 	return true
 
@@ -549,7 +617,7 @@ func clear_culvert() -> void:
 	_drop("log", culvert_pos + Vector2(-1.4, 1.0))
 	WorldClock.advance(CULVERT_MIN)
 	Camp.drain(12.0)
-	Camp.acted.emit("pull")
+	Camp.acted.emit("chop")
 	world_changed.emit()
 	water_changed.emit()
 
@@ -589,7 +657,7 @@ func dump() -> int:
 			dumped.append(String(h.id))
 	haul.clear()
 	if n > 0:
-		Camp.acted.emit("pull")
+		Camp.acted.emit("pickup")
 		changed.emit()
 		world_changed.emit()
 		water_changed.emit()
@@ -663,7 +731,8 @@ func to_dict() -> Dictionary:
 		rs.append([g.x, g.y])
 	return {"pack": pack.duplicate(), "axe": has_axe, "haul": haul.duplicate(true),
 		"home": [home_tile.x, home_tile.y], "level": home_level, "pile": pile.duplicate(),
-		"rings": rs, "fire": [fire_tile.x, fire_tile.y], "fire_until": fire_until,
+		"rings": rs, "ring_spots": ring_spots.duplicate(true), "home_spot": [home_spot.x, home_spot.y] if home_spot != Vector2.INF else [], "home_yaw": home_yaw,
+		"fire": [fire_tile.x, fire_tile.y], "fire_until": fire_until,
 		"taken": taken.duplicate(), "sticks_taken": sticks_taken.duplicate(), "sticks_day": sticks_day,
 		"felled": felled.duplicate(true), "dropped": dropped.duplicate(true), "next_drop": _next_drop,
 		"dumped": dumped.duplicate(), "culvert": culvert_clear, "health": health, "health_day": _health_day}
@@ -681,6 +750,10 @@ func from_dict(d: Dictionary) -> void:
 	rings.clear()
 	for g in d.get("rings", []):
 		rings.append(Vector2i(int(g[0]), int(g[1])))
+	ring_spots = (d.get("ring_spots", {}) as Dictionary).duplicate(true)
+	var hs: Array = d.get("home_spot", [])
+	home_spot = Vector2(float(hs[0]), float(hs[1])) if hs.size() == 2 else Vector2.INF
+	home_yaw = float(d.get("home_yaw", 0.4))
 	var f: Array = d.get("fire", [-1, -1])
 	fire_tile = Vector2i(int(f[0]), int(f[1]))
 	fire_until = float(d.get("fire_until", -1.0))

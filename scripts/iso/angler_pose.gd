@@ -102,6 +102,25 @@ const POLE_PADDLE := Vector3(0.6, 0.25, -0.25)  # elbows low and out (mirrored f
 
 var _bones := {}
 
+## Chores worked out here rather than from a clip (Booker, 2026-12-14: the axe needed
+## its own swing, and Mixamo's pick-up was long and stiff): "chop" swings the axe
+## round at a trunk in front, "pickup" squats, reaches to the ground and stands up.
+## `chore_len` seconds; the pose eases in and out of whatever the clip is doing.
+var chore := ""
+var chore_t := 0.0
+var chore_len := 0.0
+var axe: Node3D                 # the wood axe (Angler builds it); shown while chopping
+var _prev_k := 0.0
+signal struck(at: Vector3)      # the axe bit the trunk (skeleton space)
+const CHOP_SWING := 0.95        # seconds a swing takes
+const SWING_UP := 0.55          # of which the wind-up (then the strike, then a beat)
+const SWING_HIT := 0.72
+## The swing: from back over the right shoulder (the angler faces +Z, his right is -X)
+## round and down to the trunk in front at waist height.
+const WIND_DIR := Vector3(-0.8, 0.55, -0.25)
+const HIT_DIR := Vector3(0.25, -0.55, 0.85)
+const PICK_REACH := Vector3(-0.1, 0.22, 0.42)   # the right hand's grab, on the ground in front
+
 
 func _ready() -> void:
 	pass
@@ -237,6 +256,148 @@ func _process_modification_with_delta(dt: float) -> void:
 	paddle_weight = move_toward(paddle_weight, paddle_target if has_paddle else 0.0, dt / 0.3)
 	if has_paddle and paddle_weight > 0.0:
 		_paddle_arms(sk, dt)
+	if axe:
+		axe.visible = chore == "chop"
+	if chore != "":
+		chore_t += dt
+		if chore_t >= chore_len:
+			chore = ""
+		elif chore == "chop":
+			_chop(sk)
+		else:
+			_pickup(sk)
+
+
+func start_chore(kind: String, length: float) -> void:
+	chore = kind
+	chore_t = 0.0
+	_prev_k = 0.0
+	chore_len = length
+
+
+## How far into the chore the pose is (0 to 1 at the ends, easing over `edge` seconds).
+func _chore_w(edge: float) -> float:
+	return smoothstep(0.0, 1.0, minf(chore_t / edge, (chore_len - chore_t) / edge))
+
+
+## Turns a bone by `ang` about an axis in skeleton space.
+func _rot_global(sk: Skeleton3D, bone: String, axis: Vector3, ang: float) -> void:
+	var i := _bone(bone)
+	if i < 0 or absf(ang) < 0.00001:
+		return
+	var g := sk.get_bone_global_pose(i)
+	var want := Basis(axis, ang) * g.basis.orthonormalized()
+	var parent := sk.get_bone_global_pose(sk.get_bone_parent(i)).basis.orthonormalized()
+	sk.set_bone_pose_rotation(i, (parent.inverse() * want).get_rotation_quaternion())
+
+
+## Bends both knees so the hips come down by about `bend` (radians at the thigh), feet
+## flat where they stood.
+func _squat(sk: Skeleton3D, bend: float) -> void:
+	if bend <= 0.0001:
+		return
+	var up := sk.get_bone_global_pose(_bone("LeftUpLeg")).origin
+	var knee := sk.get_bone_global_pose(_bone("LeftLeg")).origin
+	var ankle := sk.get_bone_global_pose(_bone("LeftFoot")).origin
+	var drop := (up.distance_to(knee) + knee.distance_to(ankle)) * (1.0 - cos(bend))
+	var hips := _bone("Hips")
+	sk.set_bone_pose_position(hips, sk.get_bone_pose_position(hips) - Vector3(0, drop, 0))
+	for side in ["Left", "Right"]:
+		_rot_global(sk, side + "UpLeg", Vector3.RIGHT, -bend)     # knees forward
+		_rot_global(sk, side + "Leg", Vector3.RIGHT, bend * 2.0)  # shins back to the feet
+		_rot_global(sk, side + "Foot", Vector3.RIGHT, -bend)      # feet flat
+
+
+## A hand round a shaft at `pt` running along `along` (toward the end the thumb points
+## at), palm toward the shoulder: as on the canoe paddle.
+func _on_shaft(sk: Skeleton3D, hand: String, pt: Vector3, along: Vector3) -> Transform3D:
+	var right := hand == "Right"
+	var down := -along
+	var x := -down if right else down
+	var sh := sk.get_bone_global_pose(_bone(hand + "Arm")).origin
+	var z := pt - sh
+	z = (z - along * z.dot(along))
+	z = z.normalized() if z.length() > 0.001 else Vector3.FORWARD
+	var y := z.cross(x)
+	return Transform3D(Basis(x, y, z), pt - y * 0.085 - z * 0.03)
+
+
+## Felling: the torso winds up to the right, both hands bring the axe round from over
+## the right shoulder and down into the trunk, a beat, and again.
+func _chop(sk: Skeleton3D) -> void:
+	var w := _chore_w(0.25)
+	var k := fmod(chore_t, CHOP_SWING) / CHOP_SWING
+	var s: float   # 0 wound up .. 1 at the trunk
+	if k < SWING_UP:
+		s = 1.0 - smoothstep(0.0, 1.0, k / SWING_UP)
+	elif k < SWING_HIT:
+		var q := (k - SWING_UP) / (SWING_HIT - SWING_UP)
+		s = q * q   # speeding up into the cut
+	else:
+		s = 1.0
+	if k >= SWING_HIT and _prev_k < SWING_HIT and chore_t < chore_len - 0.2:
+		struck.emit(Vector3.ZERO)   # (Angler works out where)
+	_prev_k = k
+	# hips and torso: turn away on the wind-up, into the cut and a little forward on the hit
+	var twist := lerpf(-0.55, 0.25, s) * w
+	_rot_global(sk, "Spine", Vector3.UP, twist * 0.4)
+	_rot_global(sk, "Spine1", Vector3.UP, twist * 0.35)
+	_rot_global(sk, "Spine2", Vector3.UP, twist * 0.25)
+	_rot_global(sk, "Spine1", Vector3.RIGHT, lerpf(-0.05, 0.3, s) * w)
+	_squat(sk, 0.18 * w)
+	var shl := sk.get_bone_global_pose(_bone("LeftArm")).origin
+	var shr := sk.get_bone_global_pose(_bone("RightArm")).origin
+	var pivot := (shl + shr) * 0.5 + Vector3(0, lerpf(-0.02, -0.28, s), 0.05)
+	var dir := WIND_DIR.normalized().slerp(HIT_DIR.normalized(), s)
+	var n := WIND_DIR.normalized().cross(HIT_DIR.normalized()).normalized()
+	var edge := n.cross(dir).normalized()      # the way the head travels: the blade leads
+	# the axe: handle from the butt (left hand) out to the head
+	var butt := pivot + dir * (lerpf(0.26, 0.4, s) - 0.06)
+	if axe:
+		var ay := dir
+		var az := edge
+		axe.transform = Transform3D(Basis(ay.cross(az), ay, az), butt)
+		axe.visible = w > 0.05
+	for hand in ["Left", "Right"]:
+		var r := lerpf(0.26, 0.4, s)   # arms reach out into the cut
+		var pt := pivot + dir * (r if hand == "Left" else r + 0.12)
+		var target := _on_shaft(sk, hand, pt, dir)
+		var cur := sk.get_bone_global_pose(_bone(hand + "Hand"))
+		var sh := shl if hand == "Left" else shr
+		var pole := sh + Vector3(0.45 if hand == "Left" else -0.45, -0.45, -0.25)
+		_reach(sk, hand + "Arm", hand + "ForeArm", hand + "Hand", cur.interpolate_with(target, w), pole)
+		_curl(sk, hand, w)
+
+
+## Picking something up: squat, bend over, the right hand down to it, and back up.
+func _pickup(sk: Skeleton3D) -> void:
+	var k := chore_t / chore_len
+	var down := sin(PI * clampf(k * 1.15, 0.0, 1.0))      # lowest a little before the middle
+	down = smoothstep(0.0, 1.0, down)
+	_squat(sk, deg_to_rad(58.0) * down)
+	for b in ["Spine", "Spine1", "Spine2"]:
+		_rot_global(sk, b, Vector3.RIGHT, deg_to_rad(21.0) * down)
+	_rot_global(sk, "Head", Vector3.RIGHT, deg_to_rad(12.0) * down)
+	var reach := smoothstep(0.0, 1.0, clampf(sin(PI * clampf(k * 1.25 - 0.05, 0.0, 1.0)) * 1.3, 0.0, 1.0))
+	if reach > 0.0:
+		var sh := sk.get_bone_global_pose(_bone("RightArm")).origin
+		var to := PICK_REACH
+		# palm down over it, fingers forward
+		var y := Vector3(0.0, -0.55, 0.85).normalized()
+		var z := Vector3(0.0, -0.85, -0.55).normalized()
+		var target := Transform3D(Basis(y.cross(z), y, z), to - y * 0.07)
+		var cur := sk.get_bone_global_pose(_bone("RightHand"))
+		_reach(sk, "RightArm", "RightForeArm", "RightHand", cur.interpolate_with(target, reach), sh + Vector3(-0.5, -0.2, -0.1))
+		_curl(sk, "Right", reach * 0.6)
+	# the free hand braces on the left knee
+	if down > 0.01:
+		var knee := sk.get_bone_global_pose(_bone("LeftLeg")).origin
+		var lsh := sk.get_bone_global_pose(_bone("LeftArm")).origin
+		var ly := Vector3(0.0, -0.7, 0.7).normalized()
+		var lz := Vector3(0.0, -0.7, -0.7).normalized()
+		var on_knee := Transform3D(Basis(ly.cross(lz), ly, lz), knee + Vector3(0.02, 0.1, 0.02))
+		var lcur := sk.get_bone_global_pose(_bone("LeftHand"))
+		_reach(sk, "LeftArm", "LeftForeArm", "LeftHand", lcur.interpolate_with(on_knee, down), lsh + Vector3(0.5, -0.2, -0.2))
 
 
 ## Both hands on the canoe paddle: the hand on the paddle's side holds the shaft, the

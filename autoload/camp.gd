@@ -36,6 +36,10 @@ var well_fed_until := -1.0        # absolute game minute
 var food: Dictionary = {&"sandwich": 2, &"trail_mix": 2}   # food id -> count, in your pack
 const PACK_FOOD := 6               # meals your pack holds; a cooler holds six more
 var camp_tile := Vector2i(-1, -1) # where the tent is pitched (-1 = no camp)
+## Exactly where the tent stands (map tiles, INF = the old spot on its tile) and which
+## way it's turned: placed with the ghost (main.gd).
+var camp_spot := Vector2.INF
+var camp_yaw := 0.4
 var traps: Array = []             # {tile: Vector2i, set_at: float}
 var trap_spots: Array = []        # {center: Vector2 (tiles), radius, mult}: moving water fills traps faster
 var _last_abs := -1.0
@@ -96,6 +100,11 @@ func set_enabled(on: bool) -> void:
 
 # ------------------------------------------------------------ camp
 
+## Where the tent stands (map tiles).
+func tent_spot() -> Vector2:
+	return camp_spot if camp_spot != Vector2.INF else Vector2(camp_tile) + Vector2(0.15, 0.2)
+
+
 ## Flat, dry, open ground: grass, a clearing, sand, the sand-pit campsite.
 static func can_camp_on(map: LakeMap, t: Vector2i) -> bool:
 	for dy in range(-1, 2):
@@ -110,6 +119,18 @@ static func can_camp_on(map: LakeMap, t: Vector2i) -> bool:
 
 func pitch(t: Vector2i) -> void:
 	camp_tile = t
+	camp_spot = Vector2.INF
+	camp_yaw = 0.4
+	camp_moved.emit()
+	changed.emit()
+
+
+## Pitches the tent at an exact spot (map tiles), turned by `yaw`.
+func pitch_at(spot: Vector2, yaw: float) -> void:
+	camp_tile = Vector2i(floori(spot.x), floori(spot.y))
+	camp_spot = spot
+	camp_yaw = yaw
+	acted.emit("place")
 	camp_moved.emit()
 	changed.emit()
 
@@ -284,7 +305,8 @@ func to_dict() -> Dictionary:
 	for t in traps:
 		tr.append({"x": t.tile.x, "y": t.tile.y, "set_at": t.set_at})
 	return {"enabled": enabled, "energy": energy, "fullness": fullness, "well_fed_until": well_fed_until,
-		"food": GameState._keys_to_str(food), "camp": [camp_tile.x, camp_tile.y], "traps": tr}
+		"food": GameState._keys_to_str(food), "camp": [camp_tile.x, camp_tile.y], "traps": tr,
+		"spot": [camp_spot.x, camp_spot.y] if camp_spot != Vector2.INF else [], "yaw": camp_yaw}
 
 
 func from_dict(d: Dictionary) -> void:
@@ -297,6 +319,9 @@ func from_dict(d: Dictionary) -> void:
 		food[k] = int(food[k])
 	var c: Array = d.get("camp", [-1, -1])
 	camp_tile = Vector2i(int(c[0]), int(c[1]))
+	var sp: Array = d.get("spot", [])
+	camp_spot = Vector2(float(sp[0]), float(sp[1])) if sp.size() == 2 else Vector2.INF
+	camp_yaw = float(d.get("yaw", 0.4))
 	traps.clear()
 	for t in d.get("traps", []):
 		traps.append({"tile": Vector2i(int(t.x), int(t.y)), "set_at": float(t.set_at)})
