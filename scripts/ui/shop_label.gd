@@ -119,7 +119,7 @@ func _logo(c: Vector2, sz: Vector2) -> void:
 			_word(self, f, nm.substr(1), c + Vector2(w * 0.5, sz.y * 0.10), Vector2(sz.x - w - 2, sz.y * 0.74), a)
 		"split":         # block capitals, red above a line and blue below it
 			var f := _cut(stamp, 1.5, 0.0, 1)
-			var box := Vector2(sz.x, sz.y * 0.74)
+			var box := Vector2(minf(sz.x, sz.y * 0.60 * nm.length()), sz.y * 0.86)      # (blocky, not stretched)
 			_word(self, f, nm, c, box, a)
 			var lower := Control.new()
 			lower.clip_contents = true
@@ -173,7 +173,7 @@ func _logo(c: Vector2, sz: Vector2) -> void:
 		"rising":        # a round red name climbing to the right, underlined
 			_word(self, _cut(round, 1.5, 0.20, -1), nm, c - Vector2(0, sz.y * 0.03), Vector2(sz.x * 0.82, sz.y * 0.62), a, [[Color("f0e6c8"), 12]], -0.13)
 			draw_line(c + Vector2(-sz.x * 0.36, sz.y * 0.50), c + Vector2(sz.x * 0.40, sz.y * 0.28), a, sz.y * 0.07, true)
-		"claw":          # white capitals and three talons
+		"claw":          # white capitals and a falcon's three talons
 			for k in 3:
 				var o := c + Vector2(-sz.x * 0.43 + k * sz.x * 0.062, -sz.y * 0.30 + k * sz.y * 0.03)
 				var r := sz.y * 0.62
