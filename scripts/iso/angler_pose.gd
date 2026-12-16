@@ -47,6 +47,14 @@ var left_weight := 0.0     # left hand on the reel
 var left_target := 0.0
 var rod: FishingRod
 var show_rod := true
+## Stowed, the rod rides across the back (handle by the right hip, tip over the left
+## shoulder, reel turned outward) instead of in the hand. STOW_AT is where the grip
+## sits from the upper-spine joint, in the skeleton's rest frame (the angler faces +Z,
+## +X is their left).
+var stowed := false
+var _stow_w := 0.0
+const STOW_AT := Vector3(-0.14, -0.33, -0.16)
+const STOW_DIR := Vector3(0.40, 0.91, -0.02)
 
 # rod aim (radians) and its springs
 var pitch := BASE_PITCH
@@ -202,7 +210,10 @@ func _process_modification_with_delta(dt: float) -> void:
 	var hand := sk.get_bone_global_pose(_bone("RightHand"))
 	var held := hand * GRIP
 	if carry:
-		var want := Quaternion(Vector3.UP, carry_dir.normalized())
+		# pointing ahead with its top up: a spinning reel hangs under the rod, a baitcaster rides on it
+		var cd := carry_dir.normalized()
+		var cz := (Vector3.UP - cd * cd.y).normalized()
+		var want := Basis(cd.cross(cz), cd, cz).get_rotation_quaternion()
 		_carry_q = want if _carry_w <= 0.0 else _carry_q.slerp(want, clampf(dt * 10.0, 0.0, 1.0))
 		_carry_w = minf(1.0, _carry_w + dt * 5.0)
 	else:
@@ -224,6 +235,9 @@ func _process_modification_with_delta(dt: float) -> void:
 			held.basis = Basis(held.basis.get_rotation_quaternion().slerp(two, _two_w))
 	var aimed := _aimed_rod()
 	var rod_xf := held.interpolate_with(aimed, w) if w > 0.0 else held
+	_stow_w = move_toward(_stow_w, 1.0 if stowed else 0.0, dt / 0.28)
+	if _stow_w > 0.0:
+		rod_xf = rod_xf.interpolate_with(_stowed_rod(sk), smoothstep(0.0, 1.0, _stow_w))
 
 	if w > 0.0:
 		_reach(sk, "RightArm", "RightForeArm", "RightHand", rod_xf * GRIP.affine_inverse(), turn * (POLE_R + pole_shift))
@@ -439,6 +453,18 @@ func _paddle_arms(sk: Skeleton3D, dt: float) -> void:
 		var pole := POLE_PADDLE * Vector3(-1.0 if right else 1.0, 1, 1)
 		_reach(sk, hand + "Arm", hand + "ForeArm", hand + "Hand", cur.interpolate_with(target, w), pole)
 		_curl(sk, hand, w)
+
+
+## The rod frame when it is slung on the back: carried by the upper spine, so it leans
+## and turns with the torso.
+func _stowed_rod(sk: Skeleton3D) -> Transform3D:
+	var b := _bone("Spine2")
+	var d := STOW_DIR.normalized()
+	var out := Vector3(0, 0, -1)                              # away from the back
+	out = (out - d * out.dot(d)).normalized()
+	var z := -out if (rod == null or rod.spinning) else out   # the reel (under a spinning rod, on top of a baitcaster) faces out
+	var rest := Transform3D(Basis(d.cross(z), d, z), sk.get_bone_global_rest(b).origin + STOW_AT)
+	return sk.get_bone_global_pose(b) * sk.get_bone_global_rest(b).affine_inverse() * rest
 
 
 ## The fishing rod frame from the aim angles.

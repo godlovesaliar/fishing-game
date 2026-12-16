@@ -77,6 +77,12 @@ var model: AnglerModel   # body and clothes; model.wear(slot, variant) swaps an 
 var state := ""
 var _action_t := 0.0
 var show_rod := true
+var worn := {}          # gear over the saved look (see restyle)
+## The rod slung across the back instead of in the hand. With auto_stow the angler
+## decides (see _process); turn that off to set it yourself with set_rod_stowed().
+var rod_stowed := true
+var auto_stow := true
+var back_mount: BoneAttachment3D      # on the upper spine, for anything else carried on the back
 var fishing := false     # aimed rod, hands on grip and reel (the side view; holding in the boat)
 var seated := false      # in the canoe: hips and legs stay in the seated pose under whatever the clip does (cast, hold)
 var _rod_key := ""
@@ -229,6 +235,10 @@ func _dress() -> void:
 	pose = AnglerPose.new()
 	pose.name = "AnglerPose"
 	skeleton.add_child(pose)
+	back_mount = BoneAttachment3D.new()
+	back_mount.name = "BackMount"
+	skeleton.add_child(back_mount)
+	back_mount.bone_name = "mixamorig_Spine2"
 	pose.axe = _make_axe()
 	skeleton.add_child(pose.axe)
 	pose.struck.connect(_chips)
@@ -236,9 +246,13 @@ func _dress() -> void:
 
 
 ## Dresses the angler as `look` (AnglerLook), or as the saved angler.
-func restyle(look: Dictionary = {}) -> void:
+## `gear` (kept in `worn` until it is given again) is what is put on over the look:
+## {"bottom": "Waders", "jacket": "Rain"}, {} to take it off.
+func restyle(look: Dictionary = {}, gear = null) -> void:
+	if gear is Dictionary:
+		worn = gear
 	if model:
-		model.apply(AnglerLook.current() if look.is_empty() else look)
+		model.apply(AnglerLook.current() if look.is_empty() else look, worn)
 
 
 ## Builds the rod and reel that are equipped now (call again after changing tackle).
@@ -444,7 +458,15 @@ func _process(dt: float) -> void:
 	pose.carry_dir = CARRY_DIR
 	pose.two_hands = state == "cast"
 	pose.sit_target = 1.0 if seated else 0.0
-	pose.show_rod = show_rod and not (state in ["chore", "dig", "pull", "pick", "land", "plant", "cabinet", "sleep_a", "wake_a", "sleep_b", "wake_b", "drive", "paddle"])   # rod set down for chores, at the tiller and paddling
+	# the rod is in hand to fish (and stays there while standing or walking about after);
+	# breaking into a jog, a chore, the tiller or the paddle slings it on the back
+	if auto_stow:
+		if fishing or state in ["cast", "hold"]:
+			rod_stowed = false
+		elif state in ["jog", "chore", "dig", "pull", "pick", "plant", "cabinet", "drive", "paddle"]:
+			rod_stowed = true
+	pose.stowed = rod_stowed
+	pose.show_rod = show_rod and not (state in ["land", "sleep_a", "wake_a", "sleep_b", "wake_b"])
 	# the aimed fishing pose takes over from the clip while holding the rod (not mid-cast)
 	var aiming := (fishing or state == "hold") and state != "cast"
 	pose.weight_target = 1.0 if aiming else 0.0
@@ -471,6 +493,11 @@ func rod_tip_position() -> Vector3:
 # ------------------------------------------------------------ fishing
 
 ## Fishing on (rod aimed, hands on grip and reel) or off (the clips carry the rod).
+func set_rod_stowed(on: bool) -> void:
+	auto_stow = false
+	rod_stowed = on
+
+
 func set_fishing(on: bool) -> void:
 	fishing = on
 	_hookset_t = 0.0
