@@ -102,6 +102,17 @@ static func _rel(n: Node3D, m: Node3D) -> Transform3D:
 # ------------------------------------------------------------ models
 
 static func model_for(res: Resource, model_id := "") -> Node3D:
+	if res is ReelData:
+		# the same reel as on the rod and in the fight, with its spool full
+		var path := ReelView.MODEL_DIR + String(res.id) + ".glb"
+		if ResourceLoader.exists(path):
+			var reel := (load(path) as PackedScene).instantiate() as Node3D
+			var line := reel.find_child("Line", true, false) as Node3D
+			if line:
+				var spin: bool = res.reel_type == "spinning"
+				var r := ReelView.SPIN_LIP if spin else ReelView.CAST_LIP
+				line.scale = Vector3(1, r, r) if spin else Vector3(r, r, 1)
+			return reel
 	var cat := _category(res)
 	var id := res.resource_path.get_file().get_basename()
 	if model_id != "" and ResourceLoader.exists(MODEL_DIR + cat + "/" + model_id + ".glb"):

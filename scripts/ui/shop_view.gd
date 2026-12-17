@@ -9,7 +9,10 @@ extends TextureRect
 ## Metres: X along the counter, Y up from its top, +Z toward you.
 
 const BAY := 1.30
-const WALL_AT := Vector3(-0.30, -0.09, -0.40)      # bottom middle of the bay you're looking at
+## Bottom middle of the bay you're looking at. The wall stands well back, and is built a
+## little large to make up for it, so its shelves slide past behind the shopkeep.
+const WALL_AT := Vector3(-0.375, -0.336, -0.80)
+const WALL_SIZE := 1.2
 const REGISTER_AT := Vector3(0.80, 0.0, 0.20)
 const KEEP_AT := Vector3(0.82, -1.02, -0.16)
 const CAM_WALL := [Vector3(0.06, 1.14, 1.60), Vector3(0.06, 0.185, -0.30)]
@@ -90,6 +93,7 @@ func setup(px: Vector2) -> void:
 	_vp.add_child(_cam)
 	_wall = Node3D.new()
 	_wall.position = WALL_AT
+	_wall.scale = Vector3.ONE * WALL_SIZE
 	_vp.add_child(_wall)
 	for i in 3:
 		var c := ShopPacks.part("SH_Counter")
@@ -172,7 +176,7 @@ func stock(entries: Array, style: String) -> void:
 				r.rotation = Vector3(0, 0, PI / 2.0)      # stood on its butt, reel toward you
 				m.add_child(r)
 				var f := PackView.fitted(m, Vector3(0.2, 0.82, 0.2))
-				_put(b, rods[i], f, Vector3(-0.54 + i * 0.84 / maxf(rods.size() - 1, 1), 0.05, 0.085), 0.0, 0.02)
+				_put(b, rods[i], f, Vector3(-0.54 + i * 0.84 / maxf(rods.size() - 1, 1), 0.05, 0.085), 0.0, 0.02, 0.05)
 			var rest := entries.filter(func(e): return not e.res is RodData)
 			var n := maxi(1, ceili(rest.size() / 1.0))
 			for i in rest.size():
@@ -181,7 +185,7 @@ func stock(entries: Array, style: String) -> void:
 				var y := lerpf(0.56, 0.12, i / maxf(n - 1, 1.0))
 				s.position = Vector3(0.50, y, 0)
 				b.add_child(s)
-				_put(b, rest[i], ShopPacks.make(rest[i].res, Vector3(0.22, 0.24, 0.16)), Vector3(0.50, y, 0.10), 0.0, y - 0.008)
+				_put(b, rest[i], ShopPacks.make(rest[i].res, Vector3(0.22, 0.24, 0.16)), Vector3(0.50, y, 0.10), 0.0, y - 0.008, y)
 		_:
 			var ys := [0.52, 0.12] if entries.size() > 4 else [0.28]
 			for y in ys:
@@ -206,12 +210,15 @@ func _rows(b: Node3D, entries: Array, ys: Array, hang: bool) -> void:
 		var res: Resource = entries[i].res
 		var y: float = ys[row]
 		if not hang:
+			if res is FoodData:
+				_put(b, entries[i], _food_pile(b, res, Vector3(x, y + 0.002, 0.095)), Vector3(x, y + 0.002, 0.095) + _pile_top, 0.0, y - 0.008, y)
+				continue
 			var m := _sized(ShopPacks.make(res, Vector3(0.2, 0.2, 0.14)), Vector2(1.06 / n, 0.30))
 			var line := res is LineData
 			if line and res.line_type != "mono":
 				m.rotation.x = -0.16                 # tipped back so its label faces you
 			var kind := ShopPacks.kind_for(res)
-			_put(b, entries[i], m, Vector3(x, y + 0.002, 0.03 if kind != "" else 0.095), 0.0, y - 0.008)
+			_put(b, entries[i], m, Vector3(x, y + 0.002, 0.03 if kind != "" else 0.095), 0.0, y - 0.008, y)
 			continue
 		# on a hook: a couple more of the same hanging behind the one you'd take
 		var peg := ShopPacks.part("SH_Peg")
@@ -227,7 +234,33 @@ func _rows(b: Node3D, entries: Array, ys: Array, hang: bool) -> void:
 			behind.position = Vector3(x + 0.004, y - drop, 0.012)
 			behind.rotation.z = 0.02 * sin(i * 2.7)
 			b.add_child(behind)
-		_put(b, entries[i], m, Vector3(x, y - drop, 0.062 if packed else 0.05), 0.0, y - drop - 0.026)
+		_put(b, entries[i], m, Vector3(x, y - drop, 0.062 if packed else 0.05), 0.0, y - drop - 0.026, y)
+
+
+var _pile_top := Vector3.ZERO      # where the last pile's loose one goes, from its middle
+
+## Food is small next to the camp gear, so it's put out in piles: cans in a pyramid, bags
+## and sandwiches in threes. Builds all but the one you'd take, and returns that one.
+func _food_pile(b: Node3D, res: Resource, at: Vector3) -> Node3D:
+	var one := {&"canned_stew": Vector3(0.084, 0.10, 0.084), &"trail_mix": Vector3(0.125, 0.15, 0.08)}.get(res.id, Vector3(0.125, 0.07, 0.125)) as Vector3
+	var sz := ItemView._bounds(ShopPacks.make(res, one)).size
+	var spots := []
+	match res.id:
+		&"canned_stew":
+			for row in 3:
+				for k in 3 - row:
+					spots.append(Vector3((k - (2 - row) * 0.5) * (sz.x + 0.003), row * sz.y, 0.004 * sin(row * 2.0 + k)))
+		&"trail_mix":
+			spots = [Vector3(-0.062, 0, -0.045), Vector3(0.064, 0, -0.040), Vector3(0.004, 0, 0.035)]
+		_:
+			spots = [Vector3(-0.068, 0, -0.01), Vector3(0.068, 0, 0.0), Vector3(0.0, sz.y, -0.004)]
+	_pile_top = spots.pop_back()
+	for i in spots.size():
+		var m := ShopPacks.make(res, one)
+		m.position = at + spots[i]
+		m.rotation.y = 0.22 * sin(i * 2.3 + 0.6)
+		b.add_child(m)
+	return ShopPacks.make(res, one)
 
 
 ## Scaled so it fills `room` (width, height), up to half as big again as it's built.
@@ -239,8 +272,9 @@ func _sized(m: Node3D, room: Vector2) -> Node3D:
 	return root
 
 
-## One thing on show at `at` (its bottom middle), with its price at height `tag_y`.
-func _put(b: Node3D, e: Dictionary, m: Node3D, at: Vector3, turn: float, tag_y: float) -> void:
+## One thing on show at `at` (its bottom middle), with its price at height `tag_y`, in the
+## row (hook or shelf) at `row_y`. Small things come up bigger when they're picked out.
+func _put(b: Node3D, e: Dictionary, m: Node3D, at: Vector3, turn: float, tag_y: float, row_y: float) -> void:
 	var holder := Node3D.new()
 	holder.position = at
 	holder.rotation.y = turn
@@ -251,15 +285,18 @@ func _put(b: Node3D, e: Dictionary, m: Node3D, at: Vector3, turn: float, tag_y: 
 	bm.size = Vector3(0.074, 0.032, 0.002)
 	card.mesh = bm
 	card.material_override = ItemView._mat(Color("e9e0c8"), 0.9)
-	var z := 0.204 if tag_y > at.y - 0.012 and tag_y < at.y else 0.085    # on the shelf's lip, or the board
+	var z := 0.204 if is_equal_approx(tag_y, row_y - 0.008) else 0.085    # on the shelf's lip, or the board
 	if e.res is RodData:
 		z = 0.112
-	card.position = Vector3(at.x, tag_y + (0.0 if z > 0.2 else 0.004), z)
+	var mid := at.x - (_pile_top.x if e.res is FoodData else 0.0)
+	card.position = Vector3(mid, tag_y + (0.0 if z > 0.2 else 0.004), z)
 	b.add_child(card)
 	var l := _print(String(e.tag), 0.030, Color("3a2c22"))
 	l.position.z = 0.0016
 	card.add_child(l)
-	_shelf_items[e.key] = {"holder": holder, "at": at, "lift": 0.0, "bay": _bays.size() - 1, "res": e.res, "tag": l}
+	var b_sz := ItemView._bounds(holder).size
+	var zoom := clampf(0.21 / maxf(b_sz.x, b_sz.y), 1.10, 2.0)
+	_shelf_items[e.key] = {"holder": holder, "at": at, "spot": Vector2(mid, row_y), "zoom": zoom, "lift": 0.0, "bay": _bays.size() - 1, "res": e.res, "tag": l}
 
 
 ## Rewrites a price on the wall ("Owned").
@@ -272,9 +309,15 @@ func wall_keys(of_bay: int) -> Array:
 	return _shelf_items.keys().filter(func(k): return _shelf_items[k].bay == of_bay)
 
 
+## Where a thing is for moving between them: across its bay, and the height of the row it's
+## in (the hook or shelf, however far down it hangs).
 func place_of(key: String) -> Vector2:
-	var p: Vector3 = _shelf_items[key].at
-	return Vector2(p.x, p.y)
+	return _shelf_items[key].spot
+
+
+## A point along the counter, measured across the bay behind it.
+func wall_x(x: float) -> float:
+	return (x - WALL_AT.x) / WALL_SIZE
 
 
 # ------------------------------------------------------------ the counter
@@ -314,7 +357,7 @@ func take(key: String, n: int, tag: String) -> void:
 		m.add_child(ItemView.model_for(res))
 		m = PackView.fitted(m, Vector3(0.95, 0.2, 0.2))
 	else:
-		m = ShopPacks.make(res, Vector3(0.155, 0.15, 0.15))
+		m = ShopPacks.make(res, Vector3(0.11, 0.10, 0.11) if res is FoodData else Vector3(0.155, 0.15, 0.15))
 	var holder := Node3D.new()
 	holder.add_child(m)
 	c.node.add_child(holder)
@@ -330,15 +373,19 @@ func take(key: String, n: int, tag: String) -> void:
 	else:
 		rest.basis = Basis(Vector3.UP, 0.12 * sin(c.spot * 2.1))
 		rest.origin = Vector3(0, 0.001 + i * b.size.y * 0.97, 0)
-		if i > 0 and b.size.y > 0.10:        # tall things stand in front of one another
+		if i > 0 and _tall(b.size):        # tall things stand in front of one another
 			rest.origin = Vector3(0.014 * i, 0.001, 0.05 * i)
 	c.packs.append({"holder": holder, "rest": rest, "from": (c.node as Node3D).transform.affine_inverse() * from, "t": 0.0})
 	(c.tag.get_child(0) as Label3D).text = tag
 	var front := b.size.y * 0.5 if lies else b.end.z
-	c.tag.position = Vector3(0.0, 0.0, front + 0.028 + (0.05 * i if not lies and b.size.y > 0.10 else 0.0))
+	c.tag.position = Vector3(0.0, 0.0, front + 0.028 + (0.05 * i if not lies and _tall(b.size) else 0.0))
 	if c.rod:
 		c.tag.position = Vector3(-0.38, 0.0, 0.05)
 	c.tag.rotation.y = 0.08
+
+
+func _tall(sz: Vector3) -> bool:
+	return sz.y > 0.095
 
 
 func _lies(res: Resource) -> bool:
@@ -452,7 +499,7 @@ func _process(dt: float) -> void:
 func _apply(dt: float) -> void:
 	var k := 1.0 - exp(-dt * 8.0)
 	_slide = lerpf(_slide, bay, 1.0 - exp(-dt * 7.0))
-	_wall.position.x = WALL_AT.x - _slide * BAY
+	_wall.position.x = WALL_AT.x - _slide * BAY * WALL_SIZE
 	for i in _bays.size():
 		(_bays[i] as Node3D).visible = absf(i - _slide) < 2.1
 	for key in _shelf_items:
@@ -462,7 +509,7 @@ func _apply(dt: float) -> void:
 		var h: Node3D = it.holder
 		h.position = it.at + Vector3(0, -0.015, 0.15) * it.lift
 		h.rotation.y = sin(_t * 1.5) * 0.22 * it.lift
-		h.scale = Vector3.ONE * (1.0 + 0.10 * it.lift)
+		h.scale = Vector3.ONE * lerpf(1.0, it.zoom, it.lift)
 	var e := _ease(_p)
 	for key in _counter:
 		var c: Dictionary = _counter[key]

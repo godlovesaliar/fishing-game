@@ -160,6 +160,8 @@ static func make(res: Resource, room := Vector3(0.17, 0.17, 0.15), full := true)
 		var inner := ItemView.model_for(res)
 		if res.get("id") in [&"trail_mix", &"depth_finder", &"canned_stew"]:
 			inner.rotation.y = -PI / 2.0      # (built with their faces to the side)
+		if res is ReelData:                       # handle toward you
+			inner.rotation.y = -0.45 if res.reel_type == "spinning" else PI - 0.75
 		m.add_child(inner)
 		return PackView.fitted(m, room)
 	var root := Node3D.new()

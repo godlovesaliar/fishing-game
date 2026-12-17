@@ -120,7 +120,54 @@ class Mesh:
             self.bm.faces.new((a[k], a[(k + 1) % n], b[(k + 1) % n], b[k]))
         self._paint(a + b, mat)
 
-    def build(self, origin=(0, 0, 0), smooth=False):
+    def lathe(self, axis, prof, centre, mat, segs=36):
+        """A turned shape: prof is (along, radius) pairs, spun round the axis through centre."""
+        rings = []
+        for a, r in prof:
+            row = []
+            for k in range(segs):
+                t = math.tau * k / segs
+                u, v = max(r, 1e-5) * math.cos(t), max(r, 1e-5) * math.sin(t)
+                p = {"X": (a, u, v), "Y": (u, a, v), "Z": (u, v, a)}[axis]
+                row.append(self.bm.verts.new(Vector(p) + Vector([0 if i == "XYZ".index(axis) else centre[i] for i in range(3)])))
+            rings.append(row)
+        for r0, r1 in zip(rings, rings[1:]):
+            for k in range(segs):
+                self.bm.faces.new((r0[k], r0[(k + 1) % segs], r1[(k + 1) % segs], r1[k]))
+        self.bm.faces.new(rings[0][::-1])
+        self.bm.faces.new(rings[-1])
+        self._paint([v for rg in rings for v in rg], mat)
+
+    def limb(self, pts, sizes, mat, side=(0, 1, 0), segs=14):
+        """A cast arm along pts: rounded section, sizes = (width across `side`, depth) at each."""
+        pts = [Vector(p) for p in pts]
+        side = Vector(side).normalized()
+        rings = []
+        for i, p in enumerate(pts):
+            t = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized()
+            n = t.cross(side).normalized()
+            w, d = sizes[i] if isinstance(sizes, list) else sizes
+            ring = []
+            for k in range(segs):
+                a = math.tau * k / segs
+                c, q = math.cos(a), math.sin(a)
+                ring.append(self.bm.verts.new(p + side * (w / 2 * math.copysign(abs(c) ** 0.6, c)) + n * (d / 2 * math.copysign(abs(q) ** 0.6, q))))
+            rings.append(ring)
+        for r0, r1 in zip(rings, rings[1:]):
+            for k in range(segs):
+                self.bm.faces.new((r0[k], r0[(k + 1) % segs], r1[(k + 1) % segs], r1[k]))
+        self.bm.faces.new(rings[0][::-1])
+        self.bm.faces.new(rings[-1])
+        self._paint([v for rg in rings for v in rg], mat)
+
+    def screw(self, at, out, r, mat, slot):
+        """A slotted screw head on a face looking along Y (out = +1 / -1)."""
+        x, y, z = at
+        self.lathe("Y", [(y, r), (y + out * r * 0.35, r), (y + out * r * 0.5, r * 0.8)], (x, 0, z), mat, 14)
+        lo, hi = sorted((y + out * r * 0.45, y + out * r * 0.56))
+        self.box((x - r * 0.75, lo, z - r * 0.12), (x + r * 0.75, hi, z + r * 0.12), slot)
+
+    def build(self, origin=(0, 0, 0), smooth=True):
         bmesh.ops.translate(self.bm, vec=-Vector(origin), verts=self.bm.verts)
         bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
         me = bpy.data.meshes.new(self.name)
@@ -130,120 +177,185 @@ class Mesh:
             me.materials.append(m)
         for p in me.polygons:
             p.use_smooth = smooth
+        if smooth:
+            me.set_sharp_from_angle(angle=math.radians(38))     # crisp machined edges, round faces
         ob = bpy.data.objects.new(self.name, me)
         bpy.context.scene.collection.objects.link(ob)
         ob.location = Vector(origin)
         return ob
 
 
+def round_x(x0, x1, r, k=0.003):
+    """Lathe profile of a disc from x0 to x1 with its edges rounded over by k."""
+    d = 1 if x1 > x0 else -1
+    pts = [(x0, 1e-5)]
+    for i in range(5):
+        a = math.pi / 2 * i / 4
+        pts.append((x0 + d * k * (1 - math.cos(a)), r - k * (1 - math.sin(a))))
+    for i in range(5):
+        a = math.pi / 2 * i / 4
+        pts.append((x1 - d * k * (1 - math.sin(a)), r - k * (1 - math.cos(a))))
+    return pts + [(x1, 1e-5)]
+
+
+def palette(body_c, acc_c):
+    return (material("R_Body", body_c, 0.38, 0.35), material("R_Accent", acc_c, 0.35, 0.35), material("R_Steel", (0.78, 0.78, 0.76), 0.25, 0.4),
+            material("R_Dark", (0.10, 0.10, 0.11), 0.75), material("R_Line", (0.86, 0.88, 0.80), 0.5), material("R_Core", (0.16, 0.12, 0.10), 0.5, 0.2))
+
+
+def wound(m, axis, a0, a1, mat):
+    """Line laid on the spool: radius 1, with the ridges its turns make."""
+    n = 26
+    m.lathe(axis, [(a0, 1e-5)] + [(a0 + (a1 - a0) * k / n, 1.0 if k % 2 else 0.972) for k in range(n + 1)] + [(a1, 1e-5)], (0, 0, 0), mat, 40)
+
+
 def spinning(body_c, acc_c):
-    """Shaped after real spinning reels: a swept stem, a round gearbox with a side cover,
-    a rotor with two stout arms, a thick bail wire with a line roller, a skirted spool,
-    a big drag knob and a crank with a round knob. Keep the foot, the spool's span along
-    X (0.036 to 0.068) and the handle knob where they are: fishing_rod.gd leans on them."""
-    body = material("R_Body", body_c, 0.45, 0.3)
-    acc = material("R_Accent", acc_c, 0.4, 0.3)
-    steel = material("R_Steel", (0.72, 0.72, 0.70), 0.3, 0.9)
-    dark = material("R_Dark", (0.10, 0.10, 0.11), 0.7)
-    line = material("R_Line", (0.86, 0.88, 0.80), 0.5)
-    core = material("R_Core", (0.16, 0.12, 0.10), 0.5, 0.2)
+    """Shaped after real spinning reels: a swept stem, a round gearbox with a screwed side
+    cover, a cupped rotor with two arms, a thick bail wire with a line roller, a skirted
+    spool with drilled holes, a ribbed drag knob and a crank with a round knob. Keep the
+    foot, the spool's span along X (0.036 to 0.068) and the handle knob where they are:
+    fishing_rod.gd leans on them."""
+    body, acc, steel, dark, line, core = palette(body_c, acc_c)
     obs = []
     b = Mesh("Body")
-    b.box((-0.034, -0.0075, 0.096), (0.048, 0.0075, 0.102), body)        # foot on the rod
-    # the stem: one swept, flat arm from the foot down and back to the gearbox
-    prof = []
-    for k in range(9):
-        t = k / 8
-        prof.append((0.012 - 0.030 * t + 0.010 * math.sin(t * math.pi), 0.097 - 0.072 * t))   # front edge
-    for k in range(9):
-        t = 1 - k / 8
-        prof.append((-0.006 - 0.034 * t + 0.008 * math.sin(t * math.pi), 0.097 - 0.074 * t))  # back edge
-    b.prism_y(prof, -0.0055, 0.0055, body)
-    # gearbox: a round housing with side covers, a nose running forward to the rotor
-    b.cyl("Y", -0.017, 0.017, (-0.022, 0, -0.002), 0.029, body, 32)
+    # foot: thin and long, feathered out at both ends to slide under the rod's hoods
+    b.limb([(-0.036, 0, 0.0995), (-0.026, 0, 0.0990), (-0.008, 0, 0.0980), (0.006, 0, 0.0975), (0.020, 0, 0.0980), (0.038, 0, 0.0990), (0.049, 0, 0.0995)],
+           [(0.010, 0.0018), (0.014, 0.004), (0.0155, 0.007), (0.016, 0.009), (0.0155, 0.007), (0.014, 0.004), (0.010, 0.0018)], body)
+    # the stem: one swept arm from the foot down and back to the gearbox
+    n = 12
+    pts, sz = [], []
+    for k in range(n + 1):
+        t = k / n
+        pts.append((0.006 - 0.030 * t + 0.011 * math.sin(t * math.pi), 0, 0.097 - 0.076 * t))
+        flare = (2 * t - 1) ** 4
+        sz.append((0.0095 + 0.006 * flare, 0.013 + 0.012 * flare))
+    b.limb(pts, sz, body, segs=18)
+    # gearbox: a round housing, a screwed cover each side, a nose running to the rotor
+    b.lathe("Y", round_x(-0.0165, 0.0165, 0.029, 0.006), (-0.022, 0, -0.002), body, 48)
     for s_ in (-1, 1):
-        b.cyl("Y", s_ * 0.017, s_ * 0.020, (-0.022, 0, -0.002), 0.024, acc, 32)
-    b.cyl("X", -0.022, 0.014, (0, 0, 0), 0.021, body, 28)
-    b.cyl("X", -0.056, -0.040, (0, 0, -0.002), 0.012, body, 20, r2=0.02)  # tail
-    b.cyl("Y", -0.032, 0.032, (-0.018, 0, 0), 0.0065, steel, 12)         # handle shaft
-    obs.append(b.build(smooth=True))
+        b.lathe("Y", [(s_ * 0.0160, 0.0235), (s_ * 0.0185, 0.0235), (s_ * 0.0195, 0.0225), (s_ * 0.0195, 0.0175), (s_ * 0.0185, 0.0165), (s_ * 0.0185, 0.0115), (s_ * 0.0205, 0.0100), (s_ * 0.0235, 0.0095), (s_ * 0.0240, 0.0085), (s_ * 0.0240, 1e-5)], (-0.022, 0, -0.002), acc, 44)
+        for k in range(3):
+            a_ = math.tau * k / 3 + 0.5
+            b.screw((-0.022 + 0.0203 * math.cos(a_), s_ * 0.0193, -0.002 + 0.0203 * math.sin(a_)), s_, 0.0019, steel, dark)
+    b.lathe("X", [(-0.024, 0.023), (-0.010, 0.0225), (0.000, 0.0215), (0.006, 0.0215), (0.008, 0.0225), (0.012, 0.0225), (0.013, 0.021), (0.013, 1e-5)], (0, 0, 0), body, 40)
+    b.lathe("X", [(-0.036, 0.0215), (-0.046, 0.0175), (-0.050, 0.0150), (-0.051, 0.0150), (-0.0515, 0.0135), (-0.056, 0.0115), (-0.058, 0.0085), (-0.0585, 1e-5)], (0, 0, -0.002), acc, 32)
+    b.lathe("Y", [(-0.0335, 1e-5), (-0.0335, 0.0052), (-0.030, 0.0058), (-0.024, 0.0062), (0.024, 0.0062), (0.028, 0.0070), (0.031, 0.0070), (0.032, 0.0058), (0.032, 1e-5)], (-0.018, 0, 0), steel, 24)
+    b.limb([(-0.034, 0.0, -0.027), (-0.038, 0.0, -0.032), (-0.040, 0.0, -0.034)], [(0.006, 0.005), (0.0055, 0.004), (0.007, 0.003)], dark)   # anti-reverse lever
+    obs.append(b.build())
     r = Mesh("Rotor")
-    r.cyl("X", 0.012, 0.038, (0, 0, 0), 0.026, acc, 28, r2=0.024)
-    # two stout rotor arms reaching forward past the spool's rear, a bail wire between
+    r.lathe("X", [(0.0125, 1e-5), (0.0125, 0.0225), (0.014, 0.0250), (0.017, 0.0262), (0.026, 0.0262), (0.028, 0.0250), (0.028, 1e-5)], (0, 0, 0), acc, 44)
+    # two arms reaching forward either side of the spool; they carry the bail
     for s_ in (-1, 1):
-        r.box((0.020, -0.0055, s_ * 0.022 - 0.004), (0.050, 0.0055, s_ * 0.022 + 0.004), acc)
-        r.box((0.040, -0.0055, s_ * 0.026 - 0.0035), (0.052, 0.0055, s_ * 0.031 + 0.0035), acc)
-    arc = [(0.050, 0.0, 0.031)]
-    for k in range(17):
-        a = math.pi * k / 16
-        arc.append((0.055 + 0.014 * math.sin(a), -0.037 * math.sin(a), 0.031 * math.cos(a)))   # (round the near side)
-    arc.append((0.050, 0.0, -0.031))
-    r.sweep(arc, 0.0026, steel, 12)
-    r.cyl("Y", -0.004, 0.004, (0.052, 0, 0.031), 0.0035, steel, 12)       # line roller
-    obs.append(r.build(smooth=True))
+        r.limb([(0.015, 0, s_ * 0.0240), (0.024, 0, s_ * 0.0285), (0.034, 0, s_ * 0.0312), (0.044, 0, s_ * 0.0318), (0.053, 0, s_ * 0.0312)],
+               [(0.020, 0.004), (0.017, 0.0055), (0.013, 0.0052), (0.011, 0.0048), (0.0095, 0.0040)], acc)
+        r.lathe("Z", [(s_ * 0.0325, 1e-5), (s_ * 0.0325, 0.0052), (s_ * 0.0352, 0.0052), (s_ * 0.0362, 0.0042), (s_ * 0.0362, 1e-5)], (0.050, 0, 0), steel, 20)
+    arc = [(0.050, 0.0, 0.0345)]
+    for k in range(25):
+        a_ = math.pi * k / 24
+        arc.append((0.054 + 0.016 * math.sin(a_), -0.0385 * math.sin(a_), 0.0345 * math.cos(a_)))   # (round the near side)
+    arc.append((0.050, 0.0, -0.0345))
+    r.sweep(arc, 0.0016, steel, 12)
+    r.lathe("Y", [(-0.0085, 1e-5), (-0.0085, 0.0030), (-0.0075, 0.0040), (-0.0050, 0.0030), (-0.0025, 0.0040), (-0.0015, 0.0030), (-0.0015, 1e-5)], (0.0545, 0, 0.0335), steel, 18)   # line roller
+    obs.append(r.build())
     sp = Mesh("Spool")
-    sp.cyl("X", 0.036, 0.068, (0, 0, 0), SPIN_ARBOR, core, 24)   # dark core: shows when the line runs low
-    sp.cyl("X", 0.028, 0.040, (0, 0, 0), 0.0265, acc, 32)                 # skirt over the rotor's nose
-    sp.cyl("X", 0.039, 0.041, (0, 0, 0), 0.025, steel, 32)
-    sp.cyl("X", 0.064, 0.068, (0, 0, 0), SPIN_LIP + 0.0015, steel, 32, r2=SPIN_LIP)
-    obs.append(sp.build(smooth=True))
+    sp.cyl("X", 0.036, 0.068, (0, 0, 0), SPIN_ARBOR, core, 32)   # dark core: shows when the line runs low
+    sp.lathe("X", [(0.0285, 1e-5), (0.0285, 0.0235), (0.0295, 0.0245), (0.0385, 0.0245), (0.0395, 0.0252), (0.0405, 0.0252), (0.0410, 0.0243), (0.0410, 1e-5)], (0, 0, 0), acc, 48)   # skirt
+    for k in range(12):                                                     # drilled round the skirt
+        a_ = math.tau * k / 12
+        c, q = math.cos(a_), math.sin(a_)
+        sp.tube((0.034, 0.0235 * c, 0.0235 * q), (0.034, 0.02475 * c, 0.02475 * q), 0.0027, dark, 12)
+    L = SPIN_LIP
+    sp.lathe("X", [(0.0635, 1e-5), (0.0635, L - 0.001), (0.0645, L + 0.0012), (0.0660, L + 0.0016), (0.0675, L + 0.0005), (0.0690, L - 0.0040), (0.0690, 0.0150), (0.0675, 0.0140), (0.0675, 1e-5)], (0, 0, 0), steel, 48)
+    obs.append(sp.build())
     ln = Mesh("Line")
-    ln.cyl("X", 0.0410, 0.0635, (0, 0, 0), 1.0, line, 32)
+    wound(ln, "X", 0.0410, 0.0635, line)
     obs.append(ln.build(smooth=True))
     dg = Mesh("Drag")
-    dg.cyl("X", 0.068, 0.083, (0, 0, 0), 0.0135, dark, 24, r2=0.011)
-    for k in range(8):
-        a = math.tau * k / 8
-        c = (0.076, 0.0128 * math.cos(a), 0.0128 * math.sin(a))
-        dg.box((c[0] - 0.006, c[1] - 0.0016, c[2] - 0.0016), (c[0] + 0.006, c[1] + 0.0016, c[2] + 0.0016), dark)
+    dg.lathe("X", [(0.0675, 1e-5), (0.0675, 0.0128), (0.0700, 0.0132), (0.0765, 0.0122), (0.0790, 0.0105), (0.0795, 0.0080), (0.0795, 1e-5)], (0, 0, 0), dark, 36)
+    dg.lathe("X", [(0.0790, 0.0072), (0.0806, 0.0068), (0.0812, 0.0050), (0.0812, 1e-5)], (0, 0, 0), acc, 28)
+    for k in range(12):
+        a_ = math.tau * k / 12
+        c, q = math.cos(a_), math.sin(a_)
+        dg.tube((0.0690, 0.0131 * c, 0.0131 * q), (0.0772, 0.0118 * c, 0.0118 * q), 0.0013, dark, 8)
     obs.append(dg.build())
     h = Mesh("Handle")
     hy = -0.034
-    h.box((-0.0225, hy - 0.005, -0.006), (-0.0135, hy, 0.048), body)      # crank arm, up from the shaft
-    h.cyl("Y", hy - 0.005, hy - 0.008, (-0.018, 0, 0.046), 0.003, steel, 10)
-    h.cyl("Y", hy - 0.008, hy - 0.022, (-0.018, 0, 0.046), 0.010, dark, 20, r2=0.0085)   # round knob
-    obs.append(h.build(origin=(-0.018, hy, 0), smooth=True))
+    h.lathe("Y", [(hy + 0.0030, 1e-5), (hy + 0.0030, 0.0075), (hy - 0.0040, 0.0075), (hy - 0.0055, 0.0065), (hy - 0.0055, 1e-5)], (-0.018, 0, 0), body, 28)   # hub, on the end of the shaft
+    h.lathe("Y", [(hy - 0.0055, 0.0040), (hy - 0.0070, 0.0036), (hy - 0.0074, 1e-5)], (-0.018, 0, 0), steel, 20)
+    arm, asz = [], []
+    for k in range(11):
+        t = k / 10
+        arm.append((-0.018, hy - 0.0010 - 0.0060 * t * t * (3 - 2 * t), 0.048 * t - 0.001))
+        asz.append((0.0105 - 0.0035 * math.sin(t * math.pi), 0.0052 - 0.0014 * t))
+    h.limb(arm, asz, body, side=(1, 0, 0), segs=16)
+    h.lathe("Y", [(hy - 0.0040, 1e-5), (hy - 0.0040, 0.0050), (hy - 0.0105, 0.0050), (hy - 0.0105, 1e-5)], (-0.018, 0, 0.046), steel, 20)
+    h.lathe("Y", [(hy - 0.0100, 1e-5), (hy - 0.0100, 0.0055), (hy - 0.0120, 0.0085), (hy - 0.0155, 0.0105), (hy - 0.0195, 0.0108), (hy - 0.0230, 0.0095), (hy - 0.0250, 0.0065), (hy - 0.0255, 1e-5)], (-0.018, 0, 0.046), dark, 32)   # round knob
+    h.lathe("Y", [(hy - 0.0250, 0.0040), (hy - 0.0260, 0.0036), (hy - 0.0262, 1e-5)], (-0.018, 0, 0.046), acc, 20)
+    obs.append(h.build(origin=(-0.018, hy, 0)))
     return obs
 
 
 def baitcaster(body_c, acc_c):
-    body = material("R_Body", body_c, 0.45, 0.3)
-    acc = material("R_Accent", acc_c, 0.4, 0.3)
-    steel = material("R_Steel", (0.72, 0.72, 0.70), 0.3, 0.9)
-    dark = material("R_Dark", (0.10, 0.10, 0.11), 0.7)
-    line = material("R_Line", (0.86, 0.88, 0.80), 0.5)
-    core = material("R_Core", (0.16, 0.12, 0.10), 0.5, 0.2)
+    """A round baitcaster: domed, screwed side plates, a pillared frame, a level wind on
+    its worm, a star drag and a double crank with turned knobs."""
+    body, acc, steel, dark, line, core = palette(body_c, acc_c)
     obs = []
     b = Mesh("Body")
     for s in (-1, 1):
-        b.cyl("Y", s * 0.026, s * 0.034, (0, 0, 0), 0.029, body, 28)       # side plates
-    b.box((0.022, -0.028, -0.022), (0.030, 0.028, -0.014), body)           # front cross bar
-    b.box((-0.026, -0.028, 0.020), (0.016, 0.028, 0.026), acc)             # thumb bar
-    b.box((0.034, -0.026, -0.004), (0.038, 0.026, 0.0), steel)             # level wind
-    b.box((0.036, -0.003, -0.006), (0.040, 0.003, 0.004), dark)
-    b.box((-0.030, -0.008, -0.036), (0.040, 0.008, -0.030), steel)         # foot under it
-    b.box((-0.006, -0.006, -0.032), (0.010, 0.006, -0.022), body)
-    b.cyl("Y", 0.034, 0.046, (0, 0, 0), 0.0055, steel, 12)                # handle shaft
-    obs.append(b.build(smooth=True))
-    sp = Mesh("Spool")
-    sp.cyl("Y", -0.025, 0.025, (0, 0, 0), CAST_ARBOR, core, 24)   # dark core: shows when the line runs low
+        b.lathe("Y", [(s * 0.0255, 1e-5), (s * 0.0255, 0.0285), (s * 0.0265, 0.0295), (s * 0.0300, 0.0295), (s * 0.0312, 0.0285), (s * 0.0312, 0.0265), (s * 0.0325, 0.0255), (s * 0.0345, 0.0225), (s * 0.0358, 0.0170), (s * 0.0362, 0.0110), (s * 0.0362, 1e-5)], (0, 0, 0), body, 52)
+        b.lathe("Y", [(s * 0.0262, 0.0299), (s * 0.0262, 0.0303), (s * 0.0290, 0.0303), (s * 0.0290, 0.0299)], (0, 0, 0), steel, 52)
+        for k in range(4):
+            a_ = math.tau * k / 4 + 0.6
+            b.screw((0.0252 * math.cos(a_), s * 0.0318, 0.0252 * math.sin(a_)), s, 0.0021, steel, dark)
+    b.lathe("Y", [(-0.0360, 0.0130), (-0.0372, 0.0125), (-0.0376, 0.0100), (-0.0376, 1e-5)], (0, 0, 0), acc, 36)        # the palm side's badge
+    b.lathe("Y", [(-0.0374, 0.0055), (-0.0400, 0.0050), (-0.0404, 1e-5)], (0, 0, 0), steel, 24)                          # spool tension cap
+    for x, z in ((0.0235, -0.0165), (-0.0245, -0.0120), (-0.0200, 0.0205)):                                                # the frame's pillars
+        b.tube((x, -0.0265, z), (x, 0.0265, z), 0.0026, steel, 16)
+    b.limb([(-0.0235, -0.0262, 0.0225), (-0.0240, 0, 0.0235), (-0.0235, 0.0262, 0.0225)], (0.0125, 0.0055), acc, side=(1, 0, 0.45))  # thumb bar
+    # level wind: a worm and its guard across the front, the carriage with its eye
+    worm = [(-0.0262 + 0.0524 * k / 40, 0.0027 if k % 2 else 0.0019) for k in range(41)]
+    b.lathe("Y", [(-0.0262, 1e-5)] + worm + [(0.0262, 1e-5)], (0.0325, 0, -0.0040), steel, 14)
+    b.tube((0.0345, -0.0265, 0.0060), (0.0345, 0.0265, 0.0060), 0.0014, steel, 10)
     for s in (-1, 1):
-        sp.cyl("Y", s * 0.022, s * 0.025, (0, 0, 0), CAST_LIP + 0.0015, acc, 28)
+        b.limb([(0.018, s * 0.0285, 0.002), (0.028, s * 0.0280, 0.002), (0.0365, s * 0.0275, 0.001)], [(0.0045, 0.024), (0.0042, 0.018), (0.0035, 0.010)], body)
+    b.limb([(0.0335, 0.004, -0.0090), (0.0340, 0.004, 0.0), (0.0350, 0.004, 0.0110)], [(0.0090, 0.0065), (0.0085, 0.0060), (0.0070, 0.0040)], dark)
+    b.lathe("X", [(0.0350, 0.0016), (0.0350, 0.0034), (0.0392, 0.0034), (0.0392, 0.0016)], (0, 0.004, 0.0080), steel, 18)
+    # foot: curved to the rod seat, on a short riveted stand
+    b.limb([(-0.034, 0, -0.0345), (-0.022, 0, -0.0335), (0.0, 0, -0.0320), (0.024, 0, -0.0335), (0.042, 0, -0.0345)], [(0.011, 0.0016), (0.0165, 0.0030), (0.019, 0.0040), (0.0165, 0.0030), (0.011, 0.0016)], steel)
+    b.limb([(0.002, 0, -0.0330), (0.002, 0, -0.0250), (0.002, 0, -0.0215)], [(0.018, 0.020), (0.030, 0.015), (0.053, 0.013)], body)
+    b.lathe("Y", [(0.0355, 0.0090), (0.0378, 0.0085), (0.0378, 0.0052), (0.0480, 0.0048), (0.0480, 1e-5)], (0, 0, 0), steel, 26)   # handle shaft
+    obs.append(b.build())
+    sp = Mesh("Spool")
+    sp.cyl("Y", -0.025, 0.025, (0, 0, 0), CAST_ARBOR, core, 28)   # dark core: shows when the line runs low
+    for s in (-1, 1):
+        sp.lathe("Y", [(s * 0.0217, 1e-5), (s * 0.0217, CAST_LIP), (s * 0.0225, CAST_LIP + 0.0016), (s * 0.0240, CAST_LIP + 0.0016), (s * 0.0248, CAST_LIP), (s * 0.0248, 1e-5)], (0, 0, 0), acc, 40)
     for k in range(5):                                                      # spokes in the flange, so it reads as turning
         a = math.tau * k / 5
         sp.box((0.012 * math.cos(a) - 0.002, -0.0258, 0.012 * math.sin(a) - 0.002), (0.012 * math.cos(a) + 0.002, -0.0248, 0.012 * math.sin(a) + 0.002), dark)
-    obs.append(sp.build(smooth=True))
+    obs.append(sp.build())
     ln = Mesh("Line")
-    ln.cyl("Y", -0.0215, 0.0215, (0, 0, 0), 1.0, line, 32)
-    obs.append(ln.build(smooth=True))
+    wound(ln, "Y", -0.0215, 0.0215, line)
+    obs.append(ln.build())
     dg = Mesh("Drag")
-    dg.star(0.037, 0.041, 0.019, 0.011, steel, 6)
+    dg.lathe("Y", [(0.0382, 1e-5), (0.0382, 0.0080), (0.0424, 0.0070), (0.0424, 1e-5)], (0, 0, 0), steel, 24)
+    for k in range(5):                                                      # the star: five curved arms with a ball at each tip
+        a = math.tau * k / 5
+        dg.limb([(q * math.cos(a), 0.0400 + 0.10 * (q - 0.005) , q * math.sin(a)) for q in (0.005, 0.010, 0.015, 0.0185)], [(0.0030, 0.0080), (0.0026, 0.0052), (0.0026, 0.0042), (0.0030, 0.0050)], steel, side=(0, 1, 0), segs=12)
     obs.append(dg.build())
     h = Mesh("Handle")
-    h.box((-0.032, 0.042, -0.0035), (0.032, 0.046, 0.0035), steel)
+    arm, asz = [], []
+    for k in range(17):
+        t = k / 8 - 1
+        arm.append((0.034 * t, 0.0440 + 0.0050 * t * t, 0))
+        asz.append((0.0075 + 0.0030 * math.exp(-(t * 4) ** 2) - 0.0012 * abs(t), 0.0030))
+    h.limb(arm, asz, steel, side=(0, 0, 1), segs=14)
+    h.lathe("Y", [(0.0425, 1e-5), (0.0425, 0.0062), (0.0475, 0.0062), (0.0490, 0.0048), (0.0490, 1e-5)], (0, 0, 0), acc, 6)     # the nut
     for s in (-1, 1):
-        h.cyl("Y", 0.046, 0.062, (s * 0.030, 0, 0), 0.0065, dark, 14)
-    obs.append(h.build(origin=(0, 0.044, 0), smooth=True))
+        x = s * 0.0315
+        h.cyl("Y", 0.0470, 0.0520, (x, 0, 0), 0.0026, steel, 14)
+        h.lathe("Y", [(0.0510, 1e-5), (0.0510, 0.0048), (0.0530, 0.0070), (0.0560, 0.0078), (0.0600, 0.0066), (0.0640, 0.0074), (0.0665, 0.0068), (0.0675, 0.0045), (0.0675, 1e-5)], (x, 0, 0), dark, 28)
+        h.lathe("Y", [(0.0672, 0.0030), (0.0680, 0.0026), (0.0681, 1e-5)], (x, 0, 0), acc, 16)
+    obs.append(h.build(origin=(0, 0.044, 0)))
     return obs
 
 

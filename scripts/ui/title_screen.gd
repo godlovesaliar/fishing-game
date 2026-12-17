@@ -327,11 +327,11 @@ func _input(event: InputEvent) -> void:
 		return
 	var f := get_viewport().gui_get_focus_owner()
 	if f is Button and f.has_meta("opt"):
-		var dir := 0
-		if event.is_action_pressed("ui_left"):
-			dir = -1
-		elif event.is_action_pressed("ui_right"):
-			dir = 1
+		var dir := GameInput.nav_dir(event).x
+		if event.is_echo():
+			dir = 0
+		elif GameInput.is_stick_x(event):
+			get_viewport().set_input_as_handled()   # (or the GUI would move focus with it)
 		if dir != 0:
 			get_viewport().set_input_as_handled()
 			var key: String = f.get_meta("opt")

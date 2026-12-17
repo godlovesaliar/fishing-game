@@ -92,17 +92,9 @@ func _process(_dt: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible:
 		return
-	if event.is_echo() and not (event.is_action("ui_up") or event.is_action("ui_down") or event.is_action("ui_left") or event.is_action("ui_right")):
+	var dir := GameInput.nav_dir(event)
+	if event.is_echo() and dir == Vector2i.ZERO:
 		return
-	var dir := Vector2i.ZERO
-	if event.is_action_pressed("ui_up", true):
-		dir = Vector2i.UP
-	elif event.is_action_pressed("ui_down", true):
-		dir = Vector2i.DOWN
-	elif event.is_action_pressed("ui_left", true):
-		dir = Vector2i.LEFT
-	elif event.is_action_pressed("ui_right", true):
-		dir = Vector2i.RIGHT
 	if dir != Vector2i.ZERO:
 		_move(dir)
 		get_viewport().set_input_as_handled()

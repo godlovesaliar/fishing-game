@@ -212,15 +212,7 @@ func _process(dt: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible or view == null:
 		return
-	var dir := Vector2i.ZERO
-	if event.is_action_pressed("ui_up", true):
-		dir = Vector2i.UP
-	elif event.is_action_pressed("ui_down", true):
-		dir = Vector2i.DOWN
-	elif event.is_action_pressed("ui_left", true):
-		dir = Vector2i.LEFT
-	elif event.is_action_pressed("ui_right", true):
-		dir = Vector2i.RIGHT
+	var dir := GameInput.nav_dir(event)
 	if dir != Vector2i.ZERO:
 		_move(dir)
 	elif event.is_action_pressed("drag_up"):
@@ -280,7 +272,7 @@ func _move(dir: Vector2i) -> void:
 			_sel = keys[clampi(i + dir.x, 0, keys.size() - 1)]
 		elif dir.y < 0:
 			_on_counter = false
-			_sel = _nearest_low(view.counter_x(_sel) - ShopView.WALL_AT.x)
+			_sel = _nearest_low(view.wall_x(view.counter_x(_sel)))
 	else:
 		# the nearest thing that way, counting distance off to the side double
 		var from := view.place_of(_sel)
@@ -305,9 +297,8 @@ func _move(dir: Vector2i) -> void:
 			_sel = edge[0]
 		elif dir.y > 0 and not cart.is_empty():
 			_on_counter = true
-			var x := from.x + ShopView.WALL_AT.x
 			var keys := view.counter_keys()
-			keys.sort_custom(func(a, b): return absf(view.counter_x(a) - x) < absf(view.counter_x(b) - x))
+			keys.sort_custom(func(a, b): return absf(view.wall_x(view.counter_x(a)) - from.x) < absf(view.wall_x(view.counter_x(b)) - from.x))
 			_sel = keys[0]
 	_update()
 

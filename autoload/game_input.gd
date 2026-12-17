@@ -97,7 +97,63 @@ func _add_pad_ui_events() -> void:
 			InputMap.action_add_event(action, e)
 
 
+# ------------------------------------------------------------ moving through menus
+
+const STICK_ON := 0.55       # how far the stick goes over to count as a press
+const STICK_OFF := 0.35      # and how far back it comes before it can press again
+var _stick := Vector2.ZERO
+var _stick_dir := Vector2i.ZERO      # the way it's pressed now
+var _stick_seen := []                # the last stick event worked out, and its answer
+var _stick_step := Vector2i.ZERO
+
+
+## Which way an input event moves the selection in a menu: one step for each press of the
+## D-pad, an arrow key or WASD (and as they repeat), or push of the left stick. The stick
+## sends a stream of events as it travels; reading those as presses (is_action_pressed
+## does) jumps once for each, so menus should ask here instead.
+func nav_dir(event: InputEvent) -> Vector2i:
+	if event is InputEventJoypadMotion:
+		return _stick_nav(event)
+	for d in [["up", Vector2i.UP], ["down", Vector2i.DOWN], ["left", Vector2i.LEFT], ["right", Vector2i.RIGHT]]:
+		if event.is_action_pressed("ui_" + d[0], true) or event.is_action_pressed("move_" + d[0], true):
+			return d[1]
+	return Vector2i.ZERO
+
+
+## Is this the left stick moving sideways (whether or not it counts as a step)?
+func is_stick_x(event: InputEvent) -> bool:
+	return event is InputEventJoypadMotion and event.axis == JOY_AXIS_LEFT_X
+
+
+func _stick_nav(e: InputEventJoypadMotion) -> Vector2i:
+	if e.axis != JOY_AXIS_LEFT_X and e.axis != JOY_AXIS_LEFT_Y:
+		return Vector2i.ZERO
+	# (several things may ask about the same event: they all get the same answer)
+	var id := [e.device, e.axis, e.axis_value, Engine.get_process_frames()]
+	if id == _stick_seen:
+		return _stick_step
+	_stick_seen = id
+	_stick_step = Vector2i.ZERO
+	if e.axis == JOY_AXIS_LEFT_X:
+		_stick.x = e.axis_value
+	else:
+		_stick.y = e.axis_value
+	var a := _stick.abs()
+	var held := a.x if _stick_dir.x != 0 else a.y
+	if _stick_dir != Vector2i.ZERO and held < STICK_OFF:
+		_stick_dir = Vector2i.ZERO
+	var way := Vector2i(int(signf(_stick.x)), 0) if a.x > a.y else Vector2i(0, int(signf(_stick.y)))
+	var far := maxf(a.x, a.y)
+	# a fresh push, or one rolled clearly round to another direction (not just a wobble)
+	if far > STICK_ON and way != _stick_dir and (_stick_dir == Vector2i.ZERO or far > minf(a.x, a.y) * 1.6):
+		_stick_dir = way
+		_stick_step = way
+	return _stick_step
+
+
 func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadMotion:
+		_stick_nav(event)      # (keeps up even when no menu is asking)
 	var pad: bool = event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.4)
 	var kbm: bool = event is InputEventKey or event is InputEventMouseButton or (event is InputEventMouseMotion and event.relative.length() > 2.0)
 	if pad and not using_pad:

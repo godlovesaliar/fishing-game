@@ -349,10 +349,11 @@ func _input(event: InputEvent) -> void:
 		return
 	var key := _focused_row()
 	var handled := true
-	if key != "" and event.is_action_pressed("ui_left"):
-		_change(key, -1)
-	elif key != "" and event.is_action_pressed("ui_right"):
-		_change(key, 1)
+	var dir := 0 if event.is_echo() else GameInput.nav_dir(event).x
+	if key != "" and dir != 0:
+		_change(key, dir)
+	elif key != "" and GameInput.is_stick_x(event):
+		pass   # (handled: or the GUI would move focus with it)
 	elif event.is_action_pressed("interact"):
 		if key != "":
 			_recolor(key, 1)

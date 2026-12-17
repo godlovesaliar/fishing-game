@@ -38,7 +38,16 @@ func _run() -> void:
 		shop.go_to(i)
 		await _wait(1.3)
 		await _shot("bay_%d" % i)
+	shop.pick("food:canned_stew")
+	await _wait(1.3)
+	await _shot("stew")
+	for k in ["reel:smooth_spinning", "reel:highspeed_baitcast"]:
+		shop.pick(k)
+		await _wait(1.3)
+		await _shot(k.replace(":", "_"))
 	shop.go_to(0)
+	await _wait(0.18)
+	await _shot("sliding")
 	await _wait(0.8)
 	for key in ["lure:jerkbait", "lure:inline_spinner", "lure:texas_worm", "lure:texas_worm", "lure:crappie_jig", "line:mono_8", "line:braid_10", "lure:shiners"]:
 		shop.pick(key)
