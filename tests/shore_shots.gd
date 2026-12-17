@@ -17,6 +17,7 @@ func _run() -> void:
 	var clock = root.get_node("WorldClock")
 	if OS.get_environment("SHORE_SEASON") != "":
 		clock.season = int(OS.get_environment("SHORE_SEASON"))
+		clock.season_override = clock.season   # (main.gd keeps the season to the calendar otherwise)
 	var tag := OS.get_environment("SHORE_TAG")
 	var main = load("res://scenes/main/main.tscn").instantiate()
 	root.add_child(main)

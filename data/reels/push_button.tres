@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ReelData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/reel_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"push_button"
+display_name = "Push-Button Reel"
+description = "[Booker: description of the princess rod's push-button reel]"
+reel_type = "spincast"
+price = 0
+retrieve_mult = 0.85
+drag_quality = 0.15
+basic = true

@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dknx4pvvah0ps"
-path="res://.godot/imported/sandwich_tex.png-94407c0edb11b6d62fd76396045eb11a.ctex"
+path.s3tc="res://.godot/imported/sandwich_tex.png-94407c0edb11b6d62fd76396045eb11a.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "d475a62a8c74db39677e29b9ca1291ba"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/items/food/sandwich_tex.png"
-dest_files=["res://.godot/imported/sandwich_tex.png-94407c0edb11b6d62fd76396045eb11a.ctex"]
+dest_files=["res://.godot/imported/sandwich_tex.png-94407c0edb11b6d62fd76396045eb11a.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +41,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

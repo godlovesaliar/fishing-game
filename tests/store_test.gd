@@ -22,7 +22,9 @@ func _run() -> void:
 	gs.cash = 1000
 
 	_expect(db.reels.size() >= 4 and db.gear.size() >= 7 and db.food.size() >= 3 and db.lures.size() >= 14, "store data loads (%d reels, %d gear, %d foods, %d lures)" % [db.reels.size(), db.gear.size(), db.food.size(), db.lures.size()])
-	_expect(gs.reel().id == &"basic_spinning", "the starter rod has a basic spinning reel")
+	_expect(gs.reel().id == &"push_button", "story mode starts on the princess rod's push-button reel")
+	_expect(gs.buy_rod(&"medium_spinning") and gs.cash == 970, "the old starter spinning rod sells for $30")
+	_expect(gs.reel().id == &"basic_spinning", "and comes with a basic spinning reel")
 	_expect(not gs.buy_reel(&"highspeed_baitcast"), "a baitcast reel won't go on a spinning rod")
 	var speed0: float = gs.reel_speed()
 	_expect(gs.buy_reel(&"smooth_spinning") and gs.reel_speed() > speed0, "a smooth spinning reel winds in faster")
@@ -50,7 +52,7 @@ func _run() -> void:
 				var e := f.step(1.0 / 60.0, 0.5, false)
 				if e == "bitten":
 					cuts[k] += 1
-				if e != "" and e != "jump":
+				if not e in ["", "jump", "surge", "charge"]:
 					break
 	_expect(cuts[0] > 10 and cuts[1] == 0, "pickerel bite through 6 lb mono sometimes (%d of 200), never through a leader" % cuts[0])
 
@@ -91,7 +93,7 @@ func _run() -> void:
 	for i in shop.bays.size():
 		shop.go_to(i)
 		_expect(not shop.view.wall_keys(i).is_empty() and shop._sel != "", "the %s bay is stocked" % shop.bays[i])
-	var sold: int = db.lures.size() + db.lines.size() + db.rods.size() + db.gear.size() + db.food.size() + db.reels.values().filter(func(r): return not r.basic).size()
+	var sold: int = db.lures.size() + db.lines.size() + db.rods.values().filter(func(r): return r.sold).size() + db.gear.size() + db.food.size() + db.reels.values().filter(func(r): return not r.basic).size()
 	_expect(shop._entries.size() == sold, "everything is on the wall (%d of %d)" % [shop._entries.size(), sold])
 	shop.close()
 

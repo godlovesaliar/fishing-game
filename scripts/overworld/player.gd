@@ -31,6 +31,12 @@ var _flight_to := Vector2.ZERO
 var sprite: Sprite2D
 ## Optional: returns the mouse aim point in map pixels (the 3D view sets this).
 var aim_target: Callable
+## Optional: returns true once the 3D angler's rod has swung through to the release
+## point. The lure and line wait for it, so they leave the rod tip on time.
+var release_gate: Callable
+## Longest the lure waits for the swing (a stuck animation never blocks the cast).
+const RELEASE_WAIT_MAX := 1.0
+var _release_wait := 0.0
 var busy_t := 0.0
 ## The nearest thing to do in the world on foot (picking up, chopping, dumping junk):
 ## returns {label, ...} or {}; `world_do` does it. Set by main (HomeBase).
@@ -45,6 +51,16 @@ var _approach_t := 0.0
 var placing := false
 var jogging := false
 var _cast_armed := false
+## The rod slung on the back (Square on foot, with nothing else to do there) or in
+## hand. Casting always takes it back out. The 3D angler follows this.
+var rod_stowed := true
+## Chopping (a tree, the culvert jam) needs Square held: a tap there stows the rod as
+## anywhere else, and holding HOLD_TO_CHOP seconds starts the swing. main.gd stops the
+## chop if Square is let go before the tree comes down.
+const HOLD_TO_CHOP := 0.3
+const HOLD_KINDS := ["tree", "culvert"]
+var _hold_t := -1.0
+var _hold_target := {}
 
 const FLIGHT_TIME := 0.55
 
@@ -62,6 +78,7 @@ func _ready() -> void:
 func _physics_process(dt: float) -> void:
 	if locked or busy_t > 0.0:
 		_cast_armed = false
+		_hold_t = -1.0
 	elif not Input.is_action_pressed("cast"):
 		_cast_armed = true   # a cast needs a fresh press after any menu or chore
 	if locked:
@@ -80,7 +97,9 @@ func _physics_process(dt: float) -> void:
 				_walk_to(dt)
 				return
 			_walk(dt)
-			if placing:
+			if _hold_t >= 0.0:
+				_hold_tick(dt)
+			elif placing:
 				pass
 			elif Input.is_action_just_pressed("cast") and _cast_armed:
 				_start_aim()
@@ -134,6 +153,10 @@ func approach(to: Vector2, done: Callable) -> void:
 	_approach = to
 	_approach_done = done
 	_approach_t = 0.0
+
+
+func cancel_approach() -> void:
+	_approach = Vector2.INF
 
 
 func _walk_to(dt: float) -> void:
@@ -201,6 +224,7 @@ func _start_aim() -> void:
 		toast.emit("Your tackle box is empty for that. Open it to pick another lure.")
 		return
 	state = State.AIM
+	rod_stowed = false   # casting takes the rod back out
 	Sfx.play("rod_bail_open_01")
 	power = 0.0
 	_power_dir = 1.0
@@ -242,6 +266,7 @@ func _release_cast() -> void:
 	_flight_from = position + Vector2(0, -8)
 	_flight_to = position + aim_dir * cast_distance(power)
 	_flight_t = 0.0
+	_release_wait = RELEASE_WAIT_MAX if release_gate.is_valid() else 0.0
 	state = State.FLIGHT
 	Camp.drain(Camp.DRAIN_CAST)
 	var heavy := power > 0.65 or GameState.lure().weight_oz >= 0.4
@@ -249,7 +274,17 @@ func _release_cast() -> void:
 	Sfx.play("cast_line_out_01", 0.8)
 
 
+## True while the rod is still swinging forward and the lure hasn't left yet.
+func flight_waiting() -> bool:
+	return state == State.FLIGHT and _release_wait > 0.0
+
+
 func _flight(dt: float) -> void:
+	if _release_wait > 0.0:
+		_release_wait -= dt
+		if _release_wait > 0.0 and not release_gate.call():
+			return
+		_release_wait = 0.0
 	_flight_t += dt
 	if _flight_t >= FLIGHT_TIME:
 		state = State.BOAT if in_boat else State.WALK
@@ -279,10 +314,39 @@ func _interact() -> void:
 		toast.emit("Aboard the %s. Steer with %s." % [boat.display_name, GameInput.name_of("move")])
 	elif near_shop():
 		shop_requested.emit()
-	elif world_action.is_valid():
-		var t: Dictionary = world_action.call()
-		if not t.is_empty():
+	else:
+		var t: Dictionary = world_action.call() if world_action.is_valid() else {}
+		if HOLD_KINDS.has(String(t.get("kind", ""))):
+			_hold_t = 0.0   # tap or hold? (_hold_tick)
+			_hold_target = t
+		elif not t.is_empty():
 			world_do.call(t)
+		else:
+			toggle_rod()
+
+
+## Square with nothing else to do: rod on the back, or back in hand.
+func toggle_rod() -> void:
+	rod_stowed = not rod_stowed
+	Sfx.play("rod_bail_close_01", 0.4)
+
+
+## Square went down by a tree: let go quickly and it's a tap (stow the rod); keep
+## holding and the chop starts.
+func _hold_tick(dt: float) -> void:
+	if not Input.is_action_pressed("interact"):
+		_hold_t = -1.0
+		toggle_rod()
+		return
+	_hold_t += dt
+	if _hold_t >= HOLD_TO_CHOP:
+		_hold_t = -1.0
+		world_do.call(_hold_target)
+
+
+## Is Square still held? (main.gd asks, to stop a chop let go of part way.)
+func holding_interact() -> bool:
+	return Input.is_action_pressed("interact")
 
 
 func _leave_boat() -> void:
@@ -345,7 +409,7 @@ func _draw() -> void:
 		var bar := Rect2(Vector2(-12, -26), Vector2(24, 4))
 		draw_rect(bar, Color(0, 0, 0, 0.7))
 		draw_rect(Rect2(bar.position + Vector2(1, 1), Vector2(22 * power, 2)), Color(1.0, 0.85, 0.3).lerp(Color(1, 0.4, 0.3), power))
-	elif state == State.FLIGHT:
+	elif state == State.FLIGHT and not flight_waiting():
 		var p := to_local(flight_point())
 		var tip := Vector2(0, -8)
 		draw_line(tip, p, Color(1, 1, 1, 0.5), 1.0)

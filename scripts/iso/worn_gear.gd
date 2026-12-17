@@ -64,7 +64,7 @@ static func _quiver(angler: Angler) -> void:
 	q.transform = frame * Transform3D(Basis.IDENTITY, Vector3(-0.030, 0, 0))
 	h.add_child(q)
 	# your other rods, one each side of the one you're using
-	var others: Array = GameState.owned_rods.filter(func(id): return id != GameState.equipped_rod)
+	var others: Array = GameState.rod_choices().filter(func(id): return id != GameState.equipped_rod)
 	for i in mini(others.size(), 2):
 		var rd := DB.rod(others[i])
 		if rd == null:

@@ -268,21 +268,46 @@ func _axe_stump(p: Vector2, with_axe: bool) -> void:
 	w._box(axe, Vector3(0.02, 0.4, 0.022), Vector3(0.03, 0.2, 0), Color(0.62, 0.46, 0.28))       # hickory handle
 
 
-## Logs, branches and trash wedged in the mouth of the culvert.
+## Logs, branches and trash jammed in the culvert under Shawmut Ave: the spot is the
+## middle of the crossing and the jam's local X runs with the water (yaw from the map's
+## "# spot culvert_jam" line), so the pile sits under the road deck and pokes out on
+## both sides. JAM_HALF is how far each end reaches from the middle (the road is about
+## 2 tiles across the flow).
+const JAM_HALF := 1.85
+
+
 func _jam(p: Vector2) -> void:
 	var root := Node3D.new()
 	root.position = Vector3(p.x, 0.0, p.y)
-	root.rotation.y = 0.8
+	root.rotation.y = HomeBase.culvert_yaw
 	_fixed.add_child(root)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1132
-	for i in 6:
-		_wood(root, Vector3(rng.randf_range(-0.3, 0.3), 0.02 + i * 0.015, rng.randf_range(-0.35, 0.35)), rng.randf_range(0.04, 0.07), rng.randf_range(0.6, 1.0), rng.randf_range(-0.6, 0.6), BARK.darkened(0.2), rng.randf_range(-0.2, 0.2))
-	for i in 10:
-		_wood(root, Vector3(rng.randf_range(-0.45, 0.45), 0.04, rng.randf_range(-0.45, 0.45)), 0.012, rng.randf_range(0.3, 0.5), rng.randf() * TAU, STICK.darkened(0.2), rng.randf_range(-0.4, 0.4))
-	for kind in ["bottle", "bucket", "bottle"]:
-		var j := PondContent.junk_model(kind)
-		j.position = Vector3(rng.randf_range(-0.3, 0.3), 0.0, rng.randf_range(-0.3, 0.3))
+	# long logs driven through the pipe, sticking out of both mouths
+	for i in 5:
+		var len := rng.randf_range(2.6, 3.4)
+		var x := rng.randf_range(-0.25, 0.25)
+		_wood(root, Vector3(x, 0.03 + (i % 3) * 0.035, rng.randf_range(-0.32, 0.32)), rng.randf_range(0.045, 0.07), len, rng.randf_range(-0.25, 0.25), BARK.darkened(0.2), rng.randf_range(-0.15, 0.15))
+	# a tangle at each mouth: short logs, branches and rubble piled against the pipe
+	for side in [-1.0, 1.0]:
+		var mouth: float = side * (JAM_HALF - 0.35)
+		for i in 3:
+			_wood(root, Vector3(mouth + rng.randf_range(-0.25, 0.25), 0.03 + i * 0.03, rng.randf_range(-0.4, 0.4)), rng.randf_range(0.035, 0.06), rng.randf_range(0.5, 0.9), rng.randf_range(0.8, 2.3), BARK.darkened(0.25), rng.randf_range(-0.3, 0.3))
+		for i in 7:
+			_wood(root, Vector3(mouth + rng.randf_range(-0.35, 0.35), 0.05, rng.randf_range(-0.45, 0.45)), 0.012, rng.randf_range(0.3, 0.55), rng.randf() * TAU, STICK.darkened(0.2), rng.randf_range(-0.4, 0.4))
+		for i in 3:   # broken concrete and stones washed in
+			var rock := MeshInstance3D.new()
+			var bx := BoxMesh.new()
+			bx.size = Vector3(rng.randf_range(0.08, 0.16), rng.randf_range(0.05, 0.09), rng.randf_range(0.08, 0.14))
+			rock.mesh = bx
+			rock.material_override = w._mat(Color(0.5, 0.49, 0.46).darkened(rng.randf_range(0.0, 0.25)))
+			rock.position = Vector3(mouth + rng.randf_range(-0.3, 0.3), 0.02, rng.randf_range(-0.4, 0.4))
+			rock.rotation = Vector3(rng.randf_range(-0.3, 0.3), rng.randf() * TAU, rng.randf_range(-0.3, 0.3))
+			root.add_child(rock)
+	var junk := ["bottle", "bucket", "bottle"]
+	for i in junk.size():
+		var j := PondContent.junk_model(junk[i])
+		j.position = Vector3((-1.0 if i % 2 == 0 else 1.0) * rng.randf_range(0.9, 1.3), 0.0, rng.randf_range(-0.3, 0.3))
 		root.add_child(j)
 	var bag := MeshInstance3D.new()
 	var bm := SphereMesh.new()
@@ -290,7 +315,7 @@ func _jam(p: Vector2) -> void:
 	bm.height = 0.1
 	bag.mesh = bm
 	bag.material_override = w._mat(Color(0.07, 0.07, 0.08), 0.25)
-	bag.position = Vector3(0.15, 0.04, -0.2)
+	bag.position = Vector3(JAM_HALF - 0.4, 0.04, -0.2)
 	root.add_child(bag)
 
 

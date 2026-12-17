@@ -97,7 +97,8 @@ func _stock_list() -> void:
 	for ln in DB.by_price(DB.lines):
 		_list(by_bay, "Line", "line", ln, ln.price, false)
 	for r in DB.by_price(DB.rods):
-		_list(by_bay, "Rods & Reels", "rod", r, r.price, true)
+		if r.sold:   # (not the princess rod)
+			_list(by_bay, "Rods & Reels", "rod", r, r.price, true)
 	for rl in DB.by_price(DB.reels):
 		if not rl.basic:
 			_list(by_bay, "Rods & Reels", "reel", rl, rl.price, true)

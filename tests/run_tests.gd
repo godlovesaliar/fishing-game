@@ -51,8 +51,12 @@ func _initialize() -> void:
 	check(res3.torn > 40, "horsing crappie tears the hook out: %s" % res3)
 	var res4 := _sim(lmb, 3.0, rod, mono6, 0.7, "none", 100)
 	check(res4.landed == 0, "never reeling never lands a fish: %s" % res4)
-	var res6 := _sim(smb, 5.5, rod, mono6, 0.7, "sensible", 200)
-	check(res6.landed > 120 and res6.avg_time < 60.0, "a 5.5 lb smallmouth on 6 lb line is landable with drag set right: %s" % res6)
+	var res6 := _sim(smb, 5.5, rod, mono6, 0.7, "skilled", 200)
+	check(res6.landed > 120 and res6.avg_time < 75.0, "a 5.5 lb smallmouth on 6 lb line is landable with drag set right and the rod worked: %s" % res6)
+	var res7 := _sim(lmb, 3.0, rod, mono6, 0.7, "skilled", 200)
+	print("    3 lb bass, reel only: %s  /  working the rod: %s" % [res, res7])
+	check(res.avg_time > 25.0, "a 3 lb bass isn't a pushover on reel alone (avg %.1f s)" % res.avg_time)
+	check(res7.landed >= res.landed and res7.avg_time < res.avg_time * 0.8, "working the rod against the fish lands it faster: %.1f s vs %.1f s" % [res7.avg_time, res.avg_time])
 	var res5 := _sim(lmb, 3.0, rod, mono6, 0.7, "sensible_no_jump", 200)
 	check(res5.thrown > res.thrown, "ignoring jumps throws more hooks (%d vs %d)" % [res5.thrown, res.thrown])
 
@@ -94,7 +98,7 @@ func _sim(sp: FishSpecies, w: float, rod: RodData, line: LineData, drag: float, 
 		var dt := 1.0 / 60.0
 		var ev := ""
 		var t := 0.0
-		while t < 90.0 and ev in ["", "jump"]:
+		while t < 90.0 and ev in ["", "jump", "surge", "charge"]:
 			var reel := 0.0
 			var rod_act := false
 			match style:
@@ -103,9 +107,26 @@ func _sim(sp: FishSpecies, w: float, rod: RodData, line: LineData, drag: float, 
 					rod_act = style == "sensible" and f.is_jumping() and f.jump_window < 0.4 and not f.jump_saved
 				"crank":
 					reel = 1.0
+				"skilled":
+					# work the rod against the fish, ease off a hard run, bow to jumps
+					reel = 0.8 if f.tension_frac() < 0.55 else (0.3 if f.tension_frac() < 0.75 else 0.0)
+					var h: Vector2 = f.heading
+					if f.is_jumping():
+						f.rod_in = Vector2(0, -1)
+					elif f.mode == FightLogic.Mode.CHARGE:
+						reel = 1.0
+						f.rod_in = Vector2(0.3, 1.0)
+					elif f.tension_frac() > 0.8:
+						f.rod_in = Vector2(0, -0.8)
+					elif h.y < -0.4:
+						f.rod_in = Vector2(0, 1)
+					elif h.x > 0.0:
+						f.rod_in = Vector2(1, 0.2)
+					else:
+						f.rod_in = Vector2(0.2, 0.6)
 			ev = f.step(dt, reel, rod_act)
 			t += dt
-		if ev in ["", "jump"]:
+		if ev in ["", "jump", "surge", "charge"]:
 			out.timeout += 1
 		else:
 			out[ev] += 1

@@ -95,14 +95,19 @@ func prompts() -> Array:
 			p.append(["pack", "Pack"])
 			return p
 	var p2 := [["move", "Walk"], ["jog", "Jog"], ["cast", "Cast"]]
+	var stow := "Rod out" if player.rod_stowed else "Stow rod"
 	if player.near_boat():
 		p2.append(["interact", "Board boat"])
 	elif player.near_shop():
 		p2.append(["interact", "Bait shop"])
-	elif player.world_action.is_valid():
-		var t: Dictionary = player.world_action.call()
-		if not t.is_empty():
+	else:
+		var t: Dictionary = player.world_action.call() if player.world_action.is_valid() else {}
+		if Player.HOLD_KINDS.has(String(t.get("kind", ""))):
+			p2.append(["interact", "Hold: %s" % String(t.label)])   # (a tap still stows the rod)
+		elif not t.is_empty():
 			p2.append(["interact", String(t.label)])
+		else:
+			p2.append(["interact", stow])
 	if GameState.wearing(&"rod_quiver") and GameState.owned_rods.size() > 1:
 		p2.append(["swap_rod", "Swap rod"])
 	p2.append(["tackle", "Tackle"])

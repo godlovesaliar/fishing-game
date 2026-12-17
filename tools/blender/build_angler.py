@@ -37,7 +37,7 @@ brows, none for cloth.
 To add a garment: write another build_<thing>(B) that returns a Part, add it to PARTS
 at the bottom, add it to scripts/iso/angler_look.gd, and run the script again.
 """
-import bpy, math, os, sys
+import bpy, json, math, os, sys
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
@@ -602,8 +602,8 @@ class Body:
 
     def __init__(self, base, key, rest):
         self.base, self.key, self.sex = base, key, key[0]
-        self.v = core.fit(base, base.shaped(core.BODIES[key]), rest)
-        self.rest = rest
+        self.v, joints = core.fit(base, base.shaped(core.BODIES[key]), rest, key[0])
+        rest = self.rest = {b: tuple(p) for b, p in joints.items()}       # the body's own joints (the game moves the skeleton's to them)
         nb = len(base.v)
         self.faces = [(f, ft) for f, ft, g in zip(base.f, base.ft, base.g) if g == "body"]
         self.face_ids = [i for i, g in enumerate(base.g) if g == "body"]
@@ -612,6 +612,8 @@ class Body:
             used[f] = True
         self.used = used
         self._simplify_face()
+        if self.sex == "m":
+            self._flatten_chest()
         W = base.w
 
         def wsum(names, sides=("Left", "Right")):
@@ -688,6 +690,28 @@ class Body:
                       "trunk": trunk, "arm": used & (self.w_arm_l > 0.2),
                       "leg": used & (self.w_leg_l > 0.3) & (v[:, 0] > 0.0) | (used & (W[:, base.bone_i[P + "Hips"]] > 0.3) & (v[:, 0] > 0.0)),
                       "foot": used & (self.w_foot_l + W[:, base.bone_i[P + "LeftLeg"]] > 0.5)}
+
+    def _flatten_chest(self, amount=0.85, steps=80):
+        """A man's chest as it reads under a shirt at this size: MakeHuman's pectorals
+        (a shelf with a crease under it and pointed nipples) relaxed toward the smooth
+        surface between the collar bones and the belly."""
+        b, v = self.base, self.v
+        sh = self.rest[P + "LeftArm"]
+        arm = sum(b.w[:, b.bone_i[P + s + n]] for s in ("Left", "Right") for n in ARM_BONES)
+        z, ax = v[:, 2], np.abs(v[:, 0])
+        w = (self.used * ss(sh[2] - 0.30, sh[2] - 0.22, z) * ss(sh[2] - 0.015, sh[2] - 0.06, z)
+             * ss(sh[0] - 0.005, sh[0] - 0.05, ax) * ss(sh[1] - 0.01, sh[1] - 0.05, v[:, 1]) * ss(0.5, 0.2, arm))
+        idx = np.nonzero(w > 0)[0]
+        e = np.array([(f[k], f[(k + 1) % len(f)]) for f, _ in self.faces for k in range(len(f))])
+        e = np.concatenate([e, e[:, ::-1]])
+        cnt = np.maximum(np.bincount(e[:, 0], minlength=len(v)), 1)[:, None]
+        q = v.copy()
+        for _ in range(steps):
+            acc = np.zeros_like(q)
+            np.add.at(acc, e[:, 0], q[e[:, 1]])
+            q[idx] = q[idx] + (acc[idx] / cnt[idx] - q[idx]) * w[idx, None]
+        v[idx] += (q[idx] - v[idx]) * amount
+        self.v_soft[idx] += (q[idx] - self.v_soft[idx]) * amount
 
     # The hairline: height above the eyes (in face sizes) against how far round from the
     # front (0 the middle of the forehead, 0.25 the ear, 0.5 the nape).
@@ -1444,7 +1468,7 @@ def build_tank(B):
             nb[index[f[k]]].append(index[f[(k + 1) % len(f)]])
             nb[index[f[(k + 1) % len(f)]]].append(index[f[k]])
     q = v0.copy()
-    for _ in range(14):
+    for _ in range(36):
         q = 0.5 * q + 0.5 * np.array([q[n].mean(0) if n else q[i] for i, n in enumerate(nb)])
     out = np.einsum("ij,ij->i", q - v0, nr)
     q = q + nr * np.maximum(0.0, 0.0015 - out)[:, None]            # never under the skin
@@ -1475,10 +1499,10 @@ def build_tank(B):
         X, Y, Z = np.abs(pos[..., 0]), pos[..., 1], pos[..., 2]
         cy = np.interp(Z, T.cs, T.cen[:, 1])
         front = ss(0.02, -0.02, Y - cy - 0.02)
-        arm_x = 0.128 + 0.10 * ss(sz - 0.03, sz - 0.125, Z)                 # armholes: deep, to under the arm
-        cut = ss(-0.001, 0.001, X - arm_x) * ss(sz - 0.135, sz - 0.125, Z)
-        zn = (sz - 0.012) + (-0.075 + 0.012) * front                         # the scoop: lower in front
-        neck_w = 0.082 * np.sqrt(np.clip((Z - zn) / 0.055, 0.0, 1.0))
+        arm_x = 0.138 + 0.095 * ss(sz + 0.01, sz - 0.095, Z)                 # armholes: to a hand under the arm, wide straps
+        cut = ss(-0.001, 0.001, X - arm_x) * ss(sz - 0.105, sz - 0.095, Z)
+        zn = (sz + 0.070) + (-0.005 - 0.070) * front                          # the scoop: a hand below the pit of the neck in front, high at the back
+        neck_w = 0.072 * np.sqrt(np.clip((Z - zn) / 0.05, 0.0, 1.0))
         cut = np.maximum(cut, ss(0.001, -0.001, X - neck_w) * (Z > zn))
         cut = np.maximum(cut, ss(0.001, -0.001, Z - SHIRT_HEM))
         kept_ids = [fi for fi, (f, ft) in zip(B.face_ids, B.faces)
@@ -1902,7 +1926,7 @@ def build_bib(B, overalls=False):
     v0, f0 = len(p.v), len(p.f)
     zf = float(top(np.array([FRONT + 0.07]))[0]) - 0.035
     zb = float(top(np.array([0.25 - 0.06]))[0]) - 0.035
-    mid, nr, ex, L = strap(p, B, st, sx, sw, m + 0.004, zf, zb, m_top=0.0155)
+    mid, nr, ex, L = strap(p, B, st, sx, sw, m + 0.004, zf, zb, m_top=0.024)
     for k in (2, len(mid) - 3):
         ey = np.cross(nr[k], ex[k])
         plate(p, mid[k] + nr[k] * 0.003, ex[k], ey, nr[k], sw + 0.010, 0.036, 0.004, st, 0.5, 0.60, "trunk")
@@ -2580,6 +2604,17 @@ def export(objs, path):
                               export_yup=True, export_image_format="NONE", export_skins=True)
 
 
+def save_joints(key, B):
+    """Adds this body's joints to joints.json, in the game's frame (y up, facing +z):
+    the game moves the animation skeleton's joints there (AnglerModel._fit_skeleton)."""
+    path = os.path.join(OUT, "joints.json")
+    data = json.load(open(path)) if os.path.exists(path) else {}
+    data[key] = {b.replace(":", "_"): [round(float(p[0]), 5), round(float(p[2]), 5), round(float(-p[1]), 5)] for b, p in sorted(B.rest.items())}
+    with open(path, "w") as fh:
+        json.dump(data, fh, indent=1, sort_keys=True)
+        fh.write("\n")
+
+
 def eye_texture(src, dst):
     """MakeHuman's eye, repainted simply for the game's painted look."""
     img = bpy.data.images.load(src, check_existing=False)
@@ -2624,6 +2659,7 @@ def main(keys=None, do_export=True, parts=None):
         if do_export:
             os.makedirs(OUT, exist_ok=True)
             export([arm] + obs, os.path.join(OUT, "angler_%s.glb" % key))
+            save_joints(key, B)
             for o in obs:                                 # frees the plain names for the next body
                 o.name = "%s.%s" % (o.name, key)
         coll.hide_viewport = key != keys[0]

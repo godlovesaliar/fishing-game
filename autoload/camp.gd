@@ -33,7 +33,7 @@ var enabled := true
 var energy := 100.0               # 0..100
 var fullness := 80.0              # 0..100
 var well_fed_until := -1.0        # absolute game minute
-var food: Dictionary = {&"sandwich": 2, &"trail_mix": 2}   # food id -> count, in your pack
+var food: Dictionary = {&"sandwich": 1}   # food id -> count, in your pack (story mode starts with one sandwich)
 const PACK_FOOD := 6               # meals your pack holds; a cooler holds six more
 var camp_tile := Vector2i(-1, -1) # where the tent is pitched (-1 = no camp)
 ## Exactly where the tent stands (map tiles, INF = the old spot on its tile) and which

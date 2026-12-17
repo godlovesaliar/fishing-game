@@ -54,7 +54,7 @@ var show_rod := true
 var stowed := false
 var _stow_w := 0.0
 var stow_shift := Vector3.ZERO   # moved off the back by what's worn there (WornGear)
-const STOW_AT := Vector3(-0.14, -0.33, -0.16)
+const STOW_AT := Vector3(-0.14, -0.33, -0.125)
 const STOW_DIR := Vector3(0.40, 0.91, -0.02)
 
 # rod aim (radians) and its springs

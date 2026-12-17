@@ -818,8 +818,15 @@ func _animate_hooked(f: FishActor, m: Node3D, dt: float) -> void:
 			freq = 9.0
 			amp = 0.75                     # body curled hard
 			turn_rate = 3.0
+		FightLogic.Mode.CHARGE:
+			# swimming straight at you, line going slack
+			yaw_goal = toward
+			pitch_goal = fight.heading.y * 0.4
+			turn = sin(_t * 3.1 + id) * 0.25
+			freq = lerpf(10.0, 18.0, fresh)
+			amp = 0.5
 		_:
-			if fight.slipping:
+			if fight.slipping or fight.heading.x > 0.3:
 				# Pulling against the drag: it swims away and the line pulls it back.
 				yaw_goal = away
 				pitch_goal = sin(_t * 1.3 + id) * 0.1
@@ -937,11 +944,13 @@ func _drive_angler(dt: float) -> void:
 		tension = clampf(0.35 + uw.snag_tension, 0.0, 1.0)
 	if fighting and _angler_phase != UnderwaterView.Phase.FIGHT:
 		angler.hookset()
-	elif GameInput.rod_pressed() and working:
-		if fighting:
+	elif fighting:
+		# with a fish on the stick holds the rod (no twitches); the button bows to a jump
+		if Input.is_action_just_pressed("rod"):
 			angler.lower_rod()
-		else:
-			angler.twitch(_twitch_dir())
+	elif GameInput.rod_pressed() and working:
+		angler.twitch(_twitch_dir())
+	angler.fight_hold = uw.fight.rod if fighting else Vector2.ZERO
 	_angler_phase = phase
 	var shaking: bool = fighting and uw.fight.mode == FightLogic.Mode.SHAKE
 	angler.fish_tick(dt, reel, tension, to_global(target), fighting, shaking)

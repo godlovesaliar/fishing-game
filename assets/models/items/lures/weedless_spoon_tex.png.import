@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://p2ypfoyncxxf"
-path="res://.godot/imported/weedless_spoon_tex.png-0e11f29ff06fa12852dc5cc2f6dc25e3.ctex"
+path.s3tc="res://.godot/imported/weedless_spoon_tex.png-0e11f29ff06fa12852dc5cc2f6dc25e3.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "ffe8c2939e795f8dc7b6ed209b41a185"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/items/lures/weedless_spoon_tex.png"
-dest_files=["res://.godot/imported/weedless_spoon_tex.png-0e11f29ff06fa12852dc5cc2f6dc25e3.ctex"]
+dest_files=["res://.godot/imported/weedless_spoon_tex.png-0e11f29ff06fa12852dc5cc2f6dc25e3.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +41,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

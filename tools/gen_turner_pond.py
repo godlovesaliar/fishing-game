@@ -401,7 +401,7 @@ def add_content(grid, region):
     # choking the Shawmut Ave culvert
     SPOTS.append(("dumpster", 73.6, 144.2, 0.0))
     SPOTS.append(("axe_stump", 26.6, 168.5, 0.6))
-    SPOTS.append(("culvert_jam", 66.8, 132.6, 0.8))
+    SPOTS.append(("culvert_jam", 66.0, 134.5, 0.785))   # under the road, across the flow (Booker 2026-12-17)
 
 
 def main():

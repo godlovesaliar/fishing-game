@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bgggpy42if4j5"
-path="res://.godot/imported/smallmouth_bass_orm.png-cf34d4a4695d83c3707660011e3ca655.ctex"
+path.s3tc="res://.godot/imported/smallmouth_bass_orm.png-cf34d4a4695d83c3707660011e3ca655.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "96e8635ed7442893260ffa750f15b9c3"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/items/species/smallmouth_bass_orm.png"
-dest_files=["res://.godot/imported/smallmouth_bass_orm.png-cf34d4a4695d83c3707660011e3ca655.ctex"]
+dest_files=["res://.godot/imported/smallmouth_bass_orm.png-cf34d4a4695d83c3707660011e3ca655.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +41,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

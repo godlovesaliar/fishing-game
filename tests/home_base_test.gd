@@ -180,10 +180,22 @@ func _run() -> void:
 	var tree2: Vector2 = hb.tree_near.call(Vector2(57.0, 162.0), 5.0)
 	var n_felled: int = hb.felled.size()
 	p.position = (tree2 + Vector2(0.95, 0.0)) * 16.0
+	# chopping needs Square held the whole way: let go part way and nothing falls
+	Input.action_press("interact")
+	main._world_do({"kind": "tree", "id": "", "label": "Chop tree", "pos": tree2})
+	await create_timer(1.2).timeout
+	Input.action_release("interact")
+	await create_timer(0.2).timeout
+	_expect(p.busy_t <= 0.0 and am.state != "chore", "letting go of Square stops the chop")
+	await create_timer(3.5).timeout
+	_expect(hb.felled.size() == n_felled, "and the tree stays standing")
+	p.position = (tree2 + Vector2(0.95, 0.0)) * 16.0
+	Input.action_press("interact")
 	main._world_do({"kind": "tree", "id": "", "label": "Chop tree", "pos": tree2})
 	await create_timer(0.8).timeout
 	_expect((p.position / 16.0).distance_to(tree2) < 0.6 and hb.felled.size() == n_felled, "walks up to the tree and starts swinging (it's still standing)")
 	await create_timer(3.5).timeout
+	Input.action_release("interact")
 	_expect(hb.felled.size() == n_felled + 1, "the tree comes down on the last swing")
 
 	# save and load

@@ -102,6 +102,15 @@ static func _rel(n: Node3D, m: Node3D) -> Transform3D:
 # ------------------------------------------------------------ models
 
 static func model_for(res: Resource, model_id := "") -> Node3D:
+	if res is RodData and res.rod_type == "spincast":
+		# the princess rod has no model file: the same rod as in hand, laid along +X
+		var holder := Node3D.new()
+		var fr := FishingRod.make(res, load("res://data/reels/push_button.tres"), load("res://data/lines/mono_4.tres"))
+		fr.transform = Transform3D(Basis(Vector3(0, 0, 1), -PI / 2.0), Vector3(-(fr.butt + fr.length / 2.0), 0, 0))
+		holder.add_child(fr)
+		return holder
+	if res is ReelData and res.reel_type == "spincast":
+		return SpincastReel.make()
 	if res is ReelData:
 		# the same reel as on the rod and in the fight, with its spool full
 		var path := ReelView.MODEL_DIR + String(res.id) + ".glb"

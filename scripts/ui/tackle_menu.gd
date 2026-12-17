@@ -192,7 +192,7 @@ func _press() -> void:
 ## rewrites the note.
 func _update() -> void:
 	_note_lines.clear()
-	for id in GameState.owned_rods:
+	for id in GameState.rod_choices():
 		_note_lines.append(["rod", id])
 	if GameState.has_gear(&"wire_leader"):
 		_note_lines.append(["leader", &""])

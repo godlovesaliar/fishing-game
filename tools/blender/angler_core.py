@@ -177,26 +177,30 @@ def dq_skin(v, W, rigid):
 
 
 HAND_SIZE = 0.93         # hands against MakeHuman's own (its hands are large for a figure this small on screen)
-BACK = 0.035             # the whole body sits this far back, to split the gap between its shoulders and the Y Bot's
+BROAD = {"m": 1.20, "f": 1.06}     # collar bones against MakeHuman's own: how broad the shoulders are
+ARM_GIRTH = {"m": (1.08, 1.05), "f": (1.0, 1.0)}   # upper arm, forearm: thickness against MakeHuman's own
 
 
-def fit(base, v, rest):
-    """Poses a shaped mesh onto the Y Bot's rest skeleton: `rest` is bone -> head (metres).
-    The trunk, neck and head keep MakeHuman's own shape and posture: the body is only
-    scaled as a whole, so its shoulders stand at the Y Bot's height over the Y Bot's hips
-    (forcing its spine onto the Y Bot's slouched one gave a hollow chest, a hump and a
-    forward neck). The legs and arms are stretched to the Y Bot's lengths, turned to
-    point the way its bones do and moved to its joints, blended with dual quaternions
-    so the shoulders, which turn from arms-down to a T-pose, keep their volume. The
-    hands keep their natural size instead of growing to the Y Bot's long fingers."""
+def fit(base, v, rest, sex="m"):
+    """Poses a shaped mesh for the Y Bot's animations: `rest` is bone -> head (metres) of
+    the Y Bot's rest skeleton. Returns (vertices, joints): where each bone's head ends up.
+
+    The body is never bent to the Y Bot's skeleton (its spine slouches: shoulders well
+    behind the hips, head forward again; a body forced onto that came out hollow-chested
+    with a long forward neck). Instead the game moves the skeleton's joints to this
+    body's (scripts/iso/angler_model.gd reads them from joints.json); the animations
+    only turn bones, so they play the same. So: the body stands as MakeHuman shaped it,
+    scaled so its shoulders are at the Y Bot's height over the Y Bot's hips; each arm
+    and leg bone is stretched to the Y Bot's length and turned to point the way the Y
+    Bot's does (arms out in a T, blended with dual quaternions so the shoulders keep
+    their volume), hanging from the body's own joints; the collar bones are lengthened
+    a little (BROAD); the hands keep their natural size."""
     v = v.copy()
     J = {b: h for b, (h, t) in base.joints(v).items()}
     Y = {b: np.array(rest[b]) for b in J}
     arm = 0.5 * (J[P + "LeftArm"] + J[P + "RightArm"])
     s = (Y[P + "LeftArm"][2] - Y[P + "Hips"][2]) / (arm[2] - J[P + "Hips"][2])
     move = Y[P + "Hips"] - J[P + "Hips"] * s
-    move[0] = 0.0
-    move[1] = BACK - 0.5 * s * (arm[1] + J[P + "Hips"][1])
     v = v * s + move
     J = {b: h * s + move for b, h in J.items()}
     S, J2, Rb, To = {}, {}, {}, {}
@@ -219,10 +223,14 @@ def fit(base, v, rest):
             J2[b] = J[b]
         short, key, cb = info(b)
         in_hand = "Hand" in key
-        if short in UPRIGHT:                               # the trunk and head stay as they are
-            S[b], Rb[b], To[b] = np.eye(3), np.eye(3), J2[b]
-            return
-        if cb is None:
+        if key == "Shoulder":                              # collar bones: longer, not turned
+            d = J[cb] - J[b]
+            d[1] = d[2] = 0.0
+            d /= np.linalg.norm(d)
+            S[b], Rb[b] = np.eye(3) + (BROAD[sex] - 1.0) * np.outer(d, d), np.eye(3)
+        elif short in UPRIGHT:                             # the trunk and head stay as they are
+            S[b], Rb[b] = np.eye(3), np.eye(3)
+        elif cb is None:
             S[b], Rb[b] = S[parent], Rb[parent]
         else:
             dj, dy = J[cb] - J[b], Y[cb] - Y[b]
@@ -231,12 +239,13 @@ def fit(base, v, rest):
             if in_hand:
                 S[b] = np.eye(3) * (HAND_SIZE / s)
             else:
-                S[b] = np.eye(3) + (ly / lj - 1.0) * np.outer(d, d)
+                g = {"Arm": ARM_GIRTH[sex][0], "ForeArm": ARM_GIRTH[sex][1]}.get(key, 1.0)
+                S[b] = np.eye(3) * g + (ly / lj - g) * np.outer(d, d)
             Rb[b] = _rot_between(dj, dy)
-        if cb is None or (in_hand and key != "Hand"):      # fingers hang off the hand, not off the Y Bot's longer ones
-            To[b] = To[parent] + Rb[parent] @ (J2[b] - J2[parent])
-        else:
-            To[b] = Y[b]
+        # every joint hangs from its parent's, so nothing is pulled toward the Y Bot's own proportions
+        To[b] = To[parent] + Rb[parent] @ (J2[b] - J2[parent]) if parent else J2[b]
+        if key == "UpLeg":
+            To[b][2] = Y[b][2]                             # (the legs are the Y Bot's length, so this puts the soles on the ground)
 
     for b in base.bones:
         visit(b)
@@ -252,7 +261,8 @@ def fit(base, v, rest):
     rigid = [(Rb[b], To[b] - Rb[b] @ J2[b]) for b in base.bones]
     out = dq_skin(v1, base.w, rigid)
     out[none] = v1[none]
-    return out
+    joints = {b: To[b] for b in base.bones}
+    return out, joints
 
 
 def ybot_rest(path):

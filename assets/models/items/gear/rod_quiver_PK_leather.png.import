@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b2pevakgpt6fh"
-path="res://.godot/imported/rod_quiver_PK_leather.png-427b56a12037fba5cbefa149ac6a636f.ctex"
+path.s3tc="res://.godot/imported/rod_quiver_PK_leather.png-427b56a12037fba5cbefa149ac6a636f.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "cf3b1c0f124bcfefa21793c66775ae18"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/items/gear/rod_quiver_PK_leather.png"
-dest_files=["res://.godot/imported/rod_quiver_PK_leather.png-427b56a12037fba5cbefa149ac6a636f.ctex"]
+dest_files=["res://.godot/imported/rod_quiver_PK_leather.png-427b56a12037fba5cbefa149ac6a636f.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +41,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

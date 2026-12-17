@@ -14,6 +14,7 @@ func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(shots_dir))
 	var clock = root.get_node("WorldClock")
 	clock.season = 1
+	clock.season_override = clock.season   # (main.gd keeps the season to the calendar otherwise)
 	var main = load("res://scenes/main/main.tscn").instantiate()
 	root.add_child(main)
 	clock.set_weather(&"sunny")

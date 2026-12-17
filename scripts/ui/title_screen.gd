@@ -118,6 +118,7 @@ func show_page(p: String, remember := true) -> void:
 			]
 		"free":
 			heading = "Free Fish"
+			rows.append(["Season", func(): _change("season", 1), WorldClock.SEASON_NAMES[GameState.free_season], "season"])
 			for lk in lakes:
 				var id: String = lk[0]
 				rows.append([lk[1], func(): _choose("free", id)])
@@ -305,6 +306,8 @@ func _change(key: String, dir: int) -> void:
 			Settings.rumble = not Settings.rumble
 			if Settings.rumble:
 				PadFX.rumble(0.3, 0.2, 0.15)
+		"season":
+			GameState.free_season = posmod(GameState.free_season + dir, 4)
 	Settings.apply()
 	Settings.save_settings()
 	var f := get_viewport().gui_get_focus_owner()
@@ -335,7 +338,7 @@ func _input(event: InputEvent) -> void:
 		if dir != 0:
 			get_viewport().set_input_as_handled()
 			var key: String = f.get_meta("opt")
-			if key == "volume":
+			if key == "volume" or key == "season":
 				_change(key, dir)
 			else:
 				_change(key, 1)

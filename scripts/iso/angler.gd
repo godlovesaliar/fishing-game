@@ -78,8 +78,10 @@ var state := ""
 var _action_t := 0.0
 var show_rod := true
 var worn := {}          # gear over the saved look (see restyle)
-## The rod slung across the back instead of in the hand. With auto_stow the angler
-## decides (see _process); turn that off to set it yourself with set_rod_stowed().
+## The rod slung across the back instead of in the hand: the player's choice (Square,
+## set from Player.rod_stowed). With auto_stow it also comes out to fish and cast, and
+## goes on the back while the hands are busy (a chore, the tiller, the paddle), then
+## comes back (see _process). Turn that off to set it yourself with set_rod_stowed().
 var rod_stowed := true
 var auto_stow := true
 var back_mount: BoneAttachment3D      # on the upper spine, for anything else carried on the back
@@ -101,11 +103,19 @@ var _queue: Array = []   # [clip, speed] to play when the current action ends
 ## whatever the arm is doing (the angler faces +Z).
 const CARRY_DIR := Vector3(0.0, 0.3, 1.0)
 var _hold_top := false
+var _hold_release := false   # rod held forward at the release point while the lure flies
+## Wind-up speed while aiming: the rod is cocked back in about half a second.
+const AIM_SPEED := 3.0
+## Forward swing speed after the button is let go.
+const SWING_SPEED := 2.2
 ## Fishing aim (radians) for each moment of the retrieve and the fight.
 const AIM_WAIT := Vector2(deg_to_rad(24.0), deg_to_rad(14.0))      # pitch, yaw: rod out over the water
 const AIM_FIGHT := Vector2(deg_to_rad(52.0), deg_to_rad(10.0))
 const AIM_HOOKSET := Vector2(deg_to_rad(78.0), deg_to_rad(-6.0))
 const AIM_BOW := Vector2(deg_to_rad(-4.0), deg_to_rad(12.0))      # bowing to a jumping fish
+## Where the player holds the rod with a fish on (FightLogic.rod): x + swept back
+## over the shoulder / - pointed at the fish, y + held high / - held low and out to the side.
+var fight_hold := Vector2.ZERO
 var _hookset_t := 0.0
 var _bow_t := 0.0
 var _pump := 0.0
@@ -392,17 +402,33 @@ func locomote(pace: float, holding_rod: bool, jogging := false) -> void:
 ## Aiming: the back cast plays up to the top and holds there, rod cocked.
 func aim() -> void:
 	if state != "cast" or _hold_top == false:
-		play("cast", 0.15)
+		play("cast", 0.15, AIM_SPEED)
+		anim.speed_scale = AIM_SPEED
 		_hold_top = true
+		_hold_release = false
 
 
 ## Release: the forward swing and follow-through, then holding the rod.
+## The rod stops at the release point and holds there until follow_through().
 func release() -> void:
 	if state != "cast":
 		play("cast", 0.1)
 		anim.seek(CAST_TOP, true)
 	_hold_top = false
-	anim.speed_scale = 1.5
+	_hold_release = true
+	anim.speed_scale = SWING_SPEED
+
+
+## True once the forward swing has reached the release point (the lure can go).
+func at_release_point() -> bool:
+	return state != "cast" or (not _hold_top and anim.current_animation_position >= CAST_RELEASE)
+
+
+## The lure has landed: finish the follow-through, then hold the rod.
+func follow_through() -> void:
+	if state == "cast" and _hold_release:
+		_hold_release = false
+		anim.speed_scale = 1.5
 
 
 ## A game action (dig, pull, cook, land): one of its clips plays through once, a
@@ -444,6 +470,16 @@ func busy() -> bool:
 	return _action_t > 0.0
 
 
+## Stops a chore part way (Square let go mid-chop): straight back to standing.
+func cancel_chore() -> void:
+	if state != "chore":
+		return
+	_action_t = 0.0
+	_queue.clear()
+	pose.chore_len = minf(pose.chore_len, pose.chore_t + 0.25)   # (eases the arms down)
+	play("idle", 0.25)
+
+
 func _process(dt: float) -> void:
 	if _action_t > 0.0:
 		_action_t -= dt
@@ -458,14 +494,15 @@ func _process(dt: float) -> void:
 	pose.carry_dir = CARRY_DIR
 	pose.two_hands = state == "cast"
 	pose.sit_target = 1.0 if seated else 0.0
-	# the rod is in hand to fish (and stays there while standing or walking about after);
-	# breaking into a jog, a chore, the tiller or the paddle slings it on the back
+	# the rod is wherever the player put it (Square). Fishing and casting have it in
+	# hand; a chore, the tiller or the paddle sling it on the back only while they last
 	if auto_stow:
 		if fishing or state in ["cast", "hold"]:
-			rod_stowed = false
-		elif state in ["jog", "chore", "dig", "pull", "pick", "plant", "cabinet", "drive", "paddle"]:
-			rod_stowed = true
-	pose.stowed = rod_stowed
+			pose.stowed = false
+		else:
+			pose.stowed = rod_stowed or state in ["chore", "dig", "pull", "pick", "plant", "cabinet", "drive", "paddle"]
+	else:
+		pose.stowed = rod_stowed
 	pose.show_rod = show_rod and not (state in ["land", "sleep_a", "wake_a", "sleep_b", "wake_b"])
 	# the aimed fishing pose takes over from the clip while holding the rod (not mid-cast)
 	var aiming := (fishing or state == "hold") and state != "cast"
@@ -481,6 +518,9 @@ func _process(dt: float) -> void:
 		var t := anim.current_animation_position
 		if _hold_top and t >= CAST_TOP:
 			anim.seek(CAST_TOP, true)
+			anim.speed_scale = 0.0
+		elif _hold_release and t >= CAST_RELEASE:
+			anim.seek(CAST_RELEASE, true)
 			anim.speed_scale = 0.0
 		elif not _hold_top and t >= CAST_DONE:
 			play("hold", 0.4)
@@ -519,7 +559,13 @@ func fish_tick(dt: float, reel: float, tension: float, line_to: Vector3, fight: 
 		# heavier load: rod higher, leaning back; reeling hard on a heavy fish pumps the rod
 		aim.x += tension * deg_to_rad(10.0)
 		lean = deg_to_rad(4.0) + tension * deg_to_rad(12.0)
-		if reel > 0.2 and tension > 0.45:
+		# the held rod: same angle the side view's rod dial shows (UnderwaterView.rod_dial_angle),
+		# held low it also swings out to the side; leaning back into a high rod
+		var held := fight_hold.length() > 0.1
+		aim.x = UnderwaterView.rod_dial_angle(fight_hold) + tension * deg_to_rad(8.0)
+		aim.y += maxf(-fight_hold.y, 0.0) * deg_to_rad(40.0)
+		lean += maxf(fight_hold.y, 0.0) * deg_to_rad(8.0) + maxf(fight_hold.x, 0.0) * deg_to_rad(10.0)
+		if reel > 0.2 and tension > 0.45 and not held:
 			_pump += dt * 1.6
 			aim.x += sin(_pump) * deg_to_rad(9.0)
 		if shaking:

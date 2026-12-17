@@ -24,6 +24,7 @@ func _run() -> void:
 	var clock = root.get_node("WorldClock")
 	for season in seasons:
 		clock.season = season
+		clock.season_override = clock.season   # (main.gd keeps the season to the calendar otherwise)
 		var main = load("res://scenes/main/main.tscn").instantiate()
 		root.add_child(main)
 		clock.set_weather(&"sunny")

@@ -4,6 +4,7 @@ extends Node
 signal hour_changed(hour: int)
 signal weather_changed(weather: StringName)
 signal day_changed(day: int)
+signal season_changed(season: int)
 
 const MINUTES_PER_SECOND := 0.5   # walking about: one in-game day = 48 real minutes
 ## While fishing (cast, retrieve, fight) the clock slows further, so a slow twitching
@@ -15,7 +16,15 @@ const WEATHER_NAMES := {"sunny": "Sunny", "overcast": "Overcast", "rain": "Light
 var fishing := false   # set by main while the fishing view is up
 var day: int = 1
 var minutes: float = 6.0 * 60.0
-var season: int = 1   # summer for the slice
+## The season turns every DAYS_PER_SEASON in-game days, starting from START_SEASON on
+## day 1 (0 spring, 1 summer, 2 fall, 3 winter). Tune these two to taste.
+const DAYS_PER_SEASON := 10
+const START_SEASON := 0
+## Free Fish picks one season and keeps it (-1: follow the calendar).
+var season_override := -1
+## The season the world is in now. It follows the calendar (season_for_day) but only
+## changes at a sleep or a load (main.gd), when the world can be redrawn in its colors.
+var season: int = START_SEASON
 var weather: StringName = &"overcast"
 var paused: bool = false
 var weather_table: Dictionary = {"sunny": 3.0, "overcast": 2.0, "rain": 1.0, "cold_front": 0.7, "foggy": 0.8}
@@ -63,6 +72,27 @@ func advance(mins: float) -> void:
 	if h != _last_hour:
 		_last_hour = h
 		hour_changed.emit(h)
+
+
+## The calendar's season on a given day (or Free Fish's pick).
+func season_for_day(d: int) -> int:
+	if season_override >= 0:
+		return season_override % 4
+	return (START_SEASON + maxi(d - 1, 0) / DAYS_PER_SEASON) % 4
+
+
+## Brings `season` up to the calendar. Returns true if it changed.
+func sync_season() -> bool:
+	var s := season_for_day(day)
+	if s == season:
+		return false
+	season = s
+	season_changed.emit(s)
+	return true
+
+
+func season_text() -> String:
+	return SEASON_NAMES[season % 4]
 
 
 func hour() -> float:

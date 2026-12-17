@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dtsie1o8pap35"
-path="res://.godot/imported/rod_quiver_PK_canvas.png-3f55781475b5aefb01caae64bcded87e.ctex"
+path.s3tc="res://.godot/imported/rod_quiver_PK_canvas.png-3f55781475b5aefb01caae64bcded87e.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "a5cb029b8e5b130abbf3f764dcbd6c37"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/items/gear/rod_quiver_PK_canvas.png"
-dest_files=["res://.godot/imported/rod_quiver_PK_canvas.png-3f55781475b5aefb01caae64bcded87e.ctex"]
+dest_files=["res://.godot/imported/rod_quiver_PK_canvas.png-3f55781475b5aefb01caae64bcded87e.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +41,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

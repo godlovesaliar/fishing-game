@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dribox78fu4lo"
-path="res://.godot/imported/banded_sunfish_tex.png-e6c0f8922a3f8cf5343af42fb213ec28.ctex"
+path.s3tc="res://.godot/imported/banded_sunfish_tex.png-e6c0f8922a3f8cf5343af42fb213ec28.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "68ee70196c543877e5c3244d8bb60929"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/items/species/banded_sunfish_tex.png"
-dest_files=["res://.godot/imported/banded_sunfish_tex.png-e6c0f8922a3f8cf5343af42fb213ec28.ctex"]
+dest_files=["res://.godot/imported/banded_sunfish_tex.png-e6c0f8922a3f8cf5343af42fb213ec28.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +41,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

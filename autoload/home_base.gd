@@ -107,6 +107,7 @@ var water_junk_total := 0
 var axe_pos := Vector2.INF
 var dumpster_pos := Vector2.INF
 var culvert_pos := Vector2.INF
+var culvert_yaw := 0.785   # the jam lies along the flow through the pipe (radians)
 var premade_rings: Array = []   # Vector2i: the island's old fire ring
 ## Set by the 3D world: nearest standing tree to a point (Vector2.INF if none within
 ## reach), and cutting one down.
@@ -141,6 +142,8 @@ func setup(m: LakeMap) -> void:
 			axe_pos = sp.pos
 		elif kind == "culvert_jam":
 			culvert_pos = sp.pos
+			if (sp.args as PackedFloat32Array).size() > 0:
+				culvert_yaw = sp.args[0]
 	# stones: along the shore and on sand, a few piles in every stretch; fixed, so a
 	# pile you took stays gone
 	var rng := RandomNumberGenerator.new()
@@ -623,7 +626,7 @@ func chop(at: Vector2, from := Vector2.INF) -> bool:
 func clear_culvert() -> void:
 	culvert_clear = true
 	add("sticks", 4)
-	_drop("log", culvert_pos + Vector2(-1.4, 1.0))
+	_drop("log", culvert_pos + Vector2(1.2, 1.2))   # pulled out onto the road
 	WorldClock.advance(CULVERT_MIN)
 	Camp.drain(12.0)
 	Camp.acted.emit("chop")

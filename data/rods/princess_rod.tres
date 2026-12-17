@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="RodData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/rod_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"princess_rod"
+display_name = "Princess Rod"
+description = "[Booker: description of the pink push-button princess rod you start with]"
+rod_type = "spincast"
+price = 0
+sold = false
+story_only = true
+power = 0.2
+cast_distance_px = 85.0
+lure_weight_min_oz = 0.12
+lure_weight_max_oz = 0.4
+reel_speed = 1.1
+sensitivity = 0.35

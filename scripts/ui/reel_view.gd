@@ -25,6 +25,7 @@ var _shown_out := 0.0
 var _vp: SubViewport
 var _cam: Camera3D
 var _spinning := true
+var _spincast := false       # the push-button reel (SpincastReel), seen through its cover
 var _parts := {}
 var _crank := 0.0            # handle angle
 var _spool := 0.0            # spool angle (spins back when line goes out)
@@ -43,7 +44,7 @@ static func make(reel: ReelData, line: LineData, px: Vector2) -> ReelView:
 static func capacity_for(reel: ReelData, line: LineData) -> float:
 	# (game scale, not tackle-shop scale: a long cast on the pond is ~25 m, and that has
 	# to show plainly on the spool)
-	var base := 60.0 if reel == null or reel.reel_type == "spinning" else 48.0
+	var base := 60.0 if reel == null or reel.reel_type == "spinning" else (30.0 if reel.reel_type == "spincast" else 48.0)
 	var lb := line.strength_lb if line else 6.0
 	var k := pow(6.0 / maxf(lb, 1.0), 0.35)
 	if line and line.line_type == "braid":
@@ -56,6 +57,7 @@ func _build(reel: ReelData, line: LineData) -> void:
 	expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	stretch_mode = TextureRect.STRETCH_SCALE
 	_spinning = reel == null or reel.reel_type == "spinning"
+	_spincast = reel != null and reel.reel_type == "spincast"
 	capacity_m = capacity_for(reel, line)
 	spooled_m = capacity_m
 	_vp = SubViewport.new()
@@ -81,7 +83,11 @@ func _build(reel: ReelData, line: LineData) -> void:
 	var path := MODEL_DIR + id + ".glb"
 	if not ResourceLoader.exists(path):
 		path = MODEL_DIR + ("basic_spinning" if _spinning else "basic_baitcast") + ".glb"
-	var scn := (load(path) as PackedScene).instantiate() as Node3D
+	var scn: Node3D
+	if _spincast:
+		scn = SpincastReel.make(LINE_COLORS.get(line.line_type, Color("d8dcc8")) if line else Color("d8dcc8"), true)
+	else:
+		scn = (load(path) as PackedScene).instantiate() as Node3D
 	_vp.add_child(scn)
 	for n in scn.find_children("*", "MeshInstance3D", true, false):
 		_parts[String(n.name)] = n
@@ -95,7 +101,10 @@ func _build(reel: ReelData, line: LineData) -> void:
 	_cam.near = 0.01
 	_cam.far = 5.0
 	_vp.add_child(_cam)
-	if _spinning:
+	if _spincast:
+		# from the crank side, a little in front and above: the line shows through the cover
+		_cam.look_at_from_position(Vector3(0.16, 0.13, -0.24), Vector3(0.008, 0.036, -0.006))
+	elif _spinning:
 		# from the handle side, a little in front and below: the line's height shows
 		# against the spool's lip
 		_cam.look_at_from_position(Vector3(0.15, -0.05, 0.34), Vector3(0.014, 0.024, 0.0))
@@ -114,8 +123,8 @@ func _process(dt: float) -> void:
 
 ## `delta_m`: line that went out (+) or came in (-) since the last frame.
 func _apply(delta_m: float) -> void:
-	var r_arbor := SPIN_ARBOR if _spinning else CAST_ARBOR
-	var r_lip := SPIN_LIP if _spinning else CAST_LIP
+	var r_arbor := SpincastReel.ARBOR if _spincast else (SPIN_ARBOR if _spinning else CAST_ARBOR)
+	var r_lip := SpincastReel.LIP if _spincast else (SPIN_LIP if _spinning else CAST_LIP)
 	var on_reel := clampf(spooled_m - _shown_out, 0.0, capacity_m)
 	# (cubed rather than true to line volume, which hardly moves near full: the first
 	# metres off a full spool take a big, plain bite, so a long cast reads at a glance)
@@ -124,7 +133,7 @@ func _apply(delta_m: float) -> void:
 	if _parts.has("Line"):
 		var ln: MeshInstance3D = _parts["Line"]
 		ln.visible = on_reel > 0.05
-		ln.scale = Vector3(1, r, r) if _spinning else Vector3(r, r, 1)
+		ln.scale = Vector3(1, r, r) if (_spinning or _spincast) else Vector3(r, r, 1)
 	# turning: a metre of line is about 1 / (2 pi r) turns of the spool
 	var turns := delta_m / (TAU * maxf(r, 0.005))
 	if delta_m < 0.0:
@@ -133,7 +142,12 @@ func _apply(delta_m: float) -> void:
 			_spool += turns * TAU
 	else:
 		_spool += turns * TAU
-	if _spinning:
+	if _spincast:
+		_set_rot("Spool", Vector3(_spool, 0, 0))
+		_set_rot("Line", Vector3(_spool, 0, 0))
+		_set_rot("Handle", Vector3(0, 0, _crank))
+		_set_rot("Drag", Vector3(0, 0, -drag * 3.0))
+	elif _spinning:
 		_set_rot("Rotor", Vector3(-_crank * 5.0, 0, 0))
 		_set_rot("Spool", Vector3(_spool, 0, 0))
 		_set_rot("Handle", Vector3(0, 0, _crank))

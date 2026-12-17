@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://vs1k1ih5oa5a"
-path="res://.godot/imported/basic_spinning_tex.png-266e2014f6a1d668b0ad2028247c333d.ctex"
+path.s3tc="res://.godot/imported/basic_spinning_tex.png-266e2014f6a1d668b0ad2028247c333d.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "2d8a24507ed1808c800d2ac77f90a753"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/items/reels/basic_spinning_tex.png"
-dest_files=["res://.godot/imported/basic_spinning_tex.png-266e2014f6a1d668b0ad2028247c333d.ctex"]
+dest_files=["res://.godot/imported/basic_spinning_tex.png-266e2014f6a1d668b0ad2028247c333d.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +41,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

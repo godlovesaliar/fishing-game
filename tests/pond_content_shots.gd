@@ -17,6 +17,7 @@ func _run() -> void:
 	var clock = root.get_node("WorldClock")
 	if OS.get_environment("POND_SEASON") != "":
 		clock.season = int(OS.get_environment("POND_SEASON"))
+		clock.season_override = clock.season   # (main.gd keeps the season to the calendar otherwise)
 	var gs = root.get_node_or_null("GameState")
 	if gs and "show_title" in gs:
 		gs.show_title = false

@@ -5,7 +5,7 @@ extends Resource
 @export var id: StringName
 @export var display_name: String = ""
 @export_multiline var description: String = ""
-@export_enum("spinning", "baitcaster") var reel_type: String = "spinning"
+@export_enum("spinning", "baitcaster", "spincast") var reel_type: String = "spinning"
 @export var price: int = 40
 ## Multiplies the rod's retrieve speed (gear ratio).
 @export var retrieve_mult: float = 1.0

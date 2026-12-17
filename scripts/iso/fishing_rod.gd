@@ -20,6 +20,9 @@ const RODS := {
 	"medium_spinning": [2.03, Color(0.12, 0.12, 0.13), Color(0.72, 0.16, 0.13), "cork"],
 	"mh_baitcaster": [2.13, Color(0.22, 0.22, 0.25), Color(0.82, 0.64, 0.24), "foam"],
 	"heavy_baitcaster": [2.18, Color(0.38, 0.10, 0.10), Color(0.10, 0.10, 0.10), "foam"],
+	# the kids' push-button combo story mode starts with: a short pink stick, a moulded
+	# plastic pistol grip with stars and hearts on it, and a spincast reel (SpincastReel)
+	"princess_rod": [1.15, Color(0.97, 0.56, 0.76), Color(0.62, 0.26, 0.62), "kids"],
 }
 const REEL_DIR := "res://assets/models/reels/"
 const LINE_COLORS := {"mono": Color("d8dcc8"), "fluorocarbon": Color("c9d6d4"), "braid": Color("56704a")}
@@ -36,6 +39,10 @@ const SPIN_DROP := 0.113     # rod axis above the spinning reel's origin
 const CAST_LIFT := 0.047     # rod axis below the baitcaster's origin
 
 var spinning := true
+var spincast := false        # a push-button reel on top (kids' combo); `spinning` is false then
+var button: Node3D           # spincast: the thumb button (pressed through the cast)
+var button_press := 0.0      # 0 up .. 1 held down
+var _angler: Node            # who holds this rod (to know when the thumb is on the button)
 var length := 2.03
 var butt := -0.30            # y of the butt cap
 var blank_start := 0.18      # y where the bare blank leaves the fore grip
@@ -67,14 +74,21 @@ static func make(rod: RodData, reel_d: ReelData, line: LineData) -> FishingRod:
 func build(rod: RodData, reel_d: ReelData, line: LineData) -> void:
 	var id := String(rod.id) if rod else "medium_spinning"
 	spinning = rod == null or rod.rod_type == "spinning"
-	var spec: Array = RODS.get(id, RODS["mh_baitcaster" if not spinning else "medium_spinning"])
+	spincast = rod != null and rod.rod_type == "spincast"
+	var spec: Array = RODS.get(id, RODS["princess_rod" if spincast else ("mh_baitcaster" if not spinning else "medium_spinning")])
 	length = spec[0]
 	if line:
 		line_color = LINE_COLORS.get(line.line_type, line_color)
 	var reel_id := String(reel_d.id) if reel_d and (reel_d.reel_type == "spinning") == spinning else ("basic_spinning" if spinning else "basic_baitcast")
-	_build_handle(spec[3] == "cork", spec[2])
+	if spincast:
+		_build_kids_handle(spec[1], spec[2])
+	else:
+		_build_handle(spec[3] == "cork", spec[2])
 	_build_blank(spec[1], spec[2], rod.power if rod else 0.5)
-	_build_reel(reel_id)
+	if spincast:
+		_build_spincast_reel()
+	else:
+		_build_reel(reel_id)
 	line_mesh = ImmediateMesh.new()
 	var lm := MeshInstance3D.new()
 	lm.mesh = line_mesh
@@ -122,6 +136,8 @@ func set_crank(angle: float) -> void:
 		handle.transform = _handle_rest * Transform3D(Basis(Vector3(0, 0, 1), -angle), Vector3.ZERO)
 	if rotor:
 		rotor.basis = Basis(Vector3.RIGHT, angle * 5.2)
+	elif spincast:
+		pass   # (the spool is under the cover)
 	elif spool:
 		spool.basis = Basis(Vector3(0, 0, 1), -angle * 6.3)
 
@@ -136,8 +152,30 @@ func handle_axis() -> Vector3:
 	return Vector3(-1, 0, 0)
 
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
+	if spincast:
+		# the thumb holds the button down from the back cast until the release point, then
+		# lets go and the line flies (the angler doesn't know about buttons: we ask it)
+		var down := false
+		var a := _holder()
+		if a and String(a.get("state")) == "cast" and a.has_method("at_release_point"):
+			down = not a.call("at_release_point")
+		button_press = move_toward(button_press, 1.0 if down else 0.0, dt * (14.0 if down else 9.0))
+		if reel:
+			SpincastReel.press(reel, button_press)
 	_update_line()
+
+
+func _holder() -> Node:
+	if _angler == null or not is_instance_valid(_angler):
+		_angler = null
+		var p := get_parent()
+		while p:
+			if p.has_method("at_release_point"):
+				_angler = p
+				break
+			p = p.get_parent()
+	return _angler
 
 
 # ------------------------------------------------------------ building
@@ -240,8 +278,8 @@ func _build_blank(blank_c: Color, wrap_c: Color, power: float) -> void:
 		total += w
 	for i in SEGMENTS:
 		_weights[i] /= total
-	var r_base := 0.0074 + 0.0012 * power
-	var r_tip := 0.0016
+	var r_base := (0.0085 if spincast else 0.0074) + 0.0012 * power
+	var r_tip := 0.0026 if spincast else 0.0016
 	var parent: Node3D = self
 	var start_y := blank_start
 	for i in SEGMENTS:
@@ -260,7 +298,9 @@ func _build_blank(blank_c: Color, wrap_c: Color, power: float) -> void:
 	parent.add_child(tip)
 	# guides: fraction up the blank, ring radius, height of the ring centre off the blank
 	var g: Array
-	if spinning:
+	if spincast:
+		g = [[0.30, 0.0060, 0.014], [0.62, 0.0050, 0.012], [0.88, 0.0042, 0.010]]
+	elif spinning:
 		g = [[0.13, 0.017, 0.050], [0.28, 0.011, 0.032], [0.43, 0.0075, 0.021], [0.57, 0.0058, 0.016],
 			[0.70, 0.0050, 0.013], [0.82, 0.0044, 0.011], [0.92, 0.0040, 0.009]]
 	else:
@@ -366,6 +406,56 @@ func _build_reel(reel_id: String) -> void:
 	knob.position = SPIN_KNOB if spinning else CAST_KNOB
 	handle.add_child(knob)
 	_spool_out = Vector3(0, 0.066, -SPIN_DROP + 0.021) if spinning else Vector3(0, 0.035 + 0.036, CAST_LIFT - 0.002)
+
+
+## The kids' grip: one piece of moulded pink plastic, a pistol grip with a finger hook
+## under the reel and a fat end knob, with stars and hearts on its sides.
+func _build_kids_handle(pink: Color, accent: Color) -> void:
+	butt = -0.26
+	var deep := pink.darkened(0.18)
+	_mesh_node(self, [
+		[accent, 0.5, 0.0, func(st):
+			_tube(st, butt, butt + 0.022, 0.0175, 0.0185, 14)          # the end knob
+			_tube(st, 0.07, 0.085, 0.0150, 0.0120, 12)],               # the collar where the blank goes in
+		[pink, 0.55, 0.0, func(st):
+			_tube(st, butt + 0.022, -0.17, 0.0170, 0.0160, 14)
+			_tube(st, -0.17, -0.05, 0.0160, 0.0150, 14)
+			_tube(st, -0.05, 0.07, 0.0150, 0.0145, 14)],               # the reel seat, all one moulding
+		[deep, 0.6, 0.0, func(st):
+			# the finger hook under the reel, for the rod hand's index finger
+			_tube(st, -0.045, -0.012, 0.0055, 0.0050, 8, 0.0, -0.024)
+			_tube(st, -0.035, -0.020, 0.0090, 0.0060, 8, 0.0, -0.016)
+			# moulded ribs along the grip
+			for k in 4:
+				var y := butt + 0.045 + k * 0.035
+				_tube(st, y, y + 0.006, 0.0172, 0.0168, 14)],
+	])
+	# stickers along both sides of the grip
+	var stickers := [["star", -0.20, Color(0.99, 0.82, 0.30)], ["heart", -0.155, Color(0.52, 0.80, 0.94)],
+		["star", -0.11, Color(0.98, 0.98, 0.98)], ["heart", -0.07, Color(0.84, 0.25, 0.53)]]
+	for side in [-1.0, 1.0]:
+		for s in stickers:
+			var r := 0.0165
+			SpincastReel._decal(self, s[0], Vector3(side * r, s[1], 0.003 * side), Vector3(side, 0, 0), 0.0062 if s[0] == "star" else 0.0052, s[2])
+	blank_start = 0.085
+
+
+## The push-button reel (SpincastReel) on top of the grip, crank on the left.
+func _build_spincast_reel() -> void:
+	reel = SpincastReel.make(line_color)
+	reel.name = "Reel"
+	add_child(reel)
+	# reel frame: +X toward the tip, +Y up off the rod, +Z its right (as the reel models)
+	var seat_top := 0.0145
+	reel.transform = Transform3D(Basis(Vector3(0, 1, 0), Vector3(0, 0, 1), Vector3(1, 0, 0)), Vector3(0, 0.0, seat_top))
+	handle = reel.find_child("Handle", true, false) as Node3D
+	spool = reel.find_child("Spool", true, false) as Node3D
+	button = reel.find_child("Button", true, false) as Node3D
+	_handle_rest = handle.transform
+	knob = Marker3D.new()
+	knob.position = SpincastReel.KNOB
+	handle.add_child(knob)
+	_spool_out = reel.transform * SpincastReel.EYELET
 
 
 # ------------------------------------------------------------ line

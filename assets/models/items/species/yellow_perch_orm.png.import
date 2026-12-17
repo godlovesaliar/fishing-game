@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b23i0ggc0u3fu"
-path="res://.godot/imported/yellow_perch_orm.png-8f89b6b7152c1f0c5d80095279c45225.ctex"
+path.s3tc="res://.godot/imported/yellow_perch_orm.png-8f89b6b7152c1f0c5d80095279c45225.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "76a46037e15cea673e4bc459e60003d7"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/items/species/yellow_perch_orm.png"
-dest_files=["res://.godot/imported/yellow_perch_orm.png-8f89b6b7152c1f0c5d80095279c45225.ctex"]
+dest_files=["res://.godot/imported/yellow_perch_orm.png-8f89b6b7152c1f0c5d80095279c45225.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +41,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

@@ -10,7 +10,9 @@ signal worn_changed
 const SAVE_PATH := "user://save.json"
 ## Tests run with their own save so they never touch the player's.
 var save_path := "user://test_save.json" if OS.get_cmdline_args().has("-s") or OS.get_cmdline_args().has("--script") else SAVE_PATH
-const START_CASH := 40
+## Story mode starts with what's left of a $20 bill after buying the land for $13
+## (Booker's story), a sandwich, one worm and a kids' princess rod.
+const START_CASH := 7
 ## The main menu shows when the game starts (and after "Main menu" in the pause
 ## menu); never in the headless tests.
 var _is_test: bool = OS.get_cmdline_args().has("-s") or OS.get_cmdline_args().has("--script")
@@ -19,23 +21,35 @@ var show_title := not _is_test
 ## career's own energy and hunger setting is what goes in the save.
 var free_fish := false
 var career_camp_enabled := true
+## Free Fish's season (0 spring .. 3 winter), picked on the title screen.
+var free_season := 1
+## Set when a sleep carried the calendar into a new season: the scene reloads to
+## redraw the world, and the angler wakes by the tent (main.gd). Not saved.
+var wake_at_camp := false
 ## Lakes the player can pick in Free Fish.
 var unlocked_maps: Array[StringName] = [&"turner_pond"]
 const CREEL_LIMIT := 8
 
+## Free Fish hands you these instead of story-only rods (the princess rod), on top of
+## any other rods you've bought: the starter spinning rod and its basic reel.
+const FREE_FISH_RODS: Array[StringName] = [&"medium_spinning"]
+const START_ROD := &"princess_rod"
+
 var cash: int = START_CASH
-var owned_rods: Array[StringName] = [&"medium_spinning"]
-var rod_lines: Dictionary = {&"medium_spinning": &"mono_6"}   # rod id -> line id
-var equipped_rod: StringName = &"medium_spinning"
+var owned_rods: Array[StringName] = [START_ROD]
+var rod_lines: Dictionary = {START_ROD: &"mono_4"}   # rod id -> line id
+var equipped_rod: StringName = START_ROD
+## The story's own rod while Free Fish lends you another (that's what goes in the save).
+var career_rod: StringName = START_ROD
 var equipped_lure: StringName = &"nightcrawlers"
-var tackle: Dictionary = {&"nightcrawlers": 12, &"inline_spinner": 2, &"texas_worm": 5}
+var tackle: Dictionary = {&"nightcrawlers": 1}
 var bobber_depth_m: float = 1.5
 ## Drag as a fraction of line strength. Above 1.0 the line can snap on a surge.
 var drag: float = 0.7
 var creel: Array = []   # {species, weight, length, lure}
 var map_id: StringName = &"turner_pond"
-var owned_reels: Array[StringName] = [&"basic_spinning"]
-var rod_reels: Dictionary = {&"medium_spinning": &"basic_spinning"}   # rod id -> reel id
+var owned_reels: Array[StringName] = [&"push_button"]
+var rod_reels: Dictionary = {START_ROD: &"push_button"}   # rod id -> reel id
 var gear: Dictionary = {&"tent": 1}   # gear id -> count (1 for owned items, packs for leaders)
 var worn: Dictionary = {}             # slot ("back", "torso", "waist", "legs") -> gear id (see Wear)
 var headlamp_on := true    # the headlamp lights up at night when you own one
@@ -72,6 +86,40 @@ func _process(delta: float) -> void:
 
 func rod() -> RodData:
 	return DB.rod(equipped_rod)
+
+
+## The rods you can pick up now: what you own, except that Free Fish puts story-only
+## rods away and lends you its default rods.
+func rod_choices() -> Array[StringName]:
+	var out: Array[StringName] = []
+	for id in owned_rods:
+		var r := DB.rod(id)
+		if r and not (free_fish and r.story_only):
+			out.append(id)
+	if free_fish:
+		for id in FREE_FISH_RODS:
+			if not id in out:
+				out.append(id)
+	return out
+
+
+## Into Free Fish: if the rod in hand is story-only, a default rod goes in your hand.
+func enter_free_fish() -> void:
+	career_rod = equipped_rod
+	free_fish = true
+	if not equipped_rod in rod_choices():
+		equipped_rod = rod_choices()[0]
+	equipment_changed.emit()
+
+
+## Back out of Free Fish: the story's rod comes back.
+func leave_free_fish() -> void:
+	free_fish = false
+	if career_rod in owned_rods:
+		equipped_rod = career_rod
+	elif not equipped_rod in owned_rods and not owned_rods.is_empty():
+		equipped_rod = owned_rods[0]
+	equipment_changed.emit()
 
 
 func line() -> LineData:
@@ -185,8 +233,9 @@ func put_on(slot: String, id: StringName) -> void:
 
 ## The next rod you own (a quiver on your back, L2).
 func next_rod() -> void:
-	if owned_rods.size() > 1:
-		equip_rod(owned_rods[(owned_rods.find(equipped_rod) + 1) % owned_rods.size()])
+	var rods := rod_choices()
+	if rods.size() > 1:
+		equip_rod(rods[(rods.find(equipped_rod) + 1) % rods.size()])
 
 
 ## Buys a reel and puts it on the equipped rod (it must match the rod's type).
@@ -264,7 +313,7 @@ func equip_lure(id: StringName) -> void:
 
 
 func equip_rod(id: StringName) -> void:
-	if id in owned_rods:
+	if id in rod_choices():
 		equipped_rod = id
 		equipment_changed.emit()
 
@@ -371,7 +420,7 @@ func save_game() -> void:
 		"cash": cash,
 		"owned_rods": owned_rods.map(func(x): return String(x)),
 		"rod_lines": _keys_to_str(rod_lines),
-		"equipped_rod": String(equipped_rod),
+		"equipped_rod": String(career_rod if free_fish else equipped_rod),
 		"equipped_lure": String(equipped_lure),
 		"tackle": _keys_to_str(tackle),
 		"bobber_depth_m": bobber_depth_m,
@@ -415,6 +464,11 @@ func load_game() -> bool:
 		owned_rods.append(StringName(r))
 	rod_lines = _keys_to_sn(data.get("rod_lines", {}), true)
 	equipped_rod = StringName(data.get("equipped_rod", "medium_spinning"))
+	if not equipped_rod in owned_rods and not owned_rods.is_empty():
+		equipped_rod = owned_rods[0]
+	career_rod = equipped_rod
+	if free_fish and not equipped_rod in rod_choices():
+		equipped_rod = rod_choices()[0]
 	equipped_lure = StringName(data.get("equipped_lure", "nightcrawlers"))
 	tackle = _keys_to_sn(data.get("tackle", {}), false)
 	for k in tackle:

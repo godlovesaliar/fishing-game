@@ -48,13 +48,13 @@ const BINDINGS := {
 # PlayStation names. Godot reads buttons by position, so Cross is JOY_BUTTON_A,
 # Circle is B, Square is X, Triangle is Y, Create is BACK and Options is START.
 const PAD_NAMES := {
-	"cast": "Cross", "reel": "R2", "rod": "R-Stick", "drag_down": "L1", "drag_up": "R1",
+	"cast": "Cross", "reel": "R2", "rod": "R-Stick", "rod_hold": "R-Stick", "drag_down": "L1", "drag_up": "R1",
 	"interact": "Square", "tackle": "Triangle", "pack": "L3", "swap_rod": "L2", "fish_log": "Circle", "map": "Create", "cancel": "Circle", "help": "Options",
 	"move": "L-Stick", "aim": "L-Stick", "hookset": "Cross / R-Stick", "accept": "Cross",
 	"cycle_look": "R3", "time_skip": "T", "camp": "Touchpad", "throttle": "R2", "reverse": "L2", "steer": "L-Stick", "jog": "R2", "cam_left": "R-Stick",
 }
 const KBM_NAMES := {
-	"cast": "Hold LMB", "reel": "LMB", "rod": "RMB", "drag_down": "Q", "drag_up": "E",
+	"cast": "Hold LMB", "reel": "LMB", "rod": "RMB", "rod_hold": "Arrows", "drag_down": "Q", "drag_up": "E",
 	"interact": "F", "tackle": "Tab", "pack": "I", "swap_rod": "R", "fish_log": "L", "map": "M", "cancel": "Esc", "help": "F1",
 	"move": "WASD", "aim": "Mouse", "hookset": "RMB", "accept": "Enter",
 	"cycle_look": "C", "time_skip": "T", "camp": "K", "throttle": "W / S", "reverse": "S", "steer": "A / D", "jog": "Shift", "cam_left": "Wheel, Z / X",
@@ -202,6 +202,18 @@ func move_vector() -> Vector2:
 ## True on the frame the player twitches the rod / sets the hook.
 func rod_pressed() -> bool:
 	return Input.is_action_just_pressed("rod") or rod_flick_this_frame
+
+
+## Where the player holds the rod in a fight, in screen terms (x + right, y + up),
+## each -1..1: the right stick on a pad, the arrow keys on a keyboard.
+func rod_hold() -> Vector2:
+	var rs := right_stick()
+	if rs.length() > 0.2:
+		return Vector2(rs.x, -rs.y).limit_length(1.0)
+	var k := Vector2(
+		float(Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_LEFT)),
+		float(Input.is_physical_key_pressed(KEY_UP)) - float(Input.is_physical_key_pressed(KEY_DOWN)))
+	return k.limit_length(1.0)
 
 
 ## Reel strength 0..1 (analog on the trigger).

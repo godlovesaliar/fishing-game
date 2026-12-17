@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dvux1asd8sees"
-path="res://.godot/imported/brown_bullhead_orm.png-ea904ef0d27b0e7a210a75e0dc35a716.ctex"
+path.s3tc="res://.godot/imported/brown_bullhead_orm.png-ea904ef0d27b0e7a210a75e0dc35a716.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "ef2a228a6eba977c321a2e24586fab9f"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/items/species/brown_bullhead_orm.png"
-dest_files=["res://.godot/imported/brown_bullhead_orm.png-ea904ef0d27b0e7a210a75e0dc35a716.ctex"]
+dest_files=["res://.godot/imported/brown_bullhead_orm.png-ea904ef0d27b0e7a210a75e0dc35a716.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +41,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

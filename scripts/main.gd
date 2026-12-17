@@ -51,6 +51,7 @@ func _ready() -> void:
 	WorldClock.weather_table = map_data.weather_table
 	WorldClock.base_water_temp = map_data.base_water_temp_f
 	var loaded := GameState.load_game()
+	WorldClock.sync_season()   # (the world below is built in this season's colors)
 
 	overworld = Overworld.new()
 	add_child(overworld)
@@ -170,10 +171,12 @@ func _ready() -> void:
 	WorldClock.day_changed.connect(func(_d): GameState.save_game())
 	_loaded = loaded
 	Music.set_mode("menu" if GameState.show_title else "game")
-	if GameState.show_title:
+	if GameState.wake_at_camp:
+		_wake_into_season()
+	elif GameState.show_title:
 		_show_title()
 	elif GameState.free_fish:
-		hud.toast("Free Fish: %s" % map_data.display_name)
+		hud.toast("Free Fish: %s, %s" % [map_data.display_name, WorldClock.season_text()])
 	elif loaded:
 		hud.toast("Welcome back to %s." % map_data.display_name)
 	else:
@@ -192,6 +195,7 @@ func _process(dt: float) -> void:
 			WorldClock.minutes += 180.0
 			hud.toast("Skipped ahead to " + WorldClock.time_text(), 2.0)
 	WorldClock.fishing = mode == Mode.UNDERWATER
+	_watch_chop()
 	_apply_views()
 	if view_3d and actor_vp:
 		_sync_actor_camera()
@@ -213,7 +217,7 @@ func _process(dt: float) -> void:
 					_open_menu(tackle)
 				elif Input.is_action_just_pressed("pack"):
 					_open_menu(pack_menu)
-				elif Input.is_action_just_pressed("swap_rod") and overworld.player.state == Player.State.WALK and GameState.wearing(&"rod_quiver") and GameState.owned_rods.size() > 1:
+				elif Input.is_action_just_pressed("swap_rod") and overworld.player.state == Player.State.WALK and GameState.wearing(&"rod_quiver") and GameState.rod_choices().size() > 1:
 					GameState.next_rod()
 					iso.player_model.refresh_rod()
 					Sfx.play("rod_bail_close_01", 0.5)
@@ -253,6 +257,7 @@ func set_view_3d(on: bool) -> void:
 	overworld.render_2d = not on
 	GameInput.move_rotation = -PI / 4.0 if on else 0.0
 	overworld.player.aim_target = iso.mouse_ground_px if on else Callable()
+	overworld.player.release_gate = iso.player_model.at_release_point if on else Callable()
 	_apply_views()
 
 
@@ -439,10 +444,18 @@ const CHORE_FOR := {"tree": "chop", "culvert": "chop"}
 const STAND_OFF := {"tree": 0.42, "dump": 0.8, "culvert": 0.0}   # tiles back from it
 const HAPPEN_AT := {"chop": 0.92, "pickup": 0.45}   # how far into the chore it happens
 var _quiet_act := false
+## A chop under way (walking up, then swinging): Square must stay held until the tree
+## comes down, or it's called off (_watch_chop). Bumped to cancel a pending one.
+var _chop_n := 0
+var _chopping := false
 
 
 func _world_do(t: Dictionary) -> void:
 	var p := overworld.player
+	var chopping: bool = CHORE_FOR.get(String(t.kind), "") == "chop"
+	_chop_n += 1
+	var mine := _chop_n
+	_chopping = chopping
 	var at: Vector2 = t.pos
 	var me := p.position / LakeMap.TILE
 	var off: float = STAND_OFF.get(String(t.kind), 0.3)
@@ -450,6 +463,8 @@ func _world_do(t: Dictionary) -> void:
 	if off > 0.0 and me.distance_to(at) > off:
 		spot = (at - (at - me).normalized() * off) * LakeMap.TILE
 	p.approach(spot, func():
+		if chopping and mine != _chop_n:
+			return   # (let go on the way there)
 		p._face(at * LakeMap.TILE - p.position)
 		t["from"] = p.position / LakeMap.TILE
 		var chore: String = CHORE_FOR.get(String(t.kind), "pickup")
@@ -458,10 +473,27 @@ func _world_do(t: Dictionary) -> void:
 			return
 		var length := iso.player_model.act(chore)
 		p.busy_t = length
-		get_tree().create_timer(length * float(HAPPEN_AT[chore])).timeout.connect(_world_happen.bind(t)))
+		get_tree().create_timer(length * float(HAPPEN_AT[chore])).timeout.connect(_world_happen.bind(t, mine if chopping else -1)))
 
 
-func _world_happen(t: Dictionary) -> void:
+## Square let go part way through a chop: stop walking up or swinging, nothing falls.
+func _watch_chop() -> void:
+	if not _chopping or overworld.player.holding_interact():
+		return
+	_chopping = false
+	_chop_n += 1
+	var p := overworld.player
+	p.cancel_approach()
+	p.busy_t = 0.0
+	if view_3d:
+		iso.player_model.cancel_chore()
+
+
+func _world_happen(t: Dictionary, n := -1) -> void:
+	if n >= 0:
+		if n != _chop_n:
+			return   # called off (see _watch_chop)
+		_chopping = false
 	_quiet_act = true
 	var said := HomeBase.act(t)
 	_quiet_act = false
@@ -472,6 +504,14 @@ func _world_happen(t: Dictionary) -> void:
 ## Sleeping: fade to night and back, then say how long and what time it is.
 func _on_slept(hours: float) -> void:
 	fade.color.a = 1.0
+	if WorldClock.season_for_day(WorldClock.day) != WorldClock.season:
+		# a new season while you slept: redraw the world in its colors (a reload, under
+		# the black), then wake by the tent (_wake_into_season)
+		GameState.save_game()
+		explore.save_state()
+		GameState.wake_at_camp = true
+		get_tree().reload_current_scene.call_deferred()
+		return
 	var tw := create_tween()
 	tw.tween_interval(0.2)
 	tw.tween_property(fade, "color:a", 0.0, 0.6)   # quick, so you see yourself still lying there
@@ -482,6 +522,18 @@ func _on_slept(hours: float) -> void:
 			overworld.player.position = LakeMap.tile_center(Camp.camp_tile) + Vector2(6, 6)
 		overworld.player.busy_t = minf(iso.player_model.wake_up(), 6.0)
 	GameState.save_game()
+
+
+## Back from the reload a new season needs: fade in by the tent, waking up.
+func _wake_into_season() -> void:
+	GameState.wake_at_camp = false
+	fade.color.a = 1.0
+	if Camp.has_camp():
+		overworld.player.position = LakeMap.tile_center(Camp.camp_tile) + Vector2(6, 6)
+	if view_3d:
+		overworld.player.busy_t = minf(iso.player_model.wake_up(), 6.0)
+	create_tween().tween_property(fade, "color:a", 0.0, 0.8).set_delay(0.3)
+	hud.toast("%s. It's %s, day %d." % [WorldClock.season_text(), WorldClock.time_text(), WorldClock.day], 5.0)
 
 
 ## What you wear, on the angler out in the world and the one in the side view.
@@ -607,7 +659,8 @@ func _on_pause_request(what: String) -> void:
 			explore.save_state()
 			if GameState.free_fish:
 				Camp.set_enabled(GameState.career_camp_enabled)
-				GameState.free_fish = false
+				GameState.leave_free_fish()
+				WorldClock.season_override = -1   # (back on the calendar)
 			GameState.show_title = true
 			get_tree().reload_current_scene()
 
@@ -651,16 +704,17 @@ func _on_title_chosen(what: String, arg: String) -> void:
 				_open_menu(help)
 		"free":
 			GameState.career_camp_enabled = Camp.enabled
-			GameState.free_fish = true
+			GameState.enter_free_fish()   # (story-only rods go away: the default rods come out)
 			Camp.set_enabled(false)
 			GameState.show_title = false
-			if StringName(arg) != GameState.map_id:
-				GameState.map_id = StringName(arg)
+			WorldClock.season_override = GameState.free_season
+			if StringName(arg) != GameState.map_id or WorldClock.season_for_day(WorldClock.day) != WorldClock.season:
+				GameState.map_id = StringName(arg)   # (a reload builds the lake in that season)
 				WorldClock.paused = false
 				get_tree().reload_current_scene()
 			else:
 				_leave_title()
-				hud.toast("Free Fish: %s" % map_data.display_name)
+				hud.toast("Free Fish: %s, %s" % [map_data.display_name, WorldClock.season_text()])
 
 
 func _leave_title() -> void:

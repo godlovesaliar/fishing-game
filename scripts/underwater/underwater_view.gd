@@ -29,6 +29,10 @@ var lure: LureData
 var rod: RodData
 var line: LineData
 var in_boat := false
+## From the bank, metres of dry ground between the angler and the water along the
+## cast line (0 in a boat, on a dock or wading). Fish, lures and junk come in only to
+## the water's edge, and a fish is landed there instead of being dragged over land.
+var edge_m := 0.0
 var on_dock := false
 var dir := 1.0               # +1: lure lands on the right, angler on the left
 var angler_x := 36.0
@@ -151,6 +155,12 @@ func start(lake: LakeMap, data: MapData, origin: Vector2, landing: Vector2, boat
 		# The boat floats over water; keep the near end from reading as land.
 		for s in samples:
 			s.depth = maxf(float(s.depth), 0.6)
+	edge_m = 0.0
+	if not in_boat and not on_dock:
+		for s in samples:
+			if bool(s.water) and float(s.depth) > 0.05:
+				edge_m = float(s.t) * len_m
+				break
 
 	if reel_view:
 		reel_view.queue_free()
@@ -262,7 +272,7 @@ func _reel_junk(dt: float, reel: float) -> void:
 		snag_junk = {}
 		_end({"result": "snap", "message": "Snap! Lost your %s." % lure.display_name})
 		return
-	if absf(lure_pos.x - angler_x) < 16.0:
+	if at_edge(lure_pos.x, 16.0):
 		var kind := String(snag_junk.kind)
 		var jid := String(snag_junk.id)
 		GameState.clean_junk(jid)
@@ -464,6 +474,11 @@ func near_angler(x: float, within: float) -> bool:
 	return absf(x - angler_x) < within
 
 
+## Within `within` px of the water's edge on the angler's side (or past it, ashore).
+func at_edge(x: float, within: float) -> bool:
+	return (x - angler_x) * dir < edge_m * hppm + within
+
+
 ## Where the 3D rod's tip shows (IsoSlice sets it every frame); INF: not drawn in 3D.
 var rod_tip_3d := Vector2.INF
 
@@ -574,7 +589,7 @@ func _retrieve(dt: float) -> void:
 	if phase != Phase.RETRIEVE:
 		return
 	var p := bobber_pos if lure.uses_bobber else lure_pos
-	if absf(p.x - angler_x) < 16.0:
+	if at_edge(p.x, 16.0):
 		var msg := "Nothing this time."
 		if lure.uses_bobber and not bait_alive:
 			GameState.consume(lure.id)
@@ -801,6 +816,8 @@ func _start_fight() -> void:
 	fight.rng.randomize()
 	var dist_m := absf(hooked.position.x - angler_x) / hppm
 	fight.setup(hooked.species, hooked.weight_lb, rod, line, lure.hook, GameState.drag, maxf(2.0, dist_m))
+	fight.land_m = edge_m   # from the bank, the fish is landed at the water's edge
+	fight.distance_m = maxf(fight.distance_m, edge_m + 2.0)
 	var reel_d := GameState.reel()
 	fight.reel_speed_m = rod.reel_speed * reel_d.retrieve_mult
 	fight.drag_quality = reel_d.drag_quality
@@ -823,7 +840,11 @@ func _fight(dt: float) -> void:
 	elif Input.is_action_just_pressed("drag_down"):
 		GameState.set_drag(GameState.drag - 0.1)
 	fight.drag_frac = GameState.drag
-	var ev := fight.step(dt, GameInput.reel_strength() * Camp.reel_mult(), GameInput.rod_pressed())
+	# The rod is held where the stick points (screen terms -> the fish's terms:
+	# x + swept back away from the fish, y + up). The button still bows to a jump.
+	var hold := GameInput.rod_hold()
+	fight.rod_in = Vector2(-hold.x * dir, hold.y)
+	var ev := fight.step(dt, GameInput.reel_strength() * Camp.reel_mult(), Input.is_action_just_pressed("rod"))
 	if ev == "" and fight.distance_m >= GameState.spooled_m() - 0.5:
 		ev = "snap"   # spooled: the fish took every metre on the reel
 	Camp.drain(Camp.DRAIN_FIGHT * dt)
@@ -833,6 +854,11 @@ func _fight(dt: float) -> void:
 		"jump":
 			_tap(hooked.position, "JUMP!")
 			_rumble(0.9, 0.25)
+		"surge":
+			_tap(hooked.position, "SURGE!")
+			_rumble(0.8, 0.3)
+		"charge":
+			_tap(hooked.position, "CHARGE!")
 		"bitten":
 			GameState.lose_rig(lure.id)
 			_end({"result": "snap", "message": "The %s's teeth cut the line. Lost your %s. A wire leader stops that." % [hooked.species.display_name.to_lower(), lure.display_name], "species": hooked.species})
@@ -867,9 +893,14 @@ func _fight(dt: float) -> void:
 			target_y = bottom
 		FightLogic.Mode.RUN:
 			target_y = lerpf(_fight_y, bottom, 0.5)
-		FightLogic.Mode.PULL:
+		FightLogic.Mode.PULL, FightLogic.Mode.CHARGE:
 			target_y = lerpf(bottom, SURF_Y + 10.0, 0.5)
-	if fight.distance_m < 3.0:
+	# the way it's swimming takes it up or down a little...
+	target_y -= fight.heading.y * 14.0
+	# ...and a rod held high pulls it up off the bottom
+	if fight.rod.y > 0.0:
+		target_y = lerpf(target_y, SURF_Y + 10.0, fight.rod.y * (0.35 + 0.4 * (1.0 - fight.stamina)))
+	if fight.distance_m - edge_m < 3.0:
 		target_y = lerpf(target_y, SURF_Y + 6.0, 0.7)
 	_fight_y = lerpf(_fight_y, clampf(target_y, SURF_Y + 6.0, bottom), clampf(dt * 2.0, 0.0, 1.0))
 	var y := _fight_y
@@ -880,7 +911,7 @@ func _fight(dt: float) -> void:
 			_splashes.append({"pos": Vector2(x, SURF_Y), "age": 0.0})
 	var shake := sin(_t * 30.0) * 2.0 if fight.mode == FightLogic.Mode.SHAKE else 0.0
 	hooked.position = Vector2(x, y + shake)
-	hooked.sprite.flip_h = dir > 0.0 if fight.slipping else dir < 0.0
+	hooked.sprite.flip_h = dir > 0.0 if fight.heading.x > 0.0 else dir < 0.0
 	hooked.sprite.rotation = -0.6 * dir if fight.mode == FightLogic.Mode.JUMP else 0.0
 	lure_pos = hooked.position - Vector2(dir * 8.0, 0)
 	bait_pos = lure_pos
@@ -993,7 +1024,7 @@ func prompts() -> Array:
 		Phase.SNAGGED:
 			return [["rod", "Pop it free"], ["cancel", "Cut line"]]
 		Phase.FIGHT:
-			return [["reel", "Reel"], ["drag_down", "Drag -"], ["drag_up", "Drag +"], ["rod", "Lower rod on jumps"]]
+			return [["reel", "Reel"], ["drag_down", "Drag -"], ["drag_up", "Drag +"], ["rod_hold", "Hold rod"]]
 	return []
 
 
@@ -1273,12 +1304,55 @@ func _draw_overlay() -> void:
 		Gauges.ink(overlay, rc + Vector2(-40, 47), "Drag %d%%" % int(round(GameState.drag * 100.0)), 8, dcol, true, HORIZONTAL_ALIGNMENT_CENTER, 80)
 		if fight.slipping:
 			Gauges.ink(overlay, rc + Vector2(-110, -36), "zzz drag slipping", 8, Color("e9dfb0"), false, HORIZONTAL_ALIGNMENT_RIGHT, 60)
+		_draw_rod_dial(Vector2(W - 128, H - 30))
 		if fight.is_jumping() and fight.jump_window > 0.0 and not fight.jump_saved:
 			var txt := "LOWER THE ROD!  [%s]" % GameInput.name_of("rod")
 			Gauges.ink(overlay, Vector2(140, 104), txt, 12, Color("f0d98a"), true, HORIZONTAL_ALIGNMENT_CENTER, 200)
 	if phase == Phase.BITE:
 		var pulse := 0.6 + 0.4 * sin(_t * 20.0)
 		overlay.draw_string(font, bait_point() + Vector2(-20 - cam_x, -16), "!", HORIZONTAL_ALIGNMENT_CENTER, 40, 16, Color(1, 0.9, 0.3, pulse))
+
+
+## The rod in the fight, read at a glance: the line is the rod (water side is the
+## fish's side, straight up is high, past it is swept back), the small blue arrow
+## is the way the fish is swimming. The rod glows green while it pulls against
+## the fish (tiring it) and amber while it's lowered to ease off.
+func _draw_rod_dial(c: Vector2) -> void:
+	var r := 20.0
+	var font := UiTheme.hud_font()
+	# the quarter-and-a-bit it can sweep through: low over the water to back over the shoulder
+	var pts := PackedVector2Array()
+	for i in 17:
+		var a := deg_to_rad(lerpf(-15.0, 125.0, i / 16.0))
+		pts.append(c + Vector2(cos(a) * dir, -sin(a)) * r)
+	overlay.draw_polyline(pts, Color(0, 0, 0, 0.55), 4.0)
+	overlay.draw_polyline(pts, Color(Gauges.INK, 0.35), 1.0)
+	overlay.draw_line(c + Vector2(-dir * 4.0, 0), c + Vector2(dir * (r + 4.0), 0), Color(0.55, 0.75, 0.9, 0.35), 1.0)   # the water line
+	var ang := rod_dial_angle(fight.rod)
+	var tip := c + Vector2(cos(ang) * dir, -sin(ang)) * (r + 3.0)
+	var col := Color("e9dfb0")
+	if fight.pressure > 0.3:
+		col = Color("6fd08c").lerp(Color("b8f5c4"), 0.5 + 0.5 * sin(_t * 10.0))
+	elif fight.ease > 0.3:
+		col = Color("f2c14e")
+	overlay.draw_line(c, tip, Color(0, 0, 0, 0.7), 4.0)
+	overlay.draw_line(c, tip, col, 2.0)
+	overlay.draw_circle(c, 2.5, Color(0.2, 0.15, 0.1))
+	# the fish's heading
+	var h := Vector2(fight.heading.x * dir, -fight.heading.y).normalized()
+	var a0 := c + h * 6.0
+	var a1 := c + h * 15.0
+	overlay.draw_line(a0, a1, Color("8fc8ee"), 1.5)
+	var side := h.orthogonal() * 3.0
+	overlay.draw_colored_polygon(PackedVector2Array([a1 + h * 3.0, a1 + side, a1 - side]), Color("8fc8ee"))
+	overlay.draw_string(font, c + Vector2(-20 - dir * 14.0, 16), "Rod", HORIZONTAL_ALIGNMENT_CENTER, 40, 8, Color(Gauges.INK, 0.8))
+
+
+## The rod's angle up from the water (radians, toward the fish) for a rod held at `rod`
+## (FightLogic terms). The angler pose uses the same mapping.
+static func rod_dial_angle(rod: Vector2) -> float:
+	var deg := 48.0 + rod.y * (34.0 if rod.y > 0.0 else 52.0) + rod.x * (45.0 if rod.x > 0.0 else 34.0)
+	return deg_to_rad(clampf(deg, -15.0, 125.0))
 
 
 func _draw_bar(r: Rect2, frac: float, mark: float, red_from: float, label: String) -> void:

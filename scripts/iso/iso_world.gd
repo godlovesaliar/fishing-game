@@ -1057,6 +1057,7 @@ func _process(dt: float) -> void:
 	var face: Vector2 = p.aim_dir if p.state == Player.State.AIM else p.facing
 	# in the canoe he stays on the seat, facing the bow, and turns at the waist to cast
 	player_model.seated = p.in_boat and _paddle != null
+	player_model.rod_stowed = p.rod_stowed   # (Square; casting takes it out)
 	var twist := 0.0
 	if player_model.seated:
 		face = Vector2.from_angle(b.heading)
@@ -1072,6 +1073,8 @@ func _process(dt: float) -> void:
 			if _last_state == Player.State.AIM:
 				player_model.release()
 		_:
+			if _last_state == Player.State.FLIGHT:
+				player_model.follow_through()
 			if player_model.state == "cast" and player_model._hold_top:
 				player_model.play("idle", 0.3)   # aim cancelled: lower the rod
 			var seated := "paddle" if _paddle else "drive"
@@ -1144,26 +1147,31 @@ func _draw_lines() -> void:
 		if not have:
 			lines.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 			have = true
+		# The aim dashes and landing ring keep the same size on screen at every zoom:
+		# they're sized for the normal view (ICON_ZOOM) and shrink with the camera.
+		var k := _icon_scale()
 		var origin := player_model.position + Vector3(0, 0.05, 0)
 		var dist: float = p.cast_distance(p.power) / LakeMap.TILE
 		var max_d: float = p.cast_distance(1.0) / LakeMap.TILE
 		var dir := Vector3(p.aim_dir.x, 0, p.aim_dir.y)
-		var steps := int(max_d / 0.4)
+		var gap := 0.4 * k
+		var steps := int(max_d / gap)
 		for i in steps:
-			var d0 := i * 0.4 + 0.2
+			var d0 := i * gap + gap * 0.5
 			var col := Color(1, 1, 1, 0.9) if d0 < dist else Color(1, 1, 1, 0.25)
 			var q := origin + dir * d0
 			q.y = 0.05
-			_seg(q, q + dir * 0.18, col)
+			_seg(q, q + dir * 0.18 * k, col, 0.06 * k)
 		var land := origin + dir * dist
 		land.y = 0.04
 		var water: bool = map.is_water(LakeMap.to_tile(to_px(land)))
 		var mc := Color(0.6, 1.0, 0.7) if water else Color(1.0, 0.5, 0.4)
+		var ring := 0.25 * k
 		for i in 16:
 			var a0 := TAU * i / 16.0
 			var a1 := TAU * (i + 1) / 16.0
-			_seg(land + Vector3(cos(a0), 0, sin(a0)) * 0.25, land + Vector3(cos(a1), 0, sin(a1)) * 0.25, mc)
-	elif p.state == Player.State.FLIGHT:
+			_seg(land + Vector3(cos(a0), 0, sin(a0)) * ring, land + Vector3(cos(a1), 0, sin(a1)) * ring, mc, 0.06 * k)
+	elif p.state == Player.State.FLIGHT and not p.flight_waiting():
 		if not have:
 			lines.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 			have = true
@@ -1171,9 +1179,26 @@ func _draw_lines() -> void:
 		var fp: Vector2 = p.flight_point()
 		var t := clampf(p._flight_t / Player.FLIGHT_TIME, 0.0, 1.0)
 		var lp := to3(p._flight_from.lerp(p._flight_to, t), 0.1 + sin(t * PI) * 1.5)
-		_seg(tip, lp, Color(1, 1, 1, 0.7))
+		# real fishing line: a hair's width on screen (LINE_PX), whatever the zoom
+		_seg(tip, lp, Color(1, 1, 1, 0.6), _px_to_world(LINE_PX) * 0.5)
 	if have:
 		lines.surface_end()
+
+
+## Aim icons are drawn at this camera zoom's size; zooming in shrinks them to match.
+const ICON_ZOOM := 12.0
+## On-screen thickness of the cast line in flight, in pixels.
+const LINE_PX := 1.5
+
+
+func _icon_scale() -> float:
+	return camera.size / ICON_ZOOM
+
+
+## World units covered by `px` screen pixels (orthographic camera, height kept).
+func _px_to_world(px: float) -> float:
+	var h := camera.get_viewport().get_visible_rect().size.y
+	return camera.size / maxf(h, 1.0) * px
 
 
 ## A line segment as a thin camera-facing quad, so it survives the look filters.

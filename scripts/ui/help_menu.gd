@@ -46,6 +46,7 @@ func _rows() -> Array:
 			["Cast", ["cast"]],
 			["Reel", ["reel"]],
 			["Set the hook", ["hookset"]],
+			["Hold rod (fish on)", ["rod_hold"]],
 			["Drag - / +", ["drag_down", "drag_up"]],
 			["Boat, shop", ["interact"]],
 			["Tackle box", ["tackle"]],
