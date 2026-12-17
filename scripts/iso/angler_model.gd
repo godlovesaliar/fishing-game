@@ -61,6 +61,7 @@ func _load_shape(body_shape: String) -> void:
 	parts.clear()
 	_mats.clear()
 	outfit.clear()
+	_fit_skeleton()
 	var src: Node = (load(path_of(shape)) as PackedScene).instantiate()
 	var skins := {}
 	var shaders := {"": load(CLOTH_SHADER), "_cut": load(CUT_SHADER), "_lin": load(SKIN_SHADER), "_soft": load(SOFT_SHADER)}
@@ -92,6 +93,35 @@ func _load_shape(body_shape: String) -> void:
 	src.free()
 	for key in parts:
 		outfit[slot_of(key)] = ""
+
+
+## Moves the skeleton's joints to this body's (joints.json, written by the model's
+## build script): the Mixamo skeleton slouches and has its own proportions, and a
+## body bent to fit it came out hollow-chested with a long forward neck. Each bone
+## keeps the way it points at rest and the animations only turn bones (the hips alone
+## are moved), so every clip plays as before, on a skeleton that fits the body.
+static var _joints := {}
+
+func _fit_skeleton() -> void:
+	if _joints.is_empty() and FileAccess.file_exists(DIR + "joints.json"):
+		var d = JSON.parse_string(FileAccess.get_file_as_string(DIR + "joints.json"))
+		if d is Dictionary:
+			_joints = d
+	var at: Dictionary = _joints.get(shape, {})
+	if at.is_empty():
+		return
+	var world := {}        # bone -> its new rest in skeleton space
+	for i in skeleton.get_bone_count():
+		var bone := skeleton.get_bone_name(i)
+		var parent := skeleton.get_bone_parent(i)
+		var up: Transform3D = world[parent] if parent >= 0 else Transform3D.IDENTITY
+		var rest := skeleton.get_bone_rest(i)
+		if at.has(bone) and parent >= 0:          # (the hips stay: the clips place them)
+			var p: Array = at[bone]
+			rest.origin = up.affine_inverse() * Vector3(p[0], p[1], p[2])
+			skeleton.set_bone_rest(i, rest)
+			skeleton.set_bone_pose_position(i, rest.origin)
+		world[i] = up * rest
 
 
 ## The game's material for one of the model's: its texture, found by name, in the
