@@ -32,6 +32,9 @@
 # line overgrown 0.55 76.20,167.40 81.30,166.80 85.50,164.40 88.80,162.40 93.20,161.60
 # line overgrown 0.55 48.50,197.20 47.60,191.50 49.80,185.50 51.40,180.00 52.60,175.00 54.40,170.00
 # line gravel 1.9 49.50,218.20 53.50,218.00
+# line dirt 2.6 70.50,146.10 73.50,146.70 77.60,147.10
+# line dirt 3.4 66.20,148.40 75.80,148.40
+# line dirt 3.4 66.20,150.00 75.40,150.00
 # line deer 0.4 165.50,129.00 161.00,114.00 157.50,98.00 152.00,80.00 147.00,64.00 142.50,50.00 139.60,40.60
 # spot clearing 55.40,163.60 1.9
 # spot clearing 62.00,164.60 1.6
@@ -94,6 +97,9 @@
 # spot dumpster 73.60,144.20 0
 # spot axe_stump 26.60,168.50 0.6
 # spot culvert_jam 66.00,134.50 0.785
+# spot wheel_stop 67.80,151.30 0
+# spot wheel_stop 70.30,151.30 0
+# spot wheel_stop 72.80,151.30 0
 T===TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTvTTTTTTTTCCCCCCCTCCCTCTCCCCCCCCCCCCTCCCTCCCCCCCCTCCCCCCTCCCTCCCCCCCCCCCTCCCTCCCCCCTCCCCCCC
 T===...TTTT.TTT..TTTTTTTT.TT,TTTT.TTT..,TT,T.TTTT.TTTTTTTT,TT,TTTTT.TTTTTT,,TT.TTTTT.T.l.T.TTTTTCCCCCMCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCMCMCCMCCCMMCCCCCCCMMCCCCC
 T.===.TT.TTT..TTTTTTTT.TTT.TTTTT.TT,.TTT.T.TTTTT.TTTTTTTT..TTTTTT.T,T.T..TT.T.TT.T..lvllTTTT,TTTCCCCCCCCCCCCCMCCCCMCCMMCCMCCCCCCCCCCCCCCCMCCCCCCCCCCCCCCCCMCMCCCCCCCMCCCCCCMCMCCC
@@ -240,12 +246,12 @@ TTTT..TTTTTT.T..1hh2hhh2hhhh22hhhhhggh2gg222g111hhhh2h2hh2hhhhh11qT.TT...===..TT
 TT,TTTTT,TT.TT..qh1hhhhhghhhh111h2hhhh2hx2gghh22hxhhohgho22ghhh11v.THHHHH.===..,TTT.TTTTTT.TT,T.TT,..TTTT.vvhghhhhhhhhhhhhhhhhhhxxhhhhh11hh1111ghhhhvlvlvvvlvl1vlT.vlvlv...TTTTTT
 TTTTTTTTTTTTTTTTvhhh1h2hhhg1gggxh2ohhhh2hh2ohho2hhhgo2h2g22hhh2x11TTHHHHH..===..TTTT,T.T.TTTTTTTT,TTTT,TT.T.vhg1hhhhhhhhhghhhxhhhhhhhh1v1q1q1hxh1hxhvllllv1l11l1.TT1ll1lll..TT.TT
 TTTTTTTTTTT.TTT.v1111ghh111111v11122h2hh2222hghhhhh22h2hh22hhh1gvvTTWWOWW,..===..T.TT.TTTTT.T.TT.TT.TTTT..TT.vhh1hhhghhhhhhhhhhhhghh111..TT.qqv1g1hhllllvl1l111l1l.vllvll1v..T,TT
-TTT.TTTTTT,TTTTTl111vhhh1hl1TT.T11hhohhh2hxhhghh2hh2o2o22hhho111T..Tppp..TT..===....TTTTTTTTTTTTTTTTTT.TTT.T.Tvv1hhhhhhhhhhhhhhhhhh11vT.TTTTT.TT1ghhlll1lll1lvvl1v1vvvv1lvv.T...T
-TTTTTTTTT..T.TTT1g1v.11qlvT.TTT.Tvhhhhhhh2hhhhhhhh222hohh2hhh1q..,TppTTT,TTT..====.T.TTTTTTT..TTTTTTTTTTTTT.TT.T1hhhghhhhhhhhhhhhghh1vTTTTT.TTTT.vh11lvvllv1v1vl1lv1vl1vl1l.T.TTT
-TTT.TTTTTTT.TT.v111vT....TTT.T.TT.q11ghho22hh22x2hhh2h2hhgg1hq..ppppTTT..TT,T..===...TTTTTTTTTT.TTTTTTT,T.TTTTT.T1111hghghhhhhghhgh1h1.T.TT,.TTTTTq1vl1v1v1vlvvllvll1lTT1l1l..TTT
-TTTT.TTTTT,T..Tqh11..TTTT.T.TTTTT.Tvx122hh2hhhhhhhh2ohggho211l.ppTppTTT,TTT.TT..====..TTTTTTTTT.TT,.TTT,TTTTTTTTTT1lh1hghhhhhhhhhhhhh1q1T.TT.TTT,TTqvv1l1ll11lvvllvv.T..T.T..TTTT
-TTTTT,.,TTT.Tqv1hvT.TT.TTTT.TTTTTT.Tv11hh2h2hhhhhhh22hhgh2hhhvppTTpppTT.TT.TTTT..====..TTTTTTTT.,..,TTTTTTTT,TTT,...v111xhghhhghhhhhh111q1..T.TT.TTvvvv1vv1v11lvvvl.T.TTTTTT,TTTT
-TTT.TTTTTTTTqh11q..TT.TT.TTTTTTTT.TT1vhhgh2ogh2h22x222ghh2hhh1pTTTpTppT.T.TT.TTT..====..T.TTT...TT.TTTTT.TTTTTTT.TT..lvh1hhghhhhhhxhhh1hhh1l..,TTTTTvvvvvl1vvv1llllT,..TTTT,TTTTT
+TTT.TTTTTT,TTTTTl111vhhh1hl1TT.T11hhohhh2hxhhghh2hh2o2o22hhho111T...ppp......===....TTTTTTTTTTTTTTTTTT.TTT.T.Tvv1hhhhhhhhhhhhhhhhhh11vT.TTTTT.TT1ghhlll1lll1lvvl1v1vvvv1lvv.T...T
+TTTTTTTTT..T.TTT1g1v.11qlvT.TTT.Tvhhhhhhh2hhhhhhhh222hohh2hhh1q....pp.........====.T.TTTTTTT..TTTTTTTTTTTTT.TT.T1hhhghhhhhhhhhhhhghh1vTTTTT.TTTT.vh11lvvllv1v1vl1lv1vl1vl1l.T.TTT
+TTT.TTTTTTT.TT.v111vT....TTT.T.TT.q11ghho22hh22x2hhh2h2hhgg1hq..pppp...........===...TTTTTTTTTT.TTTTTTT,T.TTTTT.T1111hghghhhhhghhgh1h1.T.TT,.TTTTTq1vl1v1v1vlvvllvll1lTT1l1l..TTT
+TTTT.TTTTT,T..Tqh11..TTTT.T.TTTTT.Tvx122hh2hhhhhhhh2ohggho211l.pp.pp............====..TTTTTTTTT.TT,.TTT,TTTTTTTTTT1lh1hghhhhhhhhhhhhh1q1T.TT.TTT,TTqvv1l1ll11lvvllvv.T..T.T..TTTT
+TTTTT,.,TTT.Tqv1hvT.TT.TTTT.TTTTTT.Tv11hh2h2hhhhhhh22hhgh2hhhvppT.ppp............====..TTTTTTTT.,..,TTTTTTTT,TTT,...v111xhghhhghhhhhh111q1..T.TT.TTvvvv1vv1v11lvvvl.T.TTTTTT,TTTT
+TTT.TTTTTTTTqh11q..TT.TT.TTTTTTTT.TT1vhhgh2ogh2h22x222ghh2hhh1pTT.p.pp.........T..====..T.TTT...TT.TTTTT.TTTTTTT.TT..lvh1hhghhhhhhxhhh1hhh1l..,TTTTTvvvvvl1vvv1llllT,..TTTT,TTTTT
 T.TTTT.,TT.vhh11.TT,.TTTTT.,T,T.,TT.TTv1hhhhhhhhg2ho22h2hhh111TTT.p.TpTT.TTTTTTT...====..T.TTTTT.TTT,,TTTTTTTT,T.TTT...1ghhghhxhhghhhhhhh1hhq.TT..T.vv1lllvl1vlv1vvT.TTTTTTTT...T
 TTT.TT.TTTTlhh1v.TTTTT,TTTTTTTTTTTTTTTvhhh2h2h2h22h2hhh2hhhh1p..TTpTTppTTTTTTTT.....====..T.TTTT..TTT.TTTTTTTT.TTTTTTT.Tv1hhhhghxhghhhhghhhh1qTTT.T.llvvlv1v1v1vv11vTT.TTT....===
 TTT..TTT.TTqh1v..TTTT,.,TTTTTTTTTTT.,..11h2hhohhhhh2hh2221hlppTTTTp,,Tp,TTTT.T..T.T..====..TTTTTTT.TTTTTTT,TT.TTTTT.T.T..1hhgghhhhhhhhhhghhxg1..TTTTllvvvvl1ll.T.T.T.TT....======

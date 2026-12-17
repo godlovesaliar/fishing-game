@@ -29,6 +29,7 @@ DB="*res://autoload/db.gd"
 WorldClock="*res://autoload/world_clock.gd"
 FishLog="*res://autoload/fish_log.gd"
 GameState="*res://autoload/game_state.gd"
+Story="*res://autoload/story.gd"
 
 [display]
 

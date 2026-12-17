@@ -39,6 +39,10 @@ const STROKES_A_SIDE := 3
 @export var half_beam := 5.0
 
 var kind: StringName = &"jon"
+## On land, turned over (where it was left or found), or up on the angler's shoulders
+## (a portage: the 3D view draws it overhead). Neither can be boarded.
+var ashore := false
+var carried := false
 ## An outboard (or, later, a trolling motor on the canoe). Without one it is paddled.
 var motor := true
 ## Paddling: the side the blade is on (+1 starboard, -1 port), where the stroke is

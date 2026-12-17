@@ -11,7 +11,8 @@ const SAVE_PATH := "user://save.json"
 ## Tests run with their own save so they never touch the player's.
 var save_path := "user://test_save.json" if OS.get_cmdline_args().has("-s") or OS.get_cmdline_args().has("--script") else SAVE_PATH
 ## Story mode starts with what's left of a $20 bill after buying the land for $13
-## (Booker's story), a sandwich, one worm and a kids' princess rod.
+## (Booker's story), a sandwich and one worm, and no rod: the shopkeeper at Bruce's
+## Baits gives you his granddaughter's old princess rod on your first visit (Story).
 const START_CASH := 7
 ## The main menu shows when the game starts (and after "Main menu" in the pause
 ## menu); never in the headless tests.
@@ -36,11 +37,11 @@ const FREE_FISH_RODS: Array[StringName] = [&"medium_spinning"]
 const START_ROD := &"princess_rod"
 
 var cash: int = START_CASH
-var owned_rods: Array[StringName] = [START_ROD]
-var rod_lines: Dictionary = {START_ROD: &"mono_4"}   # rod id -> line id
-var equipped_rod: StringName = START_ROD
+var owned_rods: Array[StringName] = []
+var rod_lines: Dictionary = {}   # rod id -> line id
+var equipped_rod: StringName = &""   # &"": no rod yet
 ## The story's own rod while Free Fish lends you another (that's what goes in the save).
-var career_rod: StringName = START_ROD
+var career_rod: StringName = &""
 var equipped_lure: StringName = &"nightcrawlers"
 var tackle: Dictionary = {&"nightcrawlers": 1}
 var bobber_depth_m: float = 1.5
@@ -48,8 +49,8 @@ var bobber_depth_m: float = 1.5
 var drag: float = 0.7
 var creel: Array = []   # {species, weight, length, lure}
 var map_id: StringName = &"turner_pond"
-var owned_reels: Array[StringName] = [&"push_button"]
-var rod_reels: Dictionary = {START_ROD: &"push_button"}   # rod id -> reel id
+var owned_reels: Array[StringName] = []
+var rod_reels: Dictionary = {}   # rod id -> reel id
 var gear: Dictionary = {&"tent": 1}   # gear id -> count (1 for owned items, packs for leaders)
 var worn: Dictionary = {}             # slot ("back", "torso", "waist", "legs") -> gear id (see Wear)
 var headlamp_on := true    # the headlamp lights up at night when you own one
@@ -84,8 +85,37 @@ func _process(delta: float) -> void:
 		_noise.pop_front()
 
 
+func _ready() -> void:
+	if _is_test:
+		give_rod(START_ROD)   # (the tests fish from the start)
+
+
 func rod() -> RodData:
 	return DB.rod(equipped_rod)
+
+
+## False until the shopkeeper gives you the princess rod (or Free Fish lends you one).
+func has_rod() -> bool:
+	return rod() != null
+
+
+## A rod handed to you (the shopkeeper's gift): it comes with its reel and line.
+func give_rod(id: StringName) -> void:
+	var r := DB.rod(id)
+	if r == null:
+		return
+	if not id in owned_rods:
+		owned_rods.append(id)
+	if not rod_lines.has(id):
+		rod_lines[id] = &"mono_4" if id == START_ROD else &"mono_6"
+	if id == START_ROD:
+		if not &"push_button" in owned_reels:
+			owned_reels.append(&"push_button")
+		rod_reels[id] = &"push_button"
+	equipped_rod = id
+	if not free_fish:
+		career_rod = id
+	equipment_changed.emit()
 
 
 ## The rods you can pick up now: what you own, except that Free Fish puts story-only
@@ -117,8 +147,8 @@ func leave_free_fish() -> void:
 	free_fish = false
 	if career_rod in owned_rods:
 		equipped_rod = career_rod
-	elif not equipped_rod in owned_rods and not owned_rods.is_empty():
-		equipped_rod = owned_rods[0]
+	elif not equipped_rod in owned_rods:
+		equipped_rod = owned_rods[0] if not owned_rods.is_empty() else &""
 	equipment_changed.emit()
 
 
@@ -129,7 +159,7 @@ func line() -> LineData:
 func reel() -> ReelData:
 	var id: StringName = rod_reels.get(equipped_rod, &"")
 	var r := DB.reel(id)
-	return r if r else DB.basic_reel(rod().rod_type)
+	return r if r else DB.basic_reel(rod().rod_type if rod() else "spinning")
 
 
 func line_capacity(rod_id: StringName = equipped_rod) -> float:
@@ -192,7 +222,7 @@ func respool() -> bool:
 
 
 func reel_speed() -> float:
-	return rod().reel_speed * reel().retrieve_mult
+	return (rod().reel_speed if rod() else 1.0) * reel().retrieve_mult
 
 
 func has_gear(id: StringName) -> bool:
@@ -241,7 +271,7 @@ func next_rod() -> void:
 ## Buys a reel and puts it on the equipped rod (it must match the rod's type).
 func buy_reel(id: StringName) -> bool:
 	var r := DB.reel(id)
-	if r == null or r.reel_type != rod().rod_type:
+	if r == null or rod() == null or r.reel_type != rod().rod_type:
 		return false
 	if not id in owned_reels:
 		if not spend(r.price):
@@ -443,6 +473,7 @@ func save_game() -> void:
 		"home": HomeBase.to_dict(),
 		"junk_cleaned": junk_cleaned,
 		"finds": finds,
+		"story": Story.to_dict(),
 	}
 	if free_fish:
 		data.camp["enabled"] = career_camp_enabled
@@ -464,8 +495,8 @@ func load_game() -> bool:
 		owned_rods.append(StringName(r))
 	rod_lines = _keys_to_sn(data.get("rod_lines", {}), true)
 	equipped_rod = StringName(data.get("equipped_rod", "medium_spinning"))
-	if not equipped_rod in owned_rods and not owned_rods.is_empty():
-		equipped_rod = owned_rods[0]
+	if not equipped_rod in owned_rods:
+		equipped_rod = owned_rods[0] if not owned_rods.is_empty() else &""
 	career_rod = equipped_rod
 	if free_fish and not equipped_rod in rod_choices():
 		equipped_rod = rod_choices()[0]
@@ -505,6 +536,10 @@ func load_game() -> bool:
 	HomeBase.from_dict(data.get("home", {}))
 	junk_cleaned = Array(data.get("junk_cleaned", []))
 	finds = Array(data.get("finds", []))
+	if data.has("story"):
+		Story.from_dict(data.story)
+	else:
+		Story.adopt_old_save()   # (a save from before story mode)
 	cash_changed.emit(cash)
 	tackle_changed.emit()
 	equipment_changed.emit()
@@ -525,7 +560,7 @@ func new_game() -> void:
 ## Back to a fresh start in memory (after new_game() removes the file): every
 ## script variable of these autoloads goes back to its starting value.
 func reset_progress() -> void:
-	for n in [self, Camp, HomeBase, FishLog, WorldClock]:
+	for n in [self, Camp, HomeBase, FishLog, WorldClock, Story]:
 		var fresh: Object = n.get_script().new()
 		for p in n.get_script().get_script_property_list():
 			if p.usage & PROPERTY_USAGE_SCRIPT_VARIABLE:

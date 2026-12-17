@@ -321,6 +321,20 @@ static func _gear(n: Node3D, g: GearData) -> void:
 		"wire_leader":
 			_add(n, _cyl(0.01, 0.01, 1.0), Vector3.ZERO, Color(0.7, 0.7, 0.72), Vector3.ONE, Vector3(0, 0, PI / 2))
 			_add(n, _sph(0.05), Vector3(0.5, 0, 0), Color(0.6, 0.6, 0.62))
+		"pry_bar":
+			_add(n, _cyl(0.03, 0.03, 1.4), Vector3.ZERO, Color(0.18, 0.18, 0.2), Vector3.ONE, Vector3(0, 0, PI / 2))
+			_add(n, _box(Vector3(0.05, 0.18, 0.06)), Vector3(0.72, 0.07, 0), Color(0.18, 0.18, 0.2), Vector3.ONE, Vector3(0, 0, -0.5))
+		"shovel":
+			_add(n, _cyl(0.03, 0.03, 1.1), Vector3(-0.2, 0, 0), Color(0.55, 0.4, 0.25), Vector3.ONE, Vector3(0, 0, PI / 2))
+			_add(n, _box(Vector3(0.35, 0.03, 0.28)), Vector3(0.5, 0, 0), Color(0.4, 0.42, 0.45))
+		"hand_cart":
+			_add(n, _box(Vector3(0.7, 0.08, 0.5)), Vector3(0, 0.15, 0), Color(0.3, 0.45, 0.3))
+			_add(n, _cyl(0.15, 0.15, 0.06), Vector3(0, 0, 0.28), Color(0.12, 0.12, 0.12), Vector3.ONE, Vector3(PI / 2, 0, 0))
+			_add(n, _cyl(0.15, 0.15, 0.06), Vector3(0, 0, -0.28), Color(0.12, 0.12, 0.12), Vector3.ONE, Vector3(PI / 2, 0, 0))
+			_add(n, _cyl(0.02, 0.02, 0.6), Vector3(-0.55, 0.35, 0), Color(0.3, 0.3, 0.3), Vector3.ONE, Vector3(0, 0, -0.9))
+		"spill_kit":
+			_add(n, _cyl(0.3, 0.3, 0.6), Vector3.ZERO, Color(0.9, 0.75, 0.15))
+			_add(n, _cyl(0.31, 0.31, 0.06), Vector3(0, 0.3, 0), Color(0.15, 0.15, 0.15))
 		_:
 			_add(n, _box(Vector3(0.6, 0.4, 0.4)), Vector3.ZERO, Color(0.5, 0.45, 0.35))
 

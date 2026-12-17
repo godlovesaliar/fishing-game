@@ -58,7 +58,13 @@ var rod_stowed := true
 ## anywhere else, and holding HOLD_TO_CHOP seconds starts the swing. main.gd stops the
 ## chop if Square is let go before the tree comes down.
 const HOLD_TO_CHOP := 0.3
-const HOLD_KINDS := ["tree", "culvert"]
+const HOLD_KINDS := ["tree", "culvert", "dam_tree", "dam_log", "barrel_dig", "canoe_board"]
+## Carrying something heavy (a portage with the canoe, or the barrel on the hand cart):
+## slow going, no jogging, no casting. Square sets it down (or puts the canoe in the water).
+const CARRY_MULT := 0.6
+var carrying := ""
+## Story mode's hand cart: Square while carrying the barrel (set by main).
+var set_down_barrel: Callable
 var _hold_t := -1.0
 var _hold_target := {}
 
@@ -97,6 +103,9 @@ func _physics_process(dt: float) -> void:
 				_walk_to(dt)
 				return
 			_walk(dt)
+			if carrying == "canoe":   # (up on your shoulders: it goes where you go)
+				boat.position = position
+				boat.heading = facing.angle()
 			if _hold_t >= 0.0:
 				_hold_tick(dt)
 			elif placing:
@@ -134,7 +143,9 @@ func _walk(dt: float) -> void:
 	if v.length() > 0.1:
 		_face(v)
 		var wm := ground_mult()
-		jogging = not wading() and Input.is_action_pressed("jog") and (Camp.energy > JOG_MIN_ENERGY or not Camp.enabled)
+		if carrying != "":
+			wm *= CARRY_MULT
+		jogging = carrying == "" and not wading() and Input.is_action_pressed("jog") and (Camp.energy > JOG_MIN_ENERGY or not Camp.enabled)
 		var step := v.limit_length(1.0) * WALK_SPEED * wm * dt * (JOG_MULT if jogging else 1.0)
 		Camp.drain(Camp.DRAIN_WALK * dt / wm * (JOG_DRAIN if jogging else 1.0))   # rough ground is harder going
 		if _feet_ok(position + Vector2(step.x, 0)):
@@ -220,6 +231,13 @@ func _dir_row() -> int:
 
 
 func _start_aim() -> void:
+	if carrying != "":
+		_cast_armed = false
+		return
+	if not GameState.has_rod():
+		toast.emit("No rod")
+		_cast_armed = false
+		return
 	if GameState.lure_count(GameState.equipped_lure) <= 0:
 		toast.emit("Your tackle box is empty for that. Open it to pick another lure.")
 		return
@@ -307,11 +325,19 @@ func flight_point() -> Vector2:
 
 
 func _interact() -> void:
-	if near_boat():
-		in_boat = true
-		state = State.BOAT
-		position = boat.position
-		toast.emit("Aboard the %s. Steer with %s." % [boat.display_name, GameInput.name_of("move")])
+	if carrying == "canoe":
+		_put_down_canoe()
+	elif carrying == "barrel":
+		if set_down_barrel.is_valid():
+			toast.emit(set_down_barrel.call(position / LakeMap.TILE))
+		carrying = ""
+	elif near_boat() and boat.kind == &"canoe":
+		_hold_t = 0.0   # a tap boards, holding lifts it out for a portage (_hold_tick)
+		_hold_target = {"kind": "canoe_board"}
+	elif near_boat():
+		_board()
+	elif near_beached():
+		_lift_canoe()
 	elif near_shop():
 		shop_requested.emit()
 	else:
@@ -327,6 +353,8 @@ func _interact() -> void:
 
 ## Square with nothing else to do: rod on the back, or back in hand.
 func toggle_rod() -> void:
+	if not GameState.has_rod():
+		return
 	rod_stowed = not rod_stowed
 	Sfx.play("rod_bail_close_01", 0.4)
 
@@ -334,14 +362,79 @@ func toggle_rod() -> void:
 ## Square went down by a tree: let go quickly and it's a tap (stow the rod); keep
 ## holding and the chop starts.
 func _hold_tick(dt: float) -> void:
+	var canoe: bool = _hold_target.get("kind", "") == "canoe_board"
 	if not Input.is_action_pressed("interact"):
 		_hold_t = -1.0
-		toggle_rod()
+		if canoe:
+			_board()
+		else:
+			toggle_rod()
 		return
 	_hold_t += dt
-	if _hold_t >= HOLD_TO_CHOP:
+	if _hold_t >= HOLD_TO_CHOP * (2.0 if canoe else 1.0):
 		_hold_t = -1.0
-		world_do.call(_hold_target)
+		if canoe:
+			_lift_canoe()
+		else:
+			world_do.call(_hold_target)
+
+
+func _board() -> void:
+	in_boat = true
+	state = State.BOAT
+	position = boat.position
+	toast.emit("Aboard the %s. Steer with %s." % [boat.display_name, GameInput.name_of("move")])
+
+
+## The canoe up on your shoulders (from the bank where it lies, or out of the water
+## alongside): carry it overland to other water.
+func _lift_canoe() -> void:
+	boat.carried = true
+	boat.ashore = false
+	boat.speed = 0.0
+	carrying = "canoe"
+	rod_stowed = true
+	Sfx.play("rod_bail_close_01", 0.4)
+	toast.emit("Canoe up")
+
+
+## Square while carrying the canoe: into the water if you're by some, else down on the ground.
+func _put_down_canoe() -> void:
+	var water := _launch_spot()
+	boat.carried = false
+	carrying = ""
+	if water != Vector2.INF:
+		boat.ashore = false
+		boat.position = water
+		boat.heading = (water - position).angle()
+		toast.emit("Canoe in")
+	else:
+		boat.ashore = true
+		boat.position = position + facing * 10.0
+		boat.heading = facing.angle() + PI / 2.0
+		toast.emit("Canoe down")
+
+
+## Open water within a couple of tiles ahead (deep enough to float the canoe), map px.
+func _launch_spot() -> Vector2:
+	var best := Vector2.INF
+	var best_d := INF
+	var me := LakeMap.to_tile(position)
+	for dy in range(-2, 3):
+		for dx in range(-2, 3):
+			var t := me + Vector2i(dx, dy)
+			if not map.is_water(t) or map.depth_at_tile(t) < boat.draft_m:
+				continue
+			var c := LakeMap.tile_center(t)
+			var d := c.distance_to(position + facing * 12.0)
+			if d < best_d and c.distance_to(position) < 40.0:
+				best_d = d
+				best = c
+	return best
+
+
+func near_beached() -> bool:
+	return not in_boat and carrying == "" and boat.ashore and not boat.carried and position.distance_to(boat.position) < 28.0
 
 
 ## Is Square still held? (main.gd asks, to stop a chop let go of part way.)
@@ -372,7 +465,7 @@ func _leave_boat() -> void:
 
 
 func near_boat() -> bool:
-	return not in_boat and position.distance_to(boat.position) < 26.0
+	return not in_boat and carrying == "" and not boat.ashore and not boat.carried and position.distance_to(boat.position) < 26.0
 
 
 func near_shop() -> bool:

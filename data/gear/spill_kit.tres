@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="GearData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/gear_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"spill_kit"
+display_name = "Spill kit"
+description = "[Booker: a drum liner and absorbent pads, for something that's leaking]"
+category = "tool"
+price = 40
+consumable = false
+pack_count = 1
+starter = false
+story_only = true
+needs_flag = "barrel_found"

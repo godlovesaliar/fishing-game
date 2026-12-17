@@ -59,6 +59,8 @@ func build(world: IsoWorld) -> void:
 				_duck_blind(p, a[0] if a.size() > 0 else 0.0)
 			"riffle":
 				_riffle(p, a[0] if a.size() > 0 else 1.5)
+			"wheel_stop":
+				_place(_wheel_stop(), p, a[0] if a.size() > 0 else 0.0, 0.0)
 			"mats":
 				if a.size() >= 2:
 					mat_areas.append(Rect2(p, Vector2(a[0], a[1]) - p))
@@ -70,6 +72,22 @@ func build(world: IsoWorld) -> void:
 	var animals := Wildlife.new()
 	add_child(animals)
 	animals.build(w)
+
+
+## A parking spot's wheel stop in the bait shop's dirt lot: an old weathered timber.
+func _wheel_stop() -> Node3D:
+	var mi := MeshInstance3D.new()
+	var b := BoxMesh.new()
+	b.size = Vector3(0.9, 0.07, 0.12)
+	mi.mesh = b
+	mi.position.y = 0.035
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.42, 0.36, 0.3)
+	m.roughness = 1.0
+	mi.material_override = m
+	var n := Node3D.new()
+	n.add_child(mi)
+	return n
 
 
 ## The rusted jeep; the sunken one comes out dark and furred with algae.

@@ -38,6 +38,14 @@ var _tag: Control
 var _tag_name: Label
 var _lure_pic: Control
 var _lure_id := &"-"
+var _thought: Label
+var _thought_t := 0.0
+var _stage_head: Label    # story mode: the water reached a new stage (Booker's heading + line)
+var _stage_line: Label
+var _stage_t := 0.0
+const STAGE_FOR := 8.0
+var _journal_t := 0.0     # the notebook by the watch: something new in the journal
+const JOURNAL_FOR := 8.0
 
 
 ## A small ink-outlined bar on paper (the camp journal's meters).
@@ -77,6 +85,26 @@ func _ready() -> void:
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	toast_label.modulate.a = 0.0
 	GameState.cash_changed.connect(func(_c): _cash_t = SHOW_FOR)
+	# a thought (story mode), in handwriting under the messages
+	_thought = Paper.text(self, Vector2(60, 40), "", 10, Gauges.INK)
+	_thought.size = Vector2(360, 14)
+	_thought.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_thought.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_thought.add_theme_color_override("font_shadow_color", Gauges.SHADOW)
+	_thought.add_theme_constant_override("shadow_offset_y", 1)
+	_thought.add_theme_constant_override("shadow_outline_size", 2)
+	_thought.modulate.a = 0.0
+	_stage_head = Paper.text(self, Vector2(40, 92), "", 20, Color(0.97, 0.94, 0.86))
+	_stage_head.add_theme_font_override("font", UiTheme.stamp_font())
+	_stage_line = Paper.text(self, Vector2(40, 122), "", 10, Color(0.97, 0.94, 0.86))
+	for l in [_stage_head, _stage_line]:
+		l.size = Vector2(400, 24)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.7))
+		l.add_theme_constant_override("shadow_offset_y", 1)
+		l.add_theme_constant_override("shadow_outline_size", 3)
+		l.modulate.a = 0.0
 
 
 func _ink_label(pos: Vector2, sz: Vector2, font_size: int) -> Label:
@@ -126,6 +154,15 @@ func _process(dt: float) -> void:
 	if _toast_t > 0.0:
 		_toast_t -= dt
 		toast_label.modulate.a = clampf(_toast_t, 0.0, 1.0)
+	if _thought_t > 0.0:
+		_thought_t -= dt
+		_thought.modulate.a = clampf(_thought_t, 0.0, 1.0)
+	if _stage_t > 0.0:
+		_stage_t -= dt
+		var a := clampf(minf(_stage_t, (STAGE_FOR - _stage_t) * 1.5), 0.0, 1.0)
+		_stage_head.modulate.a = a
+		_stage_line.modulate.a = clampf(minf(_stage_t, (STAGE_FOR - 1.2 - _stage_t) * 1.5), 0.0, 1.0)
+	_journal_t = maxf(0.0, _journal_t - dt)
 	queue_redraw()
 
 
@@ -147,6 +184,14 @@ func _draw() -> void:
 		elif Camp.fullness < 25.0:
 			fc = Gauges.RUST.lerp(Color("e07a5a"), pulse)
 	Gauges.watch(self, c, WorldClock.minutes, WorldClock.day, e, f, ec, fc)
+	if _journal_t > 0.0:   # a little notebook by the watch: something new in the journal
+		var a := clampf(_journal_t, 0.0, 1.0)
+		var nb := Rect2(c + Vector2(16, -30), Vector2(10, 13))
+		draw_rect(Rect2(nb.position + Vector2(1, 1), nb.size), Color(0, 0, 0, 0.4 * a))
+		draw_rect(nb, Color(Paper.LEATHER, a))
+		draw_rect(Rect2(nb.position + Vector2(2, 1), Vector2(7, 11)), Color(Paper.PAGE, a))
+		for k in 3:
+			draw_line(nb.position + Vector2(3, 4 + k * 3), nb.position + Vector2(8, 4 + k * 3), Color(Paper.INK, 0.5 * a), 1.0)
 	# time, weather and cash beside it when peeking; cash alone right after it changes
 	var x := c.x + 22.0
 	if peek > 0.01:
@@ -191,3 +236,24 @@ func toast(text: String, secs: float = 3.5) -> void:
 	toast_label.text = text
 	_toast_t = secs
 	toast_label.modulate.a = 1.0
+
+
+## A thought (story mode): the angler's own words, in handwriting, for a few seconds.
+func thought(text: String, secs := 5.0) -> void:
+	_thought.text = text
+	_thought_t = secs
+	_thought.modulate.a = 1.0
+
+
+## Story mode: the water reached the next stage of clean.
+func stage_card(head: String, line: String) -> void:
+	_stage_head.text = head
+	_stage_line.text = line
+	_stage_t = STAGE_FOR
+	Sfx.play("rod_bail_close_01", 0.5)
+
+
+## Something new in the journal: a page-flip and a notebook by the watch for a while.
+func journal_cue() -> void:
+	_journal_t = JOURNAL_FOR
+	Sfx.play("rod_bail_open_01", 0.3)

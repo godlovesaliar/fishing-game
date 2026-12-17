@@ -13,6 +13,8 @@ var shop: ShopMenu
 var tackle: TackleMenu
 var pack_menu: PackMenu
 var fish_log: FishLogMenu
+var journal: JournalMenu
+var opening: Opening
 var catch_popup: CatchPopup
 var help: HelpMenu
 var map_menu: MapMenu
@@ -63,9 +65,18 @@ func _ready() -> void:
 	HomeBase.setup(overworld.map)
 	HomeBase.apply_water(map_data)
 	Ambience.setup(overworld.map)
-	overworld.player.world_action = func() -> Dictionary: return HomeBase.nearest(overworld.player.position / LakeMap.TILE)
+	overworld.player.world_action = func() -> Dictionary:
+		var at: Vector2 = overworld.player.position / LakeMap.TILE
+		var st := Story.nearest(at)   # (story mode's dam jam and barrel come first)
+		return st if not st.is_empty() else HomeBase.nearest(at)
+	overworld.player.set_down_barrel = Story.set_barrel_down
+	Story.boat_ref = overworld.boat
+	_place_story_canoe()
 	overworld.player.world_do = _world_do
 	HomeBase.milestone.connect(func(t): hud.toast(t, 6.0))
+	HomeBase.stage_card.connect(func(k: int):
+		var st: Array = Story.LINES.water[clampi(k - 1, 0, 4)]
+		hud.stage_card(st[0], st[1]))
 	explore = ExploreMap.new()
 	explore.setup(map_data.id, overworld.map)
 	if loaded:
@@ -137,6 +148,11 @@ func _ready() -> void:
 	pack_menu.player = overworld.player
 	fish_log = FishLogMenu.new()
 	fish_log.map_data = map_data
+	journal = JournalMenu.new()
+	journal.fish_log_requested.connect(func():
+		journal.close()
+		await get_tree().process_frame
+		_open_menu(fish_log))
 	catch_popup = CatchPopup.new()
 	help = HelpMenu.new()
 	map_menu = MapMenu.new()
@@ -155,7 +171,7 @@ func _ready() -> void:
 	fade.color = Color(0.02, 0.02, 0.05, 0.0)
 	fade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for m in [shop, tackle, pack_menu, fish_log, catch_popup, help, camp_menu, map_menu]:
+	for m in [shop, tackle, pack_menu, fish_log, journal, catch_popup, help, camp_menu, map_menu]:
 		ui_root.add_child(m)
 		m.closed.connect(_on_menu_closed.bind(m))
 	ui_root.add_child(fade)
@@ -165,11 +181,15 @@ func _ready() -> void:
 	set_look(1)
 	GameState.worn_changed.connect(_dress_anglers)
 	GameState.equipment_changed.connect(func():
+		iso.player_model.refresh_rod()   # (a rod in hand that wasn't: the shopkeeper's gift)
 		if GameState.wearing(&"rod_quiver"):   # (the rods on your back changed)
 			_dress_anglers())
 	_dress_anglers()
 	WorldClock.day_changed.connect(func(_d): GameState.save_game())
 	_loaded = loaded
+	if not loaded:
+		Story.begin()
+	Story.entry_added.connect(func(_tab, _id): hud.journal_cue())
 	Music.set_mode("menu" if GameState.show_title else "game")
 	if GameState.wake_at_camp:
 		_wake_into_season()
@@ -179,6 +199,8 @@ func _ready() -> void:
 		hud.toast("Free Fish: %s, %s" % [map_data.display_name, WorldClock.season_text()])
 	elif loaded:
 		hud.toast("Welcome back to %s." % map_data.display_name)
+	elif Story.auto_intro and not Story.intro_seen:
+		play_opening()
 	else:
 		_open_menu(help)
 
@@ -202,6 +224,7 @@ func _process(dt: float) -> void:
 	match mode:
 		Mode.OVERWORLD:
 			explore.update(overworld.player.position, overworld.player.in_boat, dt)
+			_story_tick()
 			if not overworld.player.in_boat and HomeBase.unload_at(LakeMap.to_tile(overworld.player.position)):
 				hud.toast("Woodpile", 2.0)
 			hud.set_prompts(overworld.prompts() if _placing == "" else PLACE_PROMPTS)
@@ -440,9 +463,10 @@ func place_here(spot: Vector2) -> void:
 ## A thing to do in the world (Square): walk up to it and face it, play the chore, and
 ## let it happen at the right moment of the swing or the grab (the tree comes down on
 ## the last swing, a pickup goes from the ground as the hand gets there).
-const CHORE_FOR := {"tree": "chop", "culvert": "chop"}
-const STAND_OFF := {"tree": 0.42, "dump": 0.8, "culvert": 0.0}   # tiles back from it
-const HAPPEN_AT := {"chop": 0.92, "pickup": 0.45}   # how far into the chore it happens
+const CHORE_FOR := {"tree": "chop", "culvert": "chop", "dam_tree": "chop", "dam_log": "chop", "barrel_dig": "dig"}
+const STAND_OFF := {"tree": 0.42, "dump": 0.8, "culvert": 0.0, "dam_tree": 0.42, "dam_log": 0.5, "barrel_dig": 0.5}   # tiles back from it
+const HAPPEN_AT := {"chop": 0.92, "pickup": 0.45, "dig": 0.8}
+const STORY_KINDS := ["dam_junk", "dam_tree", "dam_log", "barrel_dig", "barrel_wrap", "barrel_load"]   # how far into the chore it happens
 var _quiet_act := false
 ## A chop under way (walking up, then swinging): Square must stay held until the tree
 ## comes down, or it's called off (_watch_chop). Bumped to cancel a pending one.
@@ -495,7 +519,13 @@ func _world_happen(t: Dictionary, n := -1) -> void:
 			return   # called off (see _watch_chop)
 		_chopping = false
 	_quiet_act = true
-	var said := HomeBase.act(t)
+	var said := ""
+	if String(t.kind) in STORY_KINDS:
+		said = Story.act(t)
+		if Story.barrel == "carried":
+			overworld.player.carrying = "barrel"
+	else:
+		said = HomeBase.act(t)
 	_quiet_act = false
 	if said != "":
 		hud.toast(said, 2.5)
@@ -584,6 +614,7 @@ func _on_underwater_finished(r: Dictionary) -> void:
 		var sp: FishSpecies = r.species
 		var lure: LureData = r.lure
 		var pb := FishLog.record_catch(sp.id, float(r.weight), float(r.length), lure.display_name)
+		Story.on_catch()
 		catch_popup.species = sp
 		catch_popup.weight = float(r.weight)
 		catch_popup.length = float(r.length)
@@ -642,6 +673,10 @@ func _build_actor_pass() -> void:
 ## The pause menu's choices.
 func _on_pause_request(what: String) -> void:
 	match what:
+		"journal":
+			help.close()
+			await get_tree().process_frame
+			_open_menu(journal)
 		"fish_log":
 			help.close()
 			await get_tree().process_frame
@@ -701,7 +736,10 @@ func _on_title_chosen(what: String, arg: String) -> void:
 				get_tree().reload_current_scene()
 			else:
 				_leave_title()
-				_open_menu(help)
+				if Story.auto_intro and not Story.intro_seen:
+					play_opening()
+				else:
+					_open_menu(help)
 		"free":
 			GameState.career_camp_enabled = Camp.enabled
 			GameState.enter_free_fish()   # (story-only rods go away: the default rods come out)
@@ -728,3 +766,74 @@ func _leave_title() -> void:
 	WorldClock.paused = false
 	_grace = 0.4   # the button that picked shouldn't also cast
 	create_tween().tween_property(iso, "zoom", 12.0, 1.2).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
+# ------------------------------------------------------------ story mode
+
+## Story thoughts: the first time you walk up to a story spot, a line in italics.
+## Story mode: the canoe starts hidden in the woods (CANOE_AT) until it's found, then
+## stays wherever it was left (on the water, or set down ashore).
+func _place_story_canoe() -> void:
+	var b := overworld.boat
+	if not Story.active():
+		return
+	if not Story.flag("canoe_found"):
+		b.position = Story.CANOE_AT * LakeMap.TILE
+		b.heading = 0.4
+		b.ashore = true
+	elif Story.canoe_spot != Vector2.INF:
+		b.position = Story.canoe_spot
+		b.heading = Story.canoe_heading
+		b.ashore = Story.canoe_ashore
+
+
+func _story_tick() -> void:
+	if not Story.active():
+		return
+	Story.player_tile = overworld.player.position / LakeMap.TILE
+	var thought := Story.poll()
+	if thought != "":
+		hud.thought(thought)
+
+
+## The opening (a new story): the note on the kitchen table, the newspapers, the deeds
+## counter, then the walk in at the culvert and the camera up over the pond.
+func play_opening() -> void:
+	opening = Opening.new()
+	ui_root.add_child(opening)
+	ui_root.move_child(fade, -1)
+	mode = Mode.MENU
+	hud.visible = false
+	overworld.player.locked = true
+	WorldClock.paused = true
+	opening.arrive.connect(_arrival)
+	opening.finished.connect(_opening_done)
+	opening.play()
+
+
+## The scenes are done: back in the world, the camera rises over the pond and comes
+## back down to the angler on the path.
+func _arrival() -> void:
+	var c := iso.to3(Vector2(70, 160) * LakeMap.TILE)
+	iso.cam_override = c
+	iso.zoom = 62.0
+	iso.camera.size = 62.0
+	iso.yaw = -0.5
+	var tw := create_tween()
+	tw.tween_property(iso, "yaw", 0.25, 6.0).set_trans(Tween.TRANS_SINE)
+
+
+func _opening_done() -> void:
+	Story.intro_seen = true
+	iso.cam_override = Vector3.INF
+	if opening:
+		opening.queue_free()
+		opening = null
+	iso.yaw = 0.0
+	mode = Mode.OVERWORLD
+	hud.visible = true
+	WorldClock.paused = false
+	_grace = 0.4
+	create_tween().tween_property(iso, "zoom", 12.0, 1.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	hud.toast("Goal: " + Story.goal_label(Story.current_goal()), 6.0)
+	GameState.save_game()

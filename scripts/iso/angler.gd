@@ -503,7 +503,7 @@ func _process(dt: float) -> void:
 			pose.stowed = rod_stowed or state in ["chore", "dig", "pull", "pick", "plant", "cabinet", "drive", "paddle"]
 	else:
 		pose.stowed = rod_stowed
-	pose.show_rod = show_rod and not (state in ["land", "sleep_a", "wake_a", "sleep_b", "wake_b"])
+	pose.show_rod = show_rod and (GameState == null or GameState.has_rod()) and not (state in ["land", "sleep_a", "wake_a", "sleep_b", "wake_b"])
 	# the aimed fishing pose takes over from the clip while holding the rod (not mid-cast)
 	var aiming := (fishing or state == "hold") and state != "cast"
 	pose.weight_target = 1.0 if aiming else 0.0

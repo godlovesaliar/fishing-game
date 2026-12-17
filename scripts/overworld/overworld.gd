@@ -94,10 +94,20 @@ func prompts() -> Array:
 			p.append(["tackle", "Tackle"])
 			p.append(["pack", "Pack"])
 			return p
-	var p2 := [["move", "Walk"], ["jog", "Jog"], ["cast", "Cast"]]
+	var p2 := [["move", "Walk"], ["jog", "Jog"]]
+	if GameState.has_rod() and player.carrying == "":
+		p2.append(["cast", "Cast"])
 	var stow := "Rod out" if player.rod_stowed else "Stow rod"
-	if player.near_boat():
+	if player.carrying == "canoe":
+		p2.append(["interact", "Put in" if player._launch_spot() != Vector2.INF else "Set down"])
+	elif player.carrying == "barrel":
+		p2.append(["interact", "Set down"])
+	elif player.near_boat() and boat.kind == &"canoe":
+		p2.append(["interact", "Board  ·  hold: carry"])
+	elif player.near_boat():
 		p2.append(["interact", "Board boat"])
+	elif player.near_beached():
+		p2.append(["interact", "Carry canoe"])
 	elif player.near_shop():
 		p2.append(["interact", "Bait shop"])
 	else:
@@ -106,7 +116,7 @@ func prompts() -> Array:
 			p2.append(["interact", "Hold: %s" % String(t.label)])   # (a tap still stows the rod)
 		elif not t.is_empty():
 			p2.append(["interact", String(t.label)])
-		else:
+		elif GameState.has_rod():
 			p2.append(["interact", stow])
 	if GameState.wearing(&"rod_quiver") and GameState.owned_rods.size() > 1:
 		p2.append(["swap_rod", "Swap rod"])

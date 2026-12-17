@@ -61,14 +61,24 @@ func _ready() -> void:
 ## The map, for where the moving water and the vernal pools are.
 func setup(map: LakeMap) -> void:
 	_map = map
+	if not Story.changed.is_connected(_on_story):
+		Story.changed.connect(_on_story)
 	_water_spots.clear()
 	_pools.clear()
 	for sp in map.spots:
 		match String(sp.kind):
-			"riffle", "spillway":
+			"riffle":
 				_water_spots.append(sp.pos)
+			"spillway":
+				if not Story.active() or Story.flag("dam_flowing"):   # (story mode: jammed and quiet until cleared)
+					_water_spots.append(sp.pos)
 			"vernal":
 				_pools.append(sp.pos)
+
+
+func _on_story() -> void:
+	if _map and Story.flag("dam_flowing") and _water_spots.size() < _map.spots.filter(func(sp): return String(sp.kind) in ["riffle", "spillway"]).size():
+		setup(_map)
 
 
 ## "game", "fishing", "menu" or "off".

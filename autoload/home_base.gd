@@ -698,12 +698,22 @@ func shore_dumped() -> int:
 func target_health() -> float:
 	var w := float(water_dumped()) / maxf(1.0, float(water_junk_total))
 	var s := float(shore_dumped()) / maxf(1.0, float(shore_junk.size()))
+	if Story.active():
+		# story mode: Booker's five stages (the dam, the barrel, 2/4/6 treatments) carry
+		# it; hauling junk out only nudges it within a stage
+		return clampf(Story.water_stage() * STORY_STEP + (1.0 - 5.0 * STORY_STEP) * (0.7 * w + 0.3 * s), 0.0, 1.0)
 	return clampf(W_WATER * w + W_SHORE * s + (W_CULVERT if culvert_clear else 0.0), 0.0, 1.0)
 
 
-## Stage 0..4 of the cleanup, for the milestone lines.
+## Stage 0..4 of the cleanup, for the milestone lines (story mode: 0..5, Booker's).
 func stage() -> int:
+	if Story.active():
+		return clampi(int(floor(health / STORY_STEP + 0.001)), 0, 5)
 	return int(floor(health * 4.0 + 0.001))
+
+
+const STORY_STEP := 0.19   # health per story stage (the last 0.05 is the junk's share)
+signal stage_card(k: int)   # story mode: the water came up to stage k (1..5)
 
 
 ## A new day: the water comes back a step toward what the cleanup has earned.
@@ -712,10 +722,16 @@ func _heal() -> void:
 		return
 	_health_day = WorldClock.day
 	var before := stage()
-	health = move_toward(health, target_health(), HEAL_PER_DAY)
+	var target := target_health()
+	if Story.active() and target < health:
+		target = health   # (an older save's cleaner water doesn't get dirty again)
+	health = move_toward(health, target, HEAL_PER_DAY)
 	water_changed.emit()
 	if stage() > before:
-		milestone.emit(TEXT["water_%d" % stage()])
+		if Story.active():
+			stage_card.emit(stage())
+		else:
+			milestone.emit(TEXT["water_%d" % stage()])
 
 
 

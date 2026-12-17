@@ -12,9 +12,9 @@ extends MenuBase
 
 ## name, how the bay is fitted out (ShopView.stock)
 const BAYS := [["Hard Baits", "pegs"], ["Jigs & Plastics", "pegs"], ["Line", "shelves"], ["Live Bait", "shelves"],
-	["Rods & Reels", "rods"], ["Camp & Food", "shelves"], ["Clothing", "rail"]]
+	["Rods & Reels", "rods"], ["Camp & Food", "shelves"], ["Tools", "shelves"], ["Clothing", "rail"]]
 const STACK_MAX := 4            # of one thing on the counter
-enum { WALL, REGISTER, STOWING }
+enum { WALL, REGISTER, STOWING, TALK }
 
 var shop_name := "Bruce's Baits"
 var bays: Array = []            # names of the bays that have something in them
@@ -32,6 +32,11 @@ var _box: TackleBoxView
 var _stow_n := 0
 var _says := ""                 # why the last press did nothing
 var _says_t := 0.0
+## Talking with the shopkeeper (story mode): lines to read, then what you can say.
+var _talk: Control
+var _lines: Array = []          # [speaker, text, then: Callable or null]
+var _choices: Array = []        # [label, Callable]
+var _choice := 0
 
 
 func title() -> String:
@@ -80,7 +85,13 @@ func build() -> void:
 	_marks.draw.connect(_draw_marks)
 	canvas.add_child(_marks)
 	_sel = _first_in(0)
+	_talk = Control.new()
+	_talk.size = page_size()
+	_talk.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	canvas.add_child(_talk)
 	Sfx.play("rod_bail_open_01", 0.4)
+	if Story.active() and Story.talks:
+		_start_talk()
 	_update()
 
 
@@ -103,7 +114,9 @@ func _stock_list() -> void:
 		if not rl.basic:
 			_list(by_bay, "Rods & Reels", "reel", rl, rl.price, true)
 	for g in DB.by_price(DB.gear):
-		var b: String = {"terminal": "Jigs & Plastics", "clothing": "Clothing"}.get(g.category, "Camp & Food")
+		if g.story_only and (not Story.active() or (g.needs_flag != "" and not Story.flag(g.needs_flag))):
+			continue   # (the cleanup's tools: story mode, and some only once you need them)
+		var b: String = {"terminal": "Jigs & Plastics", "clothing": "Clothing", "tool": "Tools"}.get(g.category, "Camp & Food")
 		_list(by_bay, b, "gear", g, g.price, not g.consumable)
 	for f in DB.by_price(DB.food):
 		_list(by_bay, "Camp & Food", "food", f, f.price, false)
@@ -161,7 +174,7 @@ func total() -> int:
 ## The kind of rod you'd have in hand once everything on the counter is paid for (a new
 ## rod comes to hand, and a reel goes on the rod in hand).
 func _rod_type() -> String:
-	var t: String = GameState.rod().rod_type
+	var t: String = GameState.rod().rod_type if GameState.has_rod() else ""
 	for key in cart:
 		if _entries[key].kind == "rod":
 			t = _entries[key].res.rod_type
@@ -213,6 +226,9 @@ func _process(dt: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible or view == null:
 		return
+	if mode == TALK:
+		_talk_input(event)
+		return
 	var dir := GameInput.nav_dir(event)
 	if dir != Vector2i.ZERO:
 		_move(dir)
@@ -229,7 +245,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		sell_fish()
 	elif event.is_action_pressed("cancel") or event.is_action_pressed("ui_cancel"):
 		match mode:
-			WALL: close()
+			WALL:
+				if Story.active() and Story.talks:
+					_start_talk(true)   # (back to the counter to talk, or leave from there)
+				else:
+					close()
 			REGISTER: to_wall()
 			STOWING: _done_stowing()
 	else:
@@ -372,7 +392,7 @@ func put_back(key: String) -> void:
 
 ## A reel that only fitted a rod you've just put back goes back too.
 func _drop_misfits() -> void:
-	var t: String = GameState.rod().rod_type
+	var t: String = GameState.rod().rod_type if GameState.has_rod() else ""
 	for key in cart.keys():
 		if _entries[key].kind == "rod":
 			t = _entries[key].res.rod_type
@@ -496,6 +516,7 @@ func _done_stowing() -> void:
 # ------------------------------------------------------------ the note
 
 func _update() -> void:
+	_build_talk()
 	view.bay = _bay
 	view.selected = _sel
 	view.on_counter = _on_counter
@@ -547,7 +568,7 @@ func _build_note() -> void:
 	for ch in _note.get_children():
 		ch.queue_free()
 	_note.modulate.a = 0.0   # (until it's been measured)
-	if mode == STOWING:
+	if mode == STOWING or mode == TALK:
 		return
 	var w := 128.0
 	var till := mode == REGISTER
@@ -619,6 +640,10 @@ func _draw_marks() -> void:
 			pairs.append(["cancel", "back"])
 		STOWING:
 			pairs = [["accept", "done"]] if _box else []
+		TALK:
+			pairs = [["accept", "next" if not _lines.is_empty() else "say"]]
+			if _lines.is_empty():
+				pairs.append(["cancel", "leave"])
 	if pairs.is_empty():
 		return
 	var w := Gauges.prompt_row_width(pairs)
@@ -630,3 +655,111 @@ func close() -> void:
 	if view:
 		view.stop()
 	super.close()
+
+
+# ------------------------------------------------------------ talk (story mode)
+
+## Over the counter with the shopkeeper. The first time, he sees you've got no rod and
+## gives you his granddaughter's old one. After that: look around, ask him things, leave.
+func _start_talk(returning := false) -> void:
+	mode = TALK
+	_lines.clear()
+	var S: Dictionary = Story.SHOP
+	if not Story.met_keeper and not GameState.has_rod():
+		_lines = [[S.keeper, S.first_hello, null], [S.keeper, S.no_rod, null],
+			[S.keeper, S.gift, func(): Story.on_rod_gift()], [S.keeper, S.gift_after, null]]
+	elif not returning:
+		_lines = [[S.keeper, S.hello, null]]
+	_make_choices()
+	_update()
+
+
+func _make_choices() -> void:
+	var S: Dictionary = Story.SHOP
+	_choices = [["Look around", func(): _end_talk()]]
+	_choices.append(["Ask about the shop", func(): _say_lines([[S.you, S.shop_ask, null], [S.keeper, S.shop_reply, null]])])
+	if Story.goal_open("ask_water") or Story.goal_done("ask_water"):
+		_choices.append(["Ask about the water", func(): _say_lines([[S.you, S.water_ask, null], [S.keeper, S.water_reply, func(): Story.on_asked_water()]])])
+	if Story.met_keeper and not Story.flag("canoe_found"):
+		_choices.append(["Ask about a boat", func(): _say_lines([[S.you, S.boat_ask, null], [S.keeper, S.boat_reply, func(): Story.on_asked_boat()]])])
+	if not GameState.creel.is_empty():
+		_choices.append(["Sell fish ($%d)" % GameState.creel_value(), func(): sell_fish(); _make_choices(); _update()])
+	_choices.append(["Leave", func(): _say_lines([[S.keeper, S.bye, func(): close()]])])
+	_choice = clampi(_choice, 0, _choices.size() - 1)
+
+
+func _say_lines(lines: Array) -> void:
+	_lines = lines
+	_update()
+
+
+func _end_talk() -> void:
+	mode = WALL
+	_lines.clear()
+	_update()
+
+
+func _talk_input(event: InputEvent) -> void:
+	var dir := GameInput.nav_dir(event)
+	if event.is_action_pressed("ui_accept"):
+		if not _lines.is_empty():
+			var line: Array = _lines.pop_front()
+			Sfx.play("rod_bail_close_01", 0.25)
+			if line[2] is Callable:
+				(line[2] as Callable).call()
+				if not visible:
+					get_viewport().set_input_as_handled()
+					return
+			_make_choices()
+		elif not _choices.is_empty():
+			Sfx.play("rod_bail_close_01", 0.35)
+			(_choices[_choice][1] as Callable).call()
+		_update()
+	elif dir.y != 0 and _lines.is_empty():
+		_choice = wrapi(_choice + dir.y, 0, _choices.size())
+		_update()
+	elif event.is_action_pressed("cancel") or event.is_action_pressed("ui_cancel"):
+		if _lines.is_empty():
+			close()
+		else:
+			# skip ahead (anything a line does still happens)
+			for line in _lines:
+				if line[2] is Callable:
+					(line[2] as Callable).call()
+			_lines.clear()
+			if visible:
+				_make_choices()
+				_update()
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+
+## The shopkeeper's words on a slip of paper, top left, and what you can say under them.
+func _build_talk() -> void:
+	if _talk == null:
+		return
+	for ch in _talk.get_children():
+		ch.queue_free()
+	if mode != TALK:
+		return
+	var w := 214.0
+	var col := VBoxContainer.new()
+	col.position = Vector2(18, 16)
+	col.custom_minimum_size = Vector2(w - 16, 0)
+	col.add_theme_constant_override("separation", 3)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var paper := Paper.panel(_talk, Rect2(10, 10, w, 40), Paper.box(Paper.PAPER, Color("b9ad8f"), 1, 2, true))
+	paper.rotation = -0.01
+	_talk.add_child(col)
+	if not _lines.is_empty():
+		var line: Array = _lines[0]
+		Paper.text(col, Vector2.ZERO, String(line[0]), 8, Paper.RED, true)
+		Paper.text(col, Vector2.ZERO, String(line[1]), 9, Paper.INK, false, w - 16)
+	else:
+		for i in _choices.size():
+			var on := i == _choice
+			Paper.text(col, Vector2.ZERO, ("> " if on else "   ") + String(_choices[i][0]), 9, Paper.INK if on else Paper.INK_SOFT, on)
+	await get_tree().process_frame
+	if is_instance_valid(col) and is_instance_valid(paper):
+		paper.size = Vector2(w, col.get_combined_minimum_size().y + 14)

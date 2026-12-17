@@ -131,8 +131,12 @@ func _run() -> void:
 	_expect(hb.culvert_clear, "culvert cleared")
 
 	# the water clears a little each day toward what you've done
+	# (story mode: the dam and the barrel carry the water; junk only nudges it)
+	var story = root.get_node("Story")
+	story.flags["dam_flowing"] = true
+	story.barrel = "gone"
 	var target: float = hb.target_health()
-	_expect(target > 0.4, "the work so far earns a cleaner pond (%.2f)" % target)
+	_expect(target > 0.35, "the work so far earns a cleaner pond (%.2f)" % target)
 	var brown: Color = main.map_data.water_shallow
 	var h0: float = hb.health
 	clock.advance(24.0 * 60.0)

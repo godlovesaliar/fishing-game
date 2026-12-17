@@ -60,10 +60,20 @@ var fog_fx: WeatherFog
 var trees: IsoTrees
 var content: PondContent
 var home: HomeProps
+var story_props: StoryProps
+## The bait shop's box (x,z of the low corner, width, depth), front wall z and door x,
+## and its wall / roof materials: story mode wears it down and fixes it up.
+var shop_rect := Rect2()
+var shop_front_z := 0.0
+var shop_door_x := 0.0
+var shop_wall_mat: StandardMaterial3D
+var shop_roof_mat: StandardMaterial3D
 
 ## yaw 45°, pitch 30° (2:1 dimetric). Far enough back that, zoomed all the way out, the
 ## bottom edge of the orthographic view still starts above the ground and trees.
 const CAM_OFFSET := Vector3(20.0, 16.33, 20.0)
+## A point the camera looks at instead of the angler (the story's flyovers); INF: off.
+var cam_override := Vector3.INF
 var yaw := 0.0   # camera turned around the angler (radians); 0 is the classic view
 
 
@@ -98,6 +108,9 @@ func build(overworld: Overworld) -> void:
 	HomeBase.tree_fell = func(at: Vector2) -> void: trees.fell([at])
 	home.build(self)
 	HomeBase.water_changed.connect(refresh_water)
+	story_props = StoryProps.new()   # story mode: the dam jam, the barrel, the shop's wear
+	add_child(story_props)
+	story_props.build(self)
 	boat_model = _make_boat()
 	add_child(boat_model)
 	player_model = Angler.new()
@@ -842,19 +855,24 @@ func _build_shop() -> void:
 	var bm := BoxMesh.new()
 	bm.size = Vector3(w - 0.1, 1.3, d - 0.2)
 	walls.mesh = bm
-	walls.material_override = _mat(Color(0.82, 0.78, 0.66))
+	shop_wall_mat = _mat(Color(0.82, 0.78, 0.66))
+	walls.material_override = shop_wall_mat
 	walls.position = center + Vector3(0, 0.65, 0)
 	add_child(walls)
 	var roof := MeshInstance3D.new()
 	var rm := PrismMesh.new()
 	rm.size = Vector3(d + 0.3, 0.9, w + 0.3)
 	roof.mesh = rm
-	roof.material_override = _mat(Color(0.52, 0.24, 0.2))
+	shop_roof_mat = _mat(Color(0.52, 0.24, 0.2))
+	roof.material_override = shop_roof_mat
 	roof.rotation.y = PI / 2
 	roof.position = center + Vector3(0, 1.3 + 0.45, 0)
 	add_child(roof)
 	var door_x := float(map.shop_door.x) + 0.5
 	var front_z := lo.y + d - 0.1
+	shop_rect = Rect2(lo.x, lo.y, w, d)
+	shop_front_z = front_z
+	shop_door_x = door_x
 	var door := MeshInstance3D.new()
 	var dm := BoxMesh.new()
 	dm.size = Vector3(0.5, 0.85, 0.05)
@@ -1055,6 +1073,7 @@ func _process(dt: float) -> void:
 	var pace := Vector2(ppos.x - player_model.position.x, ppos.z - player_model.position.z).length() / maxf(dt, 0.0001)
 	player_model.position = ppos
 	var face: Vector2 = p.aim_dir if p.state == Player.State.AIM else p.facing
+	_beached_boat(b, ppos)
 	# in the canoe he stays on the seat, facing the bow, and turns at the waist to cast
 	player_model.seated = p.in_boat and _paddle != null
 	player_model.rod_stowed = p.rod_stowed   # (Square; casting takes it out)
@@ -1090,7 +1109,10 @@ func _process(dt: float) -> void:
 		player_model.pose.paddle_target = 1.0 if paddling else 0.0
 	_last_state = p.state
 	# camera
-	_cam_target = _cam_target.lerp(ppos, clampf(dt * 4.0, 0.0, 1.0))
+	if cam_override != Vector3.INF:
+		_cam_target = cam_override   # (the opening's flyover)
+	else:
+		_cam_target = _cam_target.lerp(ppos, clampf(dt * 4.0, 0.0, 1.0))
 	_place_camera(dt)
 	_draw_lines()
 
@@ -1614,3 +1636,21 @@ func _building(root: Node3D, size: Vector3, wall: Color, roof_c: Color, roof_h: 
 	roof.material_override = _mat(roof_c)
 	roof.position = Vector3(0, size.y + roof_h * 0.5, 0)
 	root.add_child(roof)
+
+
+
+## The canoe out of the water: turned over on the ground where it was left, or up over
+## the angler's head on a portage.
+func _beached_boat(b: Boat, ppos: Vector3) -> void:
+	if not (b.ashore or b.carried):
+		return
+	var at := to3(b.position)
+	var rim := 0.56 * BOAT_SCALE   # (the gunwales, under the hull once it's turned over)
+	if b.carried:
+		at = ppos + Vector3(0, Angler.HEIGHT * 0.8 + rim, 0)   # rims on the shoulders, hull over the head
+	else:
+		at.y = ground_h(at.x, at.z) + rim
+	boat_model.position = at
+	boat_model.rotation = Vector3(PI, -b.heading, 0.0)   # keel up
+	if _wake:
+		_wake.drive(0.0, 0.016)

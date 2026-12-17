@@ -5,7 +5,7 @@ extends MenuBase
 ## else shows until you pick something: Controls turns the card to the button list,
 ## Circle / Esc turns it back.
 
-signal request(what: String)   # "fish_log", "look", "menu", "quit"
+signal request(what: String)   # "journal", "fish_log", "look", "menu", "quit"
 
 const CARD := Vector2(26, 100)  # where the card sits (as the title screen's)
 const W := 176.0
@@ -75,6 +75,8 @@ func _rows() -> Array:
 	]
 	if GameState.free_fish:
 		opts.remove_at(3)   # Free Fish has no energy or hunger
+	if Story.active():
+		opts.insert(1, ["Journal", func(): request.emit("journal"), "new" if Story.unread else ""])
 	return opts
 
 
@@ -92,6 +94,11 @@ func build() -> void:
 		tape.rotation = 0.35 if tp.x < 0 else -0.35
 		c.add_child(tape)
 	var pg := Rect2(0, RULE0 - Paper.LINE0 - STEP, W, r.size.y)
+	# the current goal, pencilled under the card (story mode)
+	if page == "main" and Story.active() and Story.current_goal() != "":
+		var g := Paper.text(c, Vector2(6, r.size.y + 6), "Goal: " + Story.goal_label(Story.current_goal()), 9, UiTheme.TEXT, true)
+		g.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
+		g.add_theme_constant_override("shadow_offset_y", 1)
 	var first := 0
 	if page == "controls":
 		Paper.on_line(c, pg, 0, 24, "Controls", 13, Paper.INK, true)
