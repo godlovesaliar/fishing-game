@@ -194,8 +194,7 @@ func _walk_to(dt: float) -> void:
 
 func _feet_ok(p: Vector2) -> bool:
 	for off in [Vector2(-4, 0), Vector2(4, 0), Vector2(-4, 4), Vector2(4, 4)]:
-		var t := LakeMap.to_tile(p + off)
-		if not map.is_walkable(t) and not _can_wade(t):
+		if not map.is_walkable_at(p + off) and not _can_wade(LakeMap.to_tile(p + off)):
 			return false
 	return true
 
@@ -210,13 +209,13 @@ func wading() -> bool:
 	if in_boat:
 		return false
 	for off in [Vector2(-4, 0), Vector2(4, 0), Vector2(-4, 4), Vector2(4, 4)]:
-		if not map.is_walkable(LakeMap.to_tile(position + off)):
+		if not map.is_walkable_at(position + off):
 			return true
 	return false
 
 
 func ground_mult() -> float:
-	return Wear.WADE_MULT if wading() else map.walk_mult(LakeMap.to_tile(position))
+	return Wear.WADE_MULT if wading() else map.walk_mult_at(position)
 
 
 func _face(v: Vector2) -> void:

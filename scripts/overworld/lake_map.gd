@@ -48,6 +48,9 @@ var props: Array[Dictionary] = []
 ## Placed things the 3D world draws ("# spot <kind> x,y a b ..."), in tiles: clearings,
 ## vernal pools, jeeps, the dam spillway, signs, junk. {"kind", "pos", "args": PackedFloat32Array}
 var spots: Array[Dictionary] = []
+## Which path runs where: tile -> [[from, to, half width, line index, is road], ...], from `lines`.
+var _path_segs := {}
+const ON_ROAD := 100000       # path_at() on a road
 
 
 func load_from(path: String) -> void:
@@ -99,6 +102,7 @@ func load_from(path: String) -> void:
 				boat_start = Vector2i(x, y)
 			elif c == "O":
 				shop_door = Vector2i(x, y)
+	_index_paths()
 
 
 func _parse_line(row: String) -> void:
@@ -111,6 +115,56 @@ func _parse_line(row: String) -> void:
 		if xy.size() == 2:
 			pts.append(Vector2(float(xy[0]), float(xy[1])))
 	lines.append({"kind": parts[0], "width": float(parts[1]), "points": pts})
+
+
+## Catmull-Rom through the points, sampled about every `step` tiles: the line a path takes.
+static func curve(pts: PackedVector2Array, step: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if pts.size() < 2:
+		return pts
+	for i in pts.size() - 1:
+		var p0 := pts[maxi(i - 1, 0)]
+		var p1 := pts[i]
+		var p2 := pts[i + 1]
+		var p3 := pts[mini(i + 2, pts.size() - 1)]
+		var n := maxi(1, int(p1.distance_to(p2) / step))
+		for k in n:
+			var t := float(k) / n
+			var t2 := t * t
+			var t3 := t2 * t
+			out.append(0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3))
+	out.append(pts[-1])
+	return out
+
+
+func _index_paths() -> void:
+	for li in lines.size():
+		var half: float = float(lines[li].width) * 0.5
+		var pts := curve(lines[li].points, 0.5)
+		for i in pts.size() - 1:
+			var lo := pts[i].min(pts[i + 1]) - Vector2.ONE * (half + 0.5)   # (0.5: the most `pad` asks for)
+			var hi := pts[i].max(pts[i + 1]) + Vector2.ONE * (half + 0.5)
+			for y in range(floori(lo.y), floori(hi.y) + 1):
+				for x in range(floori(lo.x), floori(hi.x) + 1):
+					var t := Vector2i(x, y)
+					if not _path_segs.has(t):
+						_path_segs[t] = []
+					_path_segs[t].append([pts[i], pts[i + 1], half, li, lines[li].kind == "road"])
+
+
+## The path drawn at a point (in tiles): its index in `lines` (the top one where paths cross),
+## ON_ROAD on a road, or -1. `pad` widens the paths, up to 0.5 tiles.
+func path_at(p: Vector2, pad := 0.0) -> int:
+	var best := -1
+	for s: Array in _path_segs.get(Vector2i(floori(p.x), floori(p.y)), []):
+		if int(s[3]) <= best and not s[4]:
+			continue
+		var reach: float = float(s[2]) + pad
+		if Geometry2D.get_closest_point_to_segment(p, s[0], s[1]).distance_squared_to(p) <= reach * reach:
+			if s[4]:
+				return ON_ROAD
+			best = s[3]
+	return best
 
 
 func char_at(t: Vector2i) -> String:
@@ -144,6 +198,17 @@ func is_walkable(t: Vector2i) -> bool:
 	if WALK_OVER_WATER.contains(c):
 		return true
 	return not WATER_CHARS.has(c) and not BLOCKING.contains(c)
+
+
+## Can you stand at this point (map px)? The road deck carries you where it runs over water.
+func is_walkable_at(p: Vector2) -> bool:
+	var t := to_tile(p)
+	return is_walkable(t) or (is_water(t) and path_at(p / TILE) == ON_ROAD)
+
+
+## Walking speed at a point (map px): a path is easy going whatever it runs through.
+func walk_mult_at(p: Vector2) -> float:
+	return 1.0 if path_at(p / TILE) >= 0 else walk_mult(to_tile(p))
 
 
 static func to_tile(p: Vector2) -> Vector2i:

@@ -205,10 +205,7 @@ func _vernal_pool(c: Vector2, r: float) -> void:
 	# spring: brim full and loud with frogs; summer: shrunk to a puddle in a ring of mud;
 	# fall: half full again; winter: a skin of ice
 	var fill: float = [1.0, 0.45, 0.7, 0.95][season]
-	var h := -INF
-	for k in 9:
-		var q := c + Vector2(r * 0.8, 0).rotated(TAU * k / 9.0) if k > 0 else c
-		h = maxf(h, w.ground_h(q.x, q.y))
+	var h: float = w.pool_levels[c]
 	var mud := _blob(c, r * 1.12, Color(0.33, 0.27, 0.18), h + 0.012, 11)
 	mud.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var water_col := Color(0.17, 0.19, 0.2) if season != 3 else Color(0.78, 0.83, 0.86)

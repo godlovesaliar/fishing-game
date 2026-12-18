@@ -234,22 +234,25 @@ def dist_to_land(region):
 #
 # Foot trails (red in Booker's sketch): the sand pit up through the woods to a fork, one way to
 # the bait shop, one way west to the point at the tip of the channel (Booker's number 1 spot).
+# Keep the center line at least 0.65 of a tile from water, or the angler gets stuck on it
+# (tests/path_test.gd walks every one).
 FOOT_TRAILS = [
     [(79.5, 181.0), (78.5, 175.0), (76.5, 169.0), (73.0, 166.0), (69.8, 163.2)],       # sand pit -> fork
-    [(69.8, 163.2), (66.0, 162.6), (61.5, 162.2), (57.5, 163.4), (55.8, 163.9)],       # fork -> channel point
+    [(69.8, 163.2), (66.0, 162.6), (61.5, 162.2), (58.5, 162.4), (55.65, 162.7)],       # fork -> channel point
     [(69.8, 163.2), (67.6, 158.0), (66.2, 153.0), (66.6, 148.6), (69.4, 146.6)],       # fork -> bait shop
     [(76.5, 169.0), (74.2, 163.6), (72.2, 158.6), (69.2, 151.4), (66.6, 148.8)],       # second way up to the shop
-    [(55.8, 163.9), (59.5, 158.0), (61.5, 153.0), (63.6, 149.2), (66.6, 148.6)],       # shore path, point -> shop
+    [(55.65, 162.7), (57.3, 162.4), (58.3, 162.3), (58.85, 161.2), (59.0, 159.2), (59.9, 157.2), (61.0, 155.0), (61.9, 153.6),
+     (62.7, 152.6), (62.9, 151.2), (63.8, 149.4), (66.6, 148.6)],       # shore path, point -> shop
     # west pond parking (Old Plainville Rd) -> the sand pit, through the vernal pools
     [(51.5, 218.0), (53.0, 213.0), (55.2, 209.0), (57.6, 205.8), (59.6, 203.2), (62.4, 200.2), (65.2, 198.6)],
-    [(53.0, 213.0), (50.6, 208.0), (48.8, 203.0), (48.5, 197.2)],                      # branch to the west pond
+    [(53.0, 213.0), (50.6, 208.0), (48.8, 203.0), (47.3, 200.2), (47.2, 198.0), (47.5, 196.4)],                      # branch to the west pond
 ]
 # Overgrown side paths (yellow): east to Shawmut Ave (Booker grew up at the top of the first),
 # and the faint way along the wooded strip to the far end of the channel.
 OVERGROWN = [
     [(72.2, 159.6), (76.0, 156.6), (79.6, 154.0), (83.4, 153.4)],
     [(76.2, 167.4), (81.3, 166.8), (85.5, 164.4), (88.8, 162.4), (93.2, 161.6)],
-    [(48.5, 197.2), (47.6, 191.5), (49.8, 185.5), (51.4, 180.0), (52.6, 175.0), (54.4, 170.0)],
+    [(47.5, 196.4), (47.6, 191.5), (49.8, 185.5), (51.4, 180.0), (52.6, 175.0), (53.7, 170.6)],
 ]
 # Little treeless fishing spots with sand at the water's edge (green): x, y, radius.
 CLEARINGS = [(55.4, 163.6, 1.9), (62.0, 164.6, 1.6), (54.4, 169.6, 1.3), (48.4, 196.6, 1.2)]

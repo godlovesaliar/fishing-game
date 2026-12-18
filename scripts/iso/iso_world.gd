@@ -51,6 +51,13 @@ const ZOOM_MIN := 2.5          # close enough to see the angler's clothes
 const ZOOM_MAX := 22.0
 var _corner_h: PackedFloat32Array
 var _corner_wet: PackedByteArray
+var _corner_p: PackedVector3Array   # where each corner of the ground mesh really is, margin included
+var pool_levels := {}        # vernal pool center -> height of its water (before paths are humped over it)
+var _tile_tri: PackedInt32Array     # the two triangles drawn for each tile, as six indices into _corner_p
+const PATH_LIFT := 0.01      # how far a path lies over the ground it's draped on
+const PATH_LIFT_STEP := 0.0008   # and each later path a hair more, so crossings don't flicker
+const PATH_MIN_H := 0.06     # the ground under a foot path stays this far out of the water
+const ROAD_LIFT := 0.05
 const JITTER := 0.32         # how far tile corners wander, so the ground never reads as a grid
 var _rng := RandomNumberGenerator.new()
 var _cam_target := Vector3.ZERO
@@ -60,6 +67,7 @@ var fog_fx: WeatherFog
 var trees: IsoTrees
 var content: PondContent
 var home: HomeProps
+var lines_mesh: MeshInstance3D   # the roads and paths
 var story_props: StoryProps
 var landmarks: Landmarks
 ## The bait shop's box (x,z of the low corner, width, depth), front wall z and door x,
@@ -247,6 +255,8 @@ func _compute_corners() -> void:
 			_corner_h[cy * w + cx] = h
 			_corner_wet[cy * w + cx] = wet
 	_smooth_corners()
+	_place_corners()
+	_bank_paths()
 
 
 ## Softens the tile steps into graded banks and gentle rises: a few blur passes, keeping
@@ -280,13 +290,147 @@ func corner_h(cx: int, cy: int) -> float:
 	return _corner_h[cy * (map.width + 1) + cx]
 
 
-## Terrain height at a 3D x/z point (bilinear over the tile corners).
+func _place_corners() -> void:
+	var w := map.width + MARGIN * 2 + 1
+	_corner_p.resize(w * (map.height + MARGIN * 2 + 1))
+	for cy in range(-MARGIN, map.height + MARGIN + 1):
+		for cx in range(-MARGIN, map.width + MARGIN + 1):
+			_corner_p[_corner_i(cx, cy)] = _jittered(cx, cy)
+	_tile_tri.resize((w - 1) * (map.height + MARGIN * 2) * 6)
+	var k := 0
+	for y in range(-MARGIN, map.height + MARGIN):
+		for x in range(-MARGIN, map.width + MARGIN):
+			var a := _corner_i(x, y)
+			var b := a + 1
+			var d := a + w
+			var c := d + 1
+			var bd := hash(Vector2i(x, y)) & 1 == 1   # cut from b to d, or from a to c
+			# (a corner nudged past the diagonal would fold the tile over: cut it the other way)
+			if bd and (_tri_area(a, d, b) >= 0.0 or _tri_area(b, d, c) >= 0.0):
+				bd = false
+			elif not bd and (_tri_area(a, c, b) >= 0.0 or _tri_area(a, d, c) >= 0.0):
+				bd = true
+			for i in ([a, d, b, b, d, c] if bd else [a, c, b, a, d, c]):
+				_tile_tri[k] = i
+				k += 1
+
+
+func _corner_i(cx: int, cy: int) -> int:
+	return (cy + MARGIN) * (map.width + MARGIN * 2 + 1) + cx + MARGIN
+
+
+## How high the ground stands round a vernal pool, which is where its water sits.
+func _pool_level(c: Vector2, r: float) -> float:
+	var h := ground_h(c.x, c.y)
+	for k in range(1, 9):
+		var q := c + Vector2(r * 0.8, 0).rotated(TAU * k / 9.0)
+		h = maxf(h, ground_h(q.x, q.y))
+	return h
+
+
+## Where a foot path hugs the shore the bank under it is lifted clear of the water, and
+## where it crosses a vernal pool it runs on a low hump, so it never goes under.
+func _bank_paths() -> void:
+	for sp in map.spots:
+		if sp.kind == "vernal":
+			pool_levels[sp.pos] = _pool_level(sp.pos, sp.args[0])
+	for ln in map.lines:
+		if ln.kind == "road":
+			continue
+		var half: float = float(ln.width) * 0.5
+		var pts := LakeMap.curve(ln.points, 0.2)
+		for i in pts.size():
+			var side := (pts[mini(i + 1, pts.size() - 1)] - pts[maxi(i - 1, 0)]).normalized().orthogonal()
+			for k in range(-2, 3):
+				var q := pts[i] + side * half * k * 0.5
+				var tri := _ground_tri(q.x, q.y)
+				var low := PATH_MIN_H
+				for sp in map.spots:
+					if sp.kind == "vernal" and q.distance_to(sp.pos) < float(sp.args[0]) * 1.2:
+						low = maxf(low, float(pool_levels[sp.pos]) + 0.035)
+				if tri.x < 0 or _tri_h(tri, q.x, q.y) >= low:
+					continue
+				for c in [tri.x, tri.y, tri.z]:
+					_lift_corner(c, low)
+
+
+func _lift_corner(i: int, h: float) -> void:
+	_corner_p[i].y = maxf(_corner_p[i].y, h)
+	var w := map.width + MARGIN * 2 + 1
+	var cx := i % w - MARGIN
+	var cy := i / w - MARGIN
+	if cx >= 0 and cy >= 0 and cx <= map.width and cy <= map.height:
+		var k := cy * (map.width + 1) + cx
+		_corner_h[k] = maxf(_corner_h[k], h)
+
+
+## Twice a triangle's area seen from above; negative when it's wound to face up.
+func _tri_area(ia: int, ib: int, ic: int) -> float:
+	var a := _corner_p[ia]
+	var b := _corner_p[ib]
+	var c := _corner_p[ic]
+	return (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x)
+
+
+## Where a tile's triangles start in _tile_tri.
+func _tile_i(x: int, y: int) -> int:
+	return ((y + MARGIN) * (map.width + MARGIN * 2) + x + MARGIN) * 6
+
+
+## The ground triangle under a point, as indices into _corner_p (x is -1 beyond the drawn woods).
+func _ground_tri(x: float, z: float) -> Vector3i:
+	var tx := floori(x)
+	var tz := floori(z)
+	var tri := _tri_in_tile(tx, tz, x, z)
+	if tri.x >= 0:
+		return tri
+	for dz in range(-1, 2):   # a nudged corner can put the point in a neighbour
+		for dx in range(-1, 2):
+			if dx != 0 or dz != 0:
+				tri = _tri_in_tile(tx + dx, tz + dz, x, z)
+				if tri.x >= 0:
+					return tri
+	return tri
+
+
+func _tri_in_tile(tx: int, tz: int, x: float, z: float) -> Vector3i:
+	if tx < -MARGIN or tz < -MARGIN or tx >= map.width + MARGIN or tz >= map.height + MARGIN:
+		return Vector3i(-1, 0, 0)
+	var k := _tile_i(tx, tz)
+	for i in [k, k + 3]:
+		var a := _corner_p[_tile_tri[i]]
+		var b := _corner_p[_tile_tri[i + 1]]
+		var c := _corner_p[_tile_tri[i + 2]]
+		if (b.x - a.x) * (z - a.z) - (b.z - a.z) * (x - a.x) <= 0.00001 \
+				and (c.x - b.x) * (z - b.z) - (c.z - b.z) * (x - b.x) <= 0.00001 \
+				and (a.x - c.x) * (z - c.z) - (a.z - c.z) * (x - c.x) <= 0.00001:
+			return Vector3i(_tile_tri[i], _tile_tri[i + 1], _tile_tri[i + 2])
+	return Vector3i(-1, 0, 0)
+
+
+func _tri_h(tri: Vector3i, x: float, z: float) -> float:
+	var a := _corner_p[tri.x]
+	var n := (_corner_p[tri.y] - a).cross(_corner_p[tri.z] - a)
+	return a.y - (n.x * (x - a.x) + n.z * (z - a.z)) / n.y
+
+
+## Height of the ground as it is drawn, at a 3D x/z point.
 func ground_h(x: float, z: float) -> float:
-	var cx := floori(x)
-	var cz := floori(z)
-	var fx := x - cx
-	var fz := z - cz
-	return lerpf(lerpf(corner_h(cx, cz), corner_h(cx + 1, cz), fx), lerpf(corner_h(cx, cz + 1), corner_h(cx + 1, cz + 1), fx), fz)
+	var tri := _ground_tri(x, z)
+	return corner_h(roundi(x), roundi(z)) if tri.x < 0 else _tri_h(tri, x, z)
+
+
+## Height of what you walk on: the ground, or the path or road laid over it.
+func surface_h(x: float, z: float) -> float:
+	var h := ground_h(x, z)
+	var on := map.path_at(Vector2(x, z))
+	if on == LakeMap.ON_ROAD or map.char_at(Vector2i(floori(x), floori(z))) in ["U", "Z"]:
+		return maxf(h, ROAD_MIN_H) + ROAD_LIFT
+	return h if on < 0 else h + _path_lift(on)
+
+
+func _path_lift(line: int) -> float:
+	return PATH_LIFT + line * PATH_LIFT_STEP
 
 
 # ------------------------------------------------------------ environment
@@ -406,6 +550,10 @@ func _update_lighting() -> void:
 
 ## Corner position in 3D: the tile corner nudged by a fixed random offset.
 func corner_pos(cx: int, cy: int) -> Vector3:
+	return _corner_p[_corner_i(cx, cy)]
+
+
+func _jittered(cx: int, cy: int) -> Vector3:
 	var hsh := hash(Vector2i(cx, cy))
 	var j := Vector2(float(hsh & 1023) / 1023.0 - 0.5, float((hsh >> 10) & 1023) / 1023.0 - 0.5) * 2.0 * JITTER
 	return Vector3(cx + j.x, corner_h(cx, cy), cy + j.y)
@@ -457,26 +605,13 @@ func _build_terrain() -> void:
 				tools[key] = st
 			var gx := x + x0
 			var gy := y + y0
-			var a := corner_pos(gx, gy)
-			var b := corner_pos(gx + 1, gy)
-			var c := corner_pos(gx + 1, gy + 1)
-			var d := corner_pos(gx, gy + 1)
-			var ca := corner_c[y * (tw + 1) + x]
-			var cb := corner_c[y * (tw + 1) + x + 1]
-			var cc := corner_c[(y + 1) * (tw + 1) + x + 1]
-			var cd := corner_c[(y + 1) * (tw + 1) + x]
-			var ka := corner_k[y * (tw + 1) + x]
-			var kb := corner_k[y * (tw + 1) + x + 1]
-			var kc := corner_k[(y + 1) * (tw + 1) + x + 1]
-			var kd := corner_k[(y + 1) * (tw + 1) + x]
-			var tris := [[a, ca, ka], [c, cc, kc], [b, cb, kb], [a, ca, ka], [d, cd, kd], [c, cc, kc]]
-			if hash(Vector2i(gx, gy)) & 1:
-				tris = [[a, ca, ka], [d, cd, kd], [b, cb, kb], [b, cb, kb], [d, cd, kd], [c, cc, kc]]
-			for v in tris:
-				st.set_color(v[1])
-				st.set_uv(Vector2(v[2].x, v[2].y))
-				st.set_uv2(Vector2(v[2].z, 0.0))
-				st.add_vertex(v[0])
+			var k := _tile_i(gx, gy)
+			for i in range(k, k + 6):
+				var ci := _tile_tri[i]   # (the colors are laid out corner for corner like _corner_p)
+				st.set_color(corner_c[ci])
+				st.set_uv(Vector2(corner_k[ci].x, corner_k[ci].y))
+				st.set_uv2(Vector2(corner_k[ci].z, 0.0))
+				st.add_vertex(_corner_p[ci])
 	var mat := _ground_material()
 	for key in tools:
 		var st: SurfaceTool = tools[key]
@@ -1073,9 +1208,7 @@ func _process(dt: float) -> void:
 	else:
 		var tile := LakeMap.to_tile(p.position)
 		var under := map.char_at(tile)
-		ppos.y = DOCK_H + 0.04 if under == "D" else (BRIDGE_H + 0.04 if under == "F" else ground_h(ppos.x, ppos.z))
-		if under == "U" or under == "=" or under == "Z":
-			ppos.y = maxf(ppos.y, ROAD_MIN_H) + 0.05
+		ppos.y = DOCK_H + 0.04 if under == "D" else (BRIDGE_H + 0.04 if under == "F" else surface_h(ppos.x, ppos.z))
 	var pace := Vector2(ppos.x - player_model.position.x, ppos.z - player_model.position.z).length() / maxf(dt, 0.0001)
 	player_model.position = ppos
 	var face: Vector2 = p.aim_dir if p.state == Player.State.AIM else p.facing
@@ -1394,8 +1527,8 @@ const LINE_LOOK := {
 }
 
 
-## Roads and paths as smooth ribbons along curved center lines (from the layout), laid
-## over the ground, lifted over the culvert and the dam; guardrails where a road runs
+## Roads and paths as smooth ribbons along curved center lines (from the layout), draped
+## on the ground triangle by triangle (surface_h is the same surface, for feet), lifted over the culvert and the dam; guardrails where a road runs
 ## by the water; stepping stones down the walk-down trail.
 func _build_lines() -> void:
 	var st := SurfaceTool.new()
@@ -1413,10 +1546,11 @@ func _build_lines() -> void:
 	var cp := []
 	var xs := []
 	var cs := []
-	for ln in map.lines:
+	for li in map.lines.size():
+		var ln: Dictionary = map.lines[li]
 		var look: Array = LINE_LOOK.get(ln.kind, LINE_LOOK["trail"])
 		var half: float = float(ln.width) * 0.5
-		var pts := _curve(ln.points, 0.5)
+		var pts := LakeMap.curve(ln.points, 0.5)
 		if pts.size() < 2:
 			continue
 		var road: bool = ln.kind == "road"
@@ -1437,9 +1571,7 @@ func _build_lines() -> void:
 			var shade: float = float(absi(hash(i + int(p.x * 7.0))) % 100) / 100.0 * float(look[1])
 			var col: Color = (look[0] as Color).lightened(shade)
 			if i > 0:
-				for v in [prev_l, l, r, prev_l, r, prev_r]:
-					st.set_color(col)
-					st.add_vertex(v)
+				_drape(st, [prev_l, l, r, prev_r], ROAD_LIFT if road else _path_lift(li), road, col)
 				if road:   # skirt down the sides, so over water it reads as a deck
 					for v in [prev_l, prev_l - Vector3(0, 0.18, 0), l - Vector3(0, 0.18, 0), prev_l, l - Vector3(0, 0.18, 0), l,
 							prev_r, r - Vector3(0, 0.18, 0), prev_r - Vector3(0, 0.18, 0), prev_r, r, r - Vector3(0, 0.18, 0)]:
@@ -1450,11 +1582,7 @@ func _build_lines() -> void:
 						var a1: Vector2 = pts[i - 1] + Vector2(-((pts[i] - pts[i - 1]).normalized().y), (pts[i] - pts[i - 1]).normalized().x) * off
 						var a2: Vector2 = p + side * off
 						var w2 := side * 0.025
-						var q := [Vector3(a1.x + w2.x, _line_h(a1, road) + 0.004, a1.y + w2.y), Vector3(a2.x + w2.x, _line_h(a2, road) + 0.004, a2.y + w2.y),
-								Vector3(a2.x - w2.x, _line_h(a2, road) + 0.004, a2.y - w2.y), Vector3(a1.x - w2.x, _line_h(a1, road) + 0.004, a1.y - w2.y)]
-						for k in [0, 1, 2, 0, 2, 3]:
-							paint.set_color(Color(0.8, 0.66, 0.24))
-							paint.add_vertex(q[k])
+						_drape(paint, [to_v3(a1 + w2), to_v3(a2 + w2), to_v3(a2 - w2), to_v3(a1 - w2)], ROAD_LIFT + 0.006, true, Color(0.8, 0.66, 0.24))
 			prev_l = l
 			prev_r = r
 			if i > 0:
@@ -1487,13 +1615,13 @@ func _build_lines() -> void:
 						last_post[sgn] = post
 			elif ln.kind == "trail" and i % 1 == 0:
 				var sp2 := p + side * randf_range(-0.15, 0.15)
-				xs.append(Transform3D(Basis(Vector3.UP, randf() * TAU), Vector3(sp2.x, _line_h(sp2, false) + 0.01, sp2.y)))
+				xs.append(Transform3D(Basis(Vector3.UP, randf() * TAU), Vector3(sp2.x, surface_h(sp2.x, sp2.y) - 0.015, sp2.y)))
 				cs.append(Color(0.62, 0.6, 0.56))
-	var mi := MeshInstance3D.new()
+	lines_mesh = MeshInstance3D.new()
 	st.generate_normals()
-	mi.mesh = st.commit()
-	mi.material_override = _vc_material()
-	add_child(mi)
+	lines_mesh.mesh = st.commit()
+	lines_mesh.material_override = _vc_material()
+	add_child(lines_mesh)
 	var pm := MeshInstance3D.new()
 	paint.generate_normals()
 	pm.mesh = paint.commit()
@@ -1526,28 +1654,65 @@ func _near_dam(t: Vector2i) -> bool:
 
 func _line_h(p: Vector2, road: bool) -> float:
 	var h := ground_h(p.x, p.y)
-	return (maxf(h, ROAD_MIN_H) if road else maxf(h, -0.02)) + 0.05
+	return maxf(h, ROAD_MIN_H) + ROAD_LIFT if road else h + PATH_LIFT
 
 
-## Catmull-Rom through the points, sampled about every `step` tiles.
-func _curve(pts: PackedVector2Array, step: float) -> PackedVector2Array:
-	var out := PackedVector2Array()
-	if pts.size() < 2:
-		return pts
-	for i in pts.size() - 1:
-		var p0 := pts[maxi(i - 1, 0)]
-		var p1 := pts[i]
-		var p2 := pts[i + 1]
-		var p3 := pts[mini(i + 2, pts.size() - 1)]
-		var n := maxi(1, int(p1.distance_to(p2) / step))
-		for k in n:
-			var t := float(k) / n
-			var t2 := t * t
-			var t3 := t2 * t
-			out.append(0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3))
-	out.append(pts[-1])
+static func to_v3(p: Vector2) -> Vector3:
+	return Vector3(p.x, 0.0, p.y)
+
+
+## Lays a flat quad (its x and z) over the ground: cut along the ground's own triangles, so
+## it follows every facet and nothing pokes through. A road stays at deck height over low spots.
+func _drape(st: SurfaceTool, quad: Array, lift: float, road: bool, col: Color) -> void:
+	var flat := PackedVector2Array()
+	for v: Vector3 in quad:
+		flat.append(Vector2(v.x, v.z))
+	var lo := flat[0].min(flat[1]).min(flat[2]).min(flat[3])
+	var hi := flat[0].max(flat[1]).max(flat[2]).max(flat[3])
+	for ty in range(maxi(floori(lo.y) - 1, -MARGIN), mini(floori(hi.y) + 1, map.height + MARGIN - 1) + 1):
+		for tx in range(maxi(floori(lo.x) - 1, -MARGIN), mini(floori(hi.x) + 1, map.width + MARGIN - 1) + 1):
+			var k := _tile_i(tx, ty)
+			for i in [k, k + 3]:
+				var tri := Vector3i(_tile_tri[i], _tile_tri[i + 1], _tile_tri[i + 2])
+				var face := PackedVector2Array()
+				for c in [tri.x, tri.y, tri.z]:
+					face.append(Vector2(_corner_p[c].x, _corner_p[c].z))
+				for piece: PackedVector2Array in Geometry2D.intersect_polygons(flat, face):
+					var pts: Array[Vector3] = []
+					for p in piece:
+						pts.append(Vector3(p.x, _tri_h(tri, p.x, p.y), p.y))
+					if road:
+						_add_fan(st, _cut_at(pts, ROAD_MIN_H, true), lift, col)
+						_add_fan(st, _cut_at(pts, ROAD_MIN_H, false), lift, col)
+					else:
+						_add_fan(st, pts, lift, col)
+
+
+## The part of a polygon above height `h` as it is, or the part below it raised to `h`.
+func _cut_at(pts: Array[Vector3], h: float, above: bool) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	for i in pts.size():
+		var a := pts[i]
+		var b := pts[(i + 1) % pts.size()]
+		if (a.y >= h) == above:
+			out.append(Vector3(a.x, maxf(a.y, h), a.z))
+		if (a.y >= h) != (b.y >= h):
+			out.append(a.lerp(b, (h - a.y) / (b.y - a.y)))
 	return out
 
+
+func _add_fan(st: SurfaceTool, pts: Array[Vector3], lift: float, col: Color) -> void:
+	var up := Vector3(0, lift, 0)
+	for i in range(1, pts.size() - 1):
+		var a := pts[0]
+		var b := pts[i]
+		var c := pts[i + 1]
+		var area := (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x)
+		if absf(area) < 0.000001:
+			continue
+		for v: Vector3 in ([a, b, c] if area < 0.0 else [a, c, b]):
+			st.set_color(col)
+			st.add_vertex(v + up)
 
 
 # ------------------------------------------------------------ your camp and traps

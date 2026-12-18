@@ -324,7 +324,8 @@ func _add(key: String, p: Vector3, size: Vector3, leaf: Color) -> void:
 	if not _meshes.has(key):
 		return
 	var spin := _rng.randf() * TAU
-	if _registering and _cleared(Vector2(p.x, p.z)):
+	var at := Vector2(p.x, p.z)
+	if _registering and (_cleared(at) or world.map.path_at(at, 0.45 if key.begins_with("Shrub") else 0.3) >= 0):   # (none on the paths)
 		_rng.randf()   # (same draws as a planted tree, so the rest of the woods don't move)
 		return
 	if not _batches.has(key):
