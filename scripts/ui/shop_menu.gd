@@ -102,10 +102,14 @@ func _stock_list() -> void:
 	bays.clear()
 	var by_bay := {}
 	for l in DB.sorted_lures():
+		if not l.sold:
+			continue   # (crayfish: you trap your own)
 		var kind := ShopPacks.kind_for(l)
 		var b := "Live Bait" if l.is_live_bait else ("Hard Baits" if kind in ["clam", "blister"] else "Jigs & Plastics")
 		_list(by_bay, b, "lure", l, l.price, false)
 	for ln in DB.by_price(DB.lines):
+		if ln.needs_flag != "" and Story.active() and not Story.flag(ln.needs_flag):
+			continue   # (the heavy line comes in once Bruce has told you about Bampy's snapped lines)
 		_list(by_bay, "Line", "line", ln, ln.price, false)
 	for r in DB.by_price(DB.rods):
 		if r.sold:   # (not the princess rod)
@@ -406,6 +410,7 @@ func sell_fish() -> void:
 		return
 	view.show_fish(GameState.creel.map(func(c): return DB.species.get(StringName(c.species))).filter(func(s): return s != null))
 	GameState.sell_creel()
+	Story.on_sold_fish()
 	Sfx.play("splash_lure_small_01", 0.25)
 	_update()
 
@@ -465,6 +470,8 @@ func _buy(e: Dictionary) -> void:
 		"lure":
 			if GameState.spend(e.price):
 				GameState.add_tackle(id, e.res.pack_count)
+				if e.res.is_live_bait:
+					Story.on_live_bait()
 		"line": GameState.spool_line(id)
 		"rod": GameState.buy_rod(id)
 		"reel": GameState.buy_reel(id)
@@ -680,6 +687,13 @@ func _make_choices() -> void:
 	_choices.append(["Ask about the shop", func(): _say_lines([[S.you, S.shop_ask, null], [S.keeper, S.shop_reply, null]])])
 	if Story.goal_open("ask_water") or Story.goal_done("ask_water"):
 		_choices.append(["Ask about the water", func(): _say_lines([[S.you, S.water_ask, null], [S.keeper, S.water_reply, func(): Story.on_asked_water()]])])
+	if Story.old_finds_value() > 0:
+		_choices.append(["Sell old finds ($%d)" % Story.old_finds_value(), func(): _say_lines([[S.keeper, S.sell_finds, func(): Story.sell_old_finds()]])])
+	if Story.found.has("hoax_proof") and Story.goal_open("hoax"):
+		_choices.append(["Show the proof", func(): _say_lines([[S.you, S.proof_show, null], [S.keeper, S.proof_reply, func(): Story.on_showed_proof()]])])
+	var rung := Story.bampy_next()
+	if rung != "":
+		_choices.append([S.bampy_ask, func(): _say_lines([[S.keeper, S[rung], func(): Story.tell_bampy(rung)]])])
 	if Story.met_keeper and not Story.flag("canoe_found"):
 		_choices.append(["Ask about a boat", func(): _say_lines([[S.you, S.boat_ask, null], [S.keeper, S.boat_reply, func(): Story.on_asked_boat()]])])
 	if not GameState.creel.is_empty():

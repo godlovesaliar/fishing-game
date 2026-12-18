@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"big_pack"
 display_name = "Big Pack"
-description = "[Booker: carry half as much again]"
+description = "I can carry a lot more stuff with this."
 category = "clothing"
 price = 45
 consumable = false

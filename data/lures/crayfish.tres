@@ -1,0 +1,28 @@
+[gd_resource type="Resource" script_class="LureData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/lure_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"crayfish"
+display_name = "Crayfish"
+description = "[Booker: description of live crayfish trapped in the wetland pond]"
+is_live_bait = true
+sold = false
+price = 0
+pack_count = 1
+size = "medium"
+depth_zone = "bottom"
+action = "drag"
+color_tag = "natural"
+prey = "crawfish"
+weedless = false
+hook = "single"
+weight_oz = 0.4
+sink_rate = 0.6
+uses_bobber = false
+swims = false
+bait_stamina = 90.0
+default_bobber_depth_m = 1.5
+color_a = Color(0.45, 0.3, 0.18, 1)
+color_b = Color(0.7, 0.45, 0.25, 1)

@@ -39,6 +39,17 @@ func build() -> void:
 	var value := GameState.fish_value(species, weight)
 	var credit := int(round(species.release_credit))
 	var full := GameState.creel.size() >= GameState.CREEL_LIMIT
+	if _trophy():
+		# Bampy in story mode: keep him for the wall, or let him go and get a replica made
+		var mount := Paper.button(c, Rect2(14, 154, 102, 32), Paper.box(Paper.PAPER_HI, Paper.INK, 1, 3, true), Paper.box(Color("f4f8f6"), Paper.GOLD, 3, 3, true), "")
+		Paper.text(mount, Vector2(8, 2), "Keep", 10, Paper.INK, true)
+		Paper.text(mount, Vector2(8, 17), "real mount", 7, Paper.GREEN)
+		mount.pressed.connect(_keep)
+		var go := Paper.button(c, Rect2(124, 154, 102, 32), Paper.box(Paper.PAPER_HI, Paper.INK, 1, 3, true), Paper.box(Color("f4f8f6"), Paper.GOLD, 3, 3, true), "")
+		Paper.text(go, Vector2(8, 2), "Release", 10, Paper.INK, true)
+		Paper.text(go, Vector2(8, 17), "replica mount", 7, Paper.GREEN)
+		go.pressed.connect(_release)
+		return
 	var keep := Paper.button(c, Rect2(14, 154, 102, 32), Paper.box(Paper.PAPER_HI, Paper.INK, 1, 3, true), Paper.box(Color("f4f8f6"), Paper.GOLD, 3, 3, true), "")
 	Paper.text(keep, Vector2(8, 2), "Keep" if not full else "Creel full", 10, Paper.INK, true)
 	Paper.text(keep, Vector2(8, 17), "sells for $%d" % value, 7, Paper.GREEN)
@@ -50,12 +61,25 @@ func build() -> void:
 	rel.pressed.connect(_release)
 
 
+## Bampy, caught in story mode: a trophy, not a fish for the creel.
+func _trophy() -> bool:
+	return legend != "" and Story.active()
+
+
 func _keep() -> void:
+	if _trophy():
+		Story.on_bampy(true)
+		close()
+		return
 	GameState.add_to_creel({"species": String(species.id), "weight": weight, "length": length, "lure": lure_name})
 	close()
 
 
 func _release() -> void:
+	if _trophy():
+		Story.on_bampy(false)
+		close()
+		return
 	GameState.add_cash(int(round(species.release_credit)))
 	close()
 

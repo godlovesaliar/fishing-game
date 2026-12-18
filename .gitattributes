@@ -1,0 +1,5 @@
+# Godot writes these with LF; keep git from switching them to CRLF, which
+# made every import look like a local change and blocked pulls.
+*.import text eol=lf
+*.uid text eol=lf
+project.godot text eol=lf

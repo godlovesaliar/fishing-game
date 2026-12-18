@@ -58,6 +58,7 @@ func _run() -> void:
 	check(not p.near_boat(), "and you can't board it there")
 	story.on_asked_boat()
 	check(story.rumors.has("canoe") and story.goal_open("canoe"), "asking about a boat: rumor + goal")
+	check(main.explore.pins.any(func(pn): return pn.note == "Canoe?"), "and a pencil mark on the map")
 	p.position = (story.CANOE_AT + Vector2(1.5, 0.5)) * 16.0
 	await _wait(1.5)
 	check(story.flag("canoe_found") and story.goal_done("canoe"), "walking up to it finds it")

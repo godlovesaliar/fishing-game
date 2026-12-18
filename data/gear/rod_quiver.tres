@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"rod_quiver"
 display_name = "Rod Quiver"
-description = "[Booker: rods on your back, L2 swaps them]"
+description = "Good, I don't wanna carry them."
 category = "clothing"
 price = 30
 consumable = false

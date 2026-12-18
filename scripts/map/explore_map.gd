@@ -130,6 +130,15 @@ func add_pin(kind: StringName, pos: Vector2, note := "") -> int:
 	return pins.size() - 1
 
 
+## A pin someone else told you about: goes on even where you haven't been yet.
+func add_hint_pin(pos: Vector2, note: String) -> void:
+	for p in pins:
+		if String(p.note) == note:
+			return
+	pins.append({"kind": &"note", "pos": pos, "note": note, "day": WorldClock.day})
+	_touched()
+
+
 func remove_pin(i: int) -> void:
 	if i >= 0 and i < pins.size():
 		pins.remove_at(i)

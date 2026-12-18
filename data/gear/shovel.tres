@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"shovel"
 display_name = "Shovel"
-description = "[Booker: for digging]"
+description = "It's just for digging."
 category = "tool"
 price = 25
 consumable = false

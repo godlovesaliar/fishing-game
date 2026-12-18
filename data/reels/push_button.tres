@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"push_button"
 display_name = "Push-Button Reel"
-description = "[Booker: description of the princess rod's push-button reel]"
+description = "Honestly, better quality than the Spider Kid one."
 reel_type = "spincast"
 price = 0
 retrieve_mult = 0.85

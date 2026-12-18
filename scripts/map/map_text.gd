@@ -6,15 +6,15 @@ extends RefCounted
 
 const TEXT := {
 	# printed on the sheet
-	"sheet_title": "",          # the map's printed title, top left of the sheet
-	"sheet_subtitle": "",       # small print under the title (survey line, scale, year...)
+	"sheet_title": "Turner Pond",          # the map's printed title, top left of the sheet
+	"sheet_subtitle": "Live survey",       # small print under the title (survey line, scale, year...)
 	# pin kinds (shown on the picker card when a kind is highlighted)
-	"pin_fish": "",
-	"pin_bait": "",
-	"pin_spot": "",
-	"pin_snag": "",
-	"pin_camp": "",
-	"pin_note": "",
+	"pin_fish": "Fish",
+	"pin_bait": "Bait",
+	"pin_spot": "Spot",
+	"pin_snag": "Snag",
+	"pin_camp": "Camp",
+	"pin_note": "Note",
 	# the pin card
 	"note_hint": "",            # greyed hint inside the empty note line (keyboard)
 	"pin_remove": "",           # the button that pulls a pin out

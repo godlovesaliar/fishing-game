@@ -74,10 +74,15 @@ func setup(map: LakeMap) -> void:
 					_water_spots.append(sp.pos)
 			"vernal":
 				_pools.append(sp.pos)
+	if Story.active() and Story.barrel == "gone":
+		_pools.append(Story.INLET_FROGS)   # (the barrel's gone: the frogs are back at the inlet)
 
 
 func _on_story() -> void:
-	if _map and Story.flag("dam_flowing") and _water_spots.size() < _map.spots.filter(func(sp): return String(sp.kind) in ["riffle", "spillway"]).size():
+	if not _map:
+		return
+	var short := Story.flag("dam_flowing") and _water_spots.size() < _map.spots.filter(func(sp): return String(sp.kind) in ["riffle", "spillway"]).size()
+	if short or (Story.barrel == "gone" and not _pools.has(Story.INLET_FROGS)):
 		setup(_map)
 
 

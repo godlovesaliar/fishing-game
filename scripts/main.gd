@@ -12,7 +12,7 @@ var ui_root: Control
 var shop: ShopMenu
 var tackle: TackleMenu
 var pack_menu: PackMenu
-var fish_log: FishLogMenu
+var fish_log: JournalMenu   # (the journal: its Fish log tab; one book)
 var journal: JournalMenu
 var opening: Opening
 var catch_popup: CatchPopup
@@ -25,6 +25,8 @@ var _menu_return: Mode = Mode.OVERWORLD
 var title: TitleScreen
 var _loaded := false
 var _grace := 0.0
+const MAP_HOLD := 0.4   # seconds on Select that make it a hold (the camp menu, not the map)
+var _map_held := -1.0    # how long Select has been down, -1 when it isn't
 
 # Isometric 3D prototype: the same simulation drawn as a 3D scene.
 const LOOK_NAMES := ["Plain 3D", "Painterly", "Soft pixel"]
@@ -81,6 +83,10 @@ func _ready() -> void:
 	explore.setup(map_data.id, overworld.map)
 	if loaded:
 		explore.load_state()   # (a new game starts with a blank sheet)
+	Story.thought.connect(func(t: String): hud.thought(t, 6.0))
+	Story.map_hint.connect(func(pos: Vector2, label: String):
+		explore.add_hint_pin(pos, label)
+		hud.toast("Marked on your map", 3.0))
 
 	iso = IsoWorld.new()
 	add_child(iso)
@@ -146,13 +152,9 @@ func _ready() -> void:
 	tackle = TackleMenu.new()
 	pack_menu = PackMenu.new()
 	pack_menu.player = overworld.player
-	fish_log = FishLogMenu.new()
-	fish_log.map_data = map_data
 	journal = JournalMenu.new()
-	journal.fish_log_requested.connect(func():
-		journal.close()
-		await get_tree().process_frame
-		_open_menu(fish_log))
+	journal.map_data = map_data
+	fish_log = journal
 	catch_popup = CatchPopup.new()
 	help = HelpMenu.new()
 	map_menu = MapMenu.new()
@@ -171,7 +173,7 @@ func _ready() -> void:
 	fade.color = Color(0.02, 0.02, 0.05, 0.0)
 	fade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for m in [shop, tackle, pack_menu, fish_log, journal, catch_popup, help, camp_menu, map_menu]:
+	for m in [shop, tackle, pack_menu, journal, catch_popup, help, camp_menu, map_menu]:
 		ui_root.add_child(m)
 		m.closed.connect(_on_menu_closed.bind(m))
 	ui_root.add_child(fade)
@@ -233,6 +235,11 @@ func _process(dt: float) -> void:
 			hud.fishing = false
 			hud.anchor = iso.angler_screen_pos() if view_3d else Vector2.INF
 			var idle := overworld.player.state in [Player.State.WALK, Player.State.BOAT]
+			var map_btn := ""
+			if idle and _grace <= 0.0 and _placing == "":
+				map_btn = _map_button(dt)
+			else:
+				_map_held = -1.0
 			if _placing != "":
 				_update_placing()
 			elif idle and _grace <= 0.0:
@@ -245,13 +252,13 @@ func _process(dt: float) -> void:
 					iso.player_model.refresh_rod()
 					Sfx.play("rod_bail_close_01", 0.5)
 					hud.toast(GameState.rod().display_name, 2.0)
-				elif Input.is_action_just_pressed("map"):
+				elif map_btn == "map":
 					_open_menu(map_menu)
 				elif Input.is_action_just_pressed("fish_log") or (Input.is_action_just_pressed("cancel") and overworld.player.state == Player.State.WALK):   # (Circle on foot: nothing else uses it there)
-					_open_menu(fish_log)
+					_open_menu(journal)   # the journal: goals, rumors, tips, finds and the fish log
 				elif Input.is_action_just_pressed("help"):
 					_open_menu(help)
-				elif Input.is_action_just_pressed("camp"):
+				elif map_btn == "camp" or Input.is_action_just_pressed("camp"):
 					camp_menu.tile = LakeMap.to_tile(overworld.player.position)
 					camp_menu.in_boat = overworld.player.in_boat
 					_open_menu(camp_menu)
@@ -271,6 +278,25 @@ func _process(dt: float) -> void:
 			hud.set_prompts([])
 			if title:
 				iso.yaw = wrapf(iso.yaw + dt * TitleScreen.CAM_DRIFT, -PI, PI)
+
+
+## What the map button asks for this frame: "map", "camp" or "". On a pad a tap (as it
+## comes up) is the map and a hold is the camp menu, for pads with no touchpad. The
+## keyboard has its own camp key, so M opens the map straight away.
+func _map_button(dt: float) -> String:
+	if Input.is_action_just_pressed("map"):
+		_map_held = 0.0 if GameInput.using_pad else -1.0
+		return "" if GameInput.using_pad else "map"
+	if _map_held < 0.0:
+		return ""
+	_map_held += dt
+	if not Input.is_action_pressed("map"):
+		_map_held = -1.0
+		return "map"
+	if _map_held >= MAP_HOLD:
+		_map_held = -1.0
+		return "camp"
+	return ""
 
 
 ## The game always plays in 3D. The 2D top-down render stays only for test scripts
@@ -466,7 +492,8 @@ func place_here(spot: Vector2) -> void:
 const CHORE_FOR := {"tree": "chop", "culvert": "chop", "dam_tree": "chop", "dam_log": "chop", "barrel_dig": "dig"}
 const STAND_OFF := {"tree": 0.42, "dump": 0.8, "culvert": 0.0, "dam_tree": 0.42, "dam_log": 0.5, "barrel_dig": 0.5}   # tiles back from it
 const HAPPEN_AT := {"chop": 0.92, "pickup": 0.45, "dig": 0.8}
-const STORY_KINDS := ["dam_junk", "dam_tree", "dam_log", "barrel_dig", "barrel_wrap", "barrel_load"]   # how far into the chore it happens
+const BAMPY_FREEZE := 5.0   # seconds the Bampy photo holds before the catch card
+const STORY_KINDS := ["look", "dam_junk", "dam_tree", "dam_log", "barrel_dig", "barrel_wrap", "barrel_load"]   # how far into the chore it happens
 var _quiet_act := false
 ## A chop under way (walking up, then swinging): Square must stay held until the tree
 ## comes down, or it's called off (_watch_chop). Bumped to cancel a pending one.
@@ -551,6 +578,7 @@ func _on_slept(hours: float) -> void:
 		if Camp.has_camp():
 			overworld.player.position = LakeMap.tile_center(Camp.camp_tile) + Vector2(6, 6)
 		overworld.player.busy_t = minf(iso.player_model.wake_up(), 6.0)
+	_rescue_canoe()
 	GameState.save_game()
 
 
@@ -577,6 +605,7 @@ func _open_menu(m: MenuBase) -> void:
 		return
 	if m == help:
 		help.view_text = LOOK_NAMES[look].to_lower()
+	_map_held = -1.0
 	_menu_return = mode
 	mode = Mode.MENU
 	hud.visible = false   # the menus are full pages; the HUD would peek over them
@@ -614,18 +643,28 @@ func _on_underwater_finished(r: Dictionary) -> void:
 		var sp: FishSpecies = r.species
 		var lure: LureData = r.lure
 		var pb := FishLog.record_catch(sp.id, float(r.weight), float(r.length), lure.display_name)
-		Story.on_catch()
+		Story.on_catch(String(sp.id), String(r.get("legend", "")))
 		catch_popup.species = sp
 		catch_popup.weight = float(r.weight)
 		catch_popup.length = float(r.length)
 		catch_popup.lure_name = lure.display_name
 		catch_popup.personal_best = pb and FishLog.caught_count(sp.id) > 1
 		catch_popup.legend = String(r.get("legend", ""))
+		if r.has("legend") and Story.active():
+			# the moment stops like a photo, with the angler's line under it, then the card
+			overworld.player.locked = true
+			get_tree().create_timer(0.7).timeout.connect(func():   # (as the fish comes up out of the water)
+				hud.freeze_frame(Story.LINES.bampy, BAMPY_FREEZE, func():
+					overworld.player.locked = false
+					_open_menu(catch_popup)))
+			return
 		_open_menu(catch_popup)
 		if r.has("legend"):
 			hud.toast("You caught %s, the legend of the Swimming Hole!" % r.legend, 6.0)
 	elif r.has("message"):
 		hud.toast(String(r.message))
+	if r.result == "snap" and r.has("weight"):
+		Story.on_snap(float(r.weight))
 	if r.result == "junk" and r.has("id"):
 		Ambience.play("fish_jump", 0.8)   # it comes up out of the water
 		# reeled-in junk goes in your haul for the dumpster (or onto the bank if the haul's full)
@@ -785,6 +824,55 @@ func _place_story_canoe() -> void:
 		b.position = Story.canoe_spot
 		b.heading = Story.canoe_heading
 		b.ashore = Story.canoe_ashore
+	_rescue_canoe.call_deferred()   # (once the angler is where the load puts them)
+
+
+## Story mode: a canoe you can't walk to (left on the water off an island, say, and the
+## game reloaded with you back on shore) comes back to the dock, or to the water nearest
+## you if the dock is out of reach too. Otherwise the save would be stuck.
+func _rescue_canoe() -> void:
+	var b := overworld.boat
+	var p := overworld.player
+	if not Story.active() or not Story.flag("canoe_found") or p.in_boat or b.carried:
+		return
+	var m := overworld.map
+	var start := LakeMap.to_tile(p.position)
+	var seen := {start: true}
+	var order: Array[Vector2i] = [start]
+	var k := 0
+	while k < order.size():
+		var t: Vector2i = order[k]
+		k += 1
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var n: Vector2i = t + d
+			if not seen.has(n) and m.in_bounds(n) and m.is_walkable(n):
+				seen[n] = true
+				order.append(n)
+	var near := func(at: Vector2i) -> bool:
+		for dy in range(-2, 3):
+			for dx in range(-2, 3):
+				if seen.has(at + Vector2i(dx, dy)):
+					return true
+		return false
+	if near.call(LakeMap.to_tile(b.position)):
+		return   # you can get to it
+	var to := Vector2i(-1, -1)
+	if near.call(m.boat_start):
+		to = m.boat_start
+	else:
+		for t in order:   # nearest shore you can walk to, by path
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				if m.is_water(t + d) and m.depth_at_tile(t + d) >= b.draft_m:
+					to = t + d
+					break
+			if to.x >= 0:
+				break
+	if to.x < 0:
+		return
+	b.position = LakeMap.tile_center(to)
+	b.ashore = false
+	b.speed = 0.0
+	hud.toast("Canoe back at the dock" if to == m.boat_start else "Canoe brought round", 4.0)
 
 
 func _story_tick() -> void:

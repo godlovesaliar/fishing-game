@@ -57,6 +57,7 @@ var _stands := FastNoiseLite.new()
 ## Every tree (not the shrubs) by its tile, for chopping: tile -> [Vector2 (x, z)].
 var tree_spots := {}
 var _registering := true
+var _clears: Array = []   # [center, radius]: no trees where the landmarks stand (Landmarks.clearings)
 var _felled := {}          # snapped spot -> true: trees cut down (HomeBase.felled)
 
 
@@ -66,6 +67,7 @@ func build(w: IsoWorld) -> void:
 	_stands.seed = 7
 	_stands.frequency = 0.045
 	_load_meshes()
+	_clears = Landmarks.clearings(w.map)
 	material = ShaderMaterial.new()
 	material.shader = load("res://assets/shaders/tree.gdshader")
 	material.set_shader_parameter("snow", float(w.pal["snow"]))
@@ -311,12 +313,23 @@ func _leaf(kind: String) -> Color:
 	return SeasonLook.leaf(pal, _rng)
 
 
+func _cleared(p: Vector2) -> bool:
+	for c in _clears:
+		if p.distance_to(c[0]) < float(c[1]):
+			return true
+	return false
+
+
 func _add(key: String, p: Vector3, size: Vector3, leaf: Color) -> void:
 	if not _meshes.has(key):
 		return
+	var spin := _rng.randf() * TAU
+	if _registering and _cleared(Vector2(p.x, p.z)):
+		_rng.randf()   # (same draws as a planted tree, so the rest of the woods don't move)
+		return
 	if not _batches.has(key):
 		_batches[key] = {"x": [], "c": []}
-	_batches[key]["x"].append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(size), p))
+	_batches[key]["x"].append(Transform3D(Basis(Vector3.UP, spin).scaled(size), p))
 	if _registering and not key.begins_with("Shrub"):
 		var tk := Vector2i(floori(p.x), floori(p.z))
 		if not tree_spots.has(tk):

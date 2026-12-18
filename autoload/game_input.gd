@@ -24,7 +24,7 @@ const BINDINGS := {
 	"tackle": [[KEY_TAB], [], [JOY_BUTTON_Y], []],
 	"pack": [[KEY_I], [], [JOY_BUTTON_LEFT_STICK], []],   # what you carry and wear
 	"fish_log": [[KEY_L], [], [], []],   # (on a pad: Circle on foot, see main.gd)
-	# The paper map (Create on a pad). Inside it, the map reads the stick and buttons itself.
+	# The paper map (Create / Select on a pad; held, it opens the camp menu, see main.gd). Inside it, the map reads the stick and buttons itself.
 	"map": [[KEY_M], [], [JOY_BUTTON_BACK], []],
 	"cancel": [[KEY_ESCAPE], [], [JOY_BUTTON_B], []],
 	"help": [[KEY_F1, KEY_H], [], [JOY_BUTTON_START], []],
@@ -37,6 +37,7 @@ const BINDINGS := {
 	# Boat reverse on L2 (R2 is the throttle, shared with reeling).
 	"reverse": [[], [], [], [JOY_AXIS_TRIGGER_LEFT, 1.0]],
 	# Camp and bait: make camp, sleep, cook, dig, seine and trap.
+	# (Pads with no touchpad hold Select instead, see main.gd.)
 	"camp": [[KEY_K], [], [JOY_BUTTON_TOUCHPAD], []],
 	# Turn the 3D camera (right stick left / right on a pad).
 	"cam_left": [[KEY_Z], [], [], []],
@@ -49,9 +50,9 @@ const BINDINGS := {
 # Circle is B, Square is X, Triangle is Y, Create is BACK and Options is START.
 const PAD_NAMES := {
 	"cast": "Cross", "reel": "R2", "rod": "R-Stick", "rod_hold": "R-Stick", "drag_down": "L1", "drag_up": "R1",
-	"interact": "Square", "tackle": "Triangle", "pack": "L3", "swap_rod": "L2", "fish_log": "Circle", "map": "Create", "cancel": "Circle", "help": "Options",
+	"interact": "Square", "tackle": "Triangle", "pack": "L3", "swap_rod": "L2", "fish_log": "Circle", "map": "Create / Select", "cancel": "Circle", "help": "Options",
 	"move": "L-Stick", "aim": "L-Stick", "hookset": "Cross / R-Stick", "accept": "Cross",
-	"cycle_look": "R3", "time_skip": "T", "camp": "Touchpad", "throttle": "R2", "reverse": "L2", "steer": "L-Stick", "jog": "R2", "cam_left": "R-Stick",
+	"cycle_look": "R3", "time_skip": "T", "camp": "Touchpad / hold Select", "throttle": "R2", "reverse": "L2", "steer": "L-Stick", "jog": "R2", "cam_left": "R-Stick",
 }
 const KBM_NAMES := {
 	"cast": "Hold LMB", "reel": "LMB", "rod": "RMB", "rod_hold": "Arrows", "drag_down": "Q", "drag_up": "E",

@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"hand_cart"
 display_name = "Hand cart"
-description = "[Booker: wheels heavy things along the paths]"
+description = "If I ever need to haul something heavy."
 category = "tool"
 price = 50
 consumable = false

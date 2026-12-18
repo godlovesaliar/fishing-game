@@ -12,12 +12,14 @@ const BARK := Color(0.33, 0.26, 0.19)
 var w: IsoWorld
 var _cart: Node3D        # the barrel on the hand cart, ahead of the angler while carried
 var _foam: MeshInstance3D
+var _frogs_back := false   # (PondContent keeps its frogs: put them out once)
 
 
 func build(world: IsoWorld) -> void:
 	w = world
 	Story.changed.connect(refresh)
 	HomeBase.world_changed.connect(refresh)
+	Camp.camp_moved.connect(refresh)
 	refresh()
 
 
@@ -31,6 +33,12 @@ func refresh() -> void:
 		return
 	_dam()
 	_barrel()
+	_trophy_wall()
+	_looks()
+	if Story.barrel == "gone" and not _frogs_back and w.content:
+		_frogs_back = true
+		for k in 3:
+			w.content._frog(Story.INLET_FROGS, 1.8 + k * 0.3)
 
 
 func _process(_dt: float) -> void:
@@ -260,3 +268,117 @@ func _shop(level: int) -> void:
 		var seat := BoxMesh.new()
 		seat.size = Vector3(0.8, 0.05, 0.22)
 		_mesh(seat, Vector3(w.shop_door_x - 0.9, gh + 0.28, fz + 0.2), Vector3.ZERO, Color(0.45, 0.32, 0.2))
+
+
+# ------------------------------------------------------------ the trophy wall
+
+const PLASTIC := Color(0.36, 0.66, 0.16)
+
+## A board on two posts by your home (or tent; or on the bait shop wall until you've
+## a camp), with Bampy on it: the real fish varnished, or the replica in shiny plastic.
+func _trophy_wall() -> void:
+	if not Story.trophies.has("bampy"):
+		return
+	var at: Vector2
+	var yaw := PI / 4.0   # (facing the camera's usual corner)
+	if HomeBase.has_home():
+		at = HomeBase.home_at() + Vector2(1.5, -0.7)
+	elif Camp.has_camp():
+		at = Camp.tent_spot() + Vector2(1.4, -0.7)
+	else:
+		at = Vector2(w.shop_rect.end.x - 0.9, w.shop_front_z + 0.05)
+		yaw = 0.0   # (flat on the shop's front wall)
+	var wall := Node3D.new()
+	wall.position = _at(at)
+	wall.rotation.y = yaw
+	add_child(wall)
+	var wood := Color(0.42, 0.3, 0.19)
+	if HomeBase.has_home() or Camp.has_camp():
+		for s in [-1.0, 1.0]:
+			var post := BoxMesh.new()
+			post.size = Vector3(0.06, 0.9, 0.06)
+			_mesh(post, Vector3(s * 0.47, 0.45, -0.03), Vector3.ZERO, wood.darkened(0.2), wall)
+	else:
+		wall.position.y += 0.2
+	var board := BoxMesh.new()
+	board.size = Vector3(1.1, 0.46, 0.04)
+	_mesh(board, Vector3(0, 0.62, 0), Vector3.ZERO, wood, wall)
+	var plaque := BoxMesh.new()
+	plaque.size = Vector3(0.8, 0.32, 0.03)
+	_mesh(plaque, Vector3(0, 0.62, 0.03), Vector3.ZERO, wood.lightened(0.15), wall)
+	var path := ItemView.MODEL_DIR + "species/bampy.glb"
+	if not ResourceLoader.exists(path):
+		return
+	var fish := (load(path) as PackedScene).instantiate() as Node3D
+	var box := AABB()
+	for mi in fish.find_children("*", "MeshInstance3D", true, false):
+		box = box.merge(mi.transform * (mi as MeshInstance3D).get_aabb())
+	var longest := maxf(box.size.x, maxf(box.size.y, box.size.z))
+	if longest > 0.0:
+		fish.scale = Vector3.ONE * (0.72 / longest)
+	fish.position = Vector3(0, 0.62, 0.08) - box.get_center() * fish.scale.x
+	wall.add_child(fish)
+	if Story.trophies.bampy == "replica":
+		var m := StandardMaterial3D.new()
+		m.albedo_color = PLASTIC
+		m.roughness = 0.08
+		m.metallic_specular = 1.0
+		m.clearcoat_enabled = true
+		m.clearcoat = 1.0
+		for mi in fish.find_children("*", "MeshInstance3D", true, false):
+			(mi as MeshInstance3D).material_override = m
+
+
+# ------------------------------------------------------------ things to find (Story.LOOKS)
+
+const PLATE := Color(0.9, 0.88, 0.8)
+const BOTTLE_COLS := [Color(0.24, 0.45, 0.22), Color(0.45, 0.28, 0.12), Color(0.35, 0.55, 0.6)]
+
+## The small things you search or pick up: gone once taken. (Notices, mailboxes and the
+## research sign are Landmarks; they stay.)
+func _looks() -> void:
+	for id in Story.LOOKS:
+		var lk: Dictionary = Story.LOOKS[id]
+		if not lk.get("once", false) or id in Story.taken:
+			continue
+		var n := Node3D.new()
+		n.position = _at(lk.pos)
+		n.rotation.y = float(hash(id) % 628) / 100.0
+		add_child(n)
+		match String(lk.get("sell", id)):
+			"plate":   # half sunk in the dirt, tipped
+				var d := _cyl(0.13, 0.02, 12)
+				_mesh(d, Vector3(0, 0.03, 0), Vector3(0.5, 0, 0.2), PLATE, n)
+				var rim := _cyl(0.09, 0.025, 12)
+				_mesh(rim, Vector3(0, 0.04, 0.01), Vector3(0.5, 0, 0.2), Color(0.45, 0.55, 0.75), n)
+			"bottle":   # lying on its side
+				var c: Color = BOTTLE_COLS[hash(id) % BOTTLE_COLS.size()]
+				var b := _mesh(_cyl(0.05, 0.2), Vector3(0, 0.05, 0), Vector3(0, 0, PI / 2), c, n)
+				(b.material_override as StandardMaterial3D).roughness = 0.15
+				var neck := _mesh(_cyl(0.022, 0.09), Vector3(0.14, 0.05, 0), Vector3(0, 0, PI / 2), c, n)
+				(neck.material_override as StandardMaterial3D).roughness = 0.15
+			"photos":   # a rusty tin poking out of the cellar rubble
+				var box := BoxMesh.new()
+				box.size = Vector3(0.26, 0.1, 0.18)
+				_mesh(box, Vector3(0, 0.05, 0), Vector3(0.15, 0, 0), Color(0.55, 0.38, 0.22), n)
+			"antique_lure":   # an old wooden tackle box, lid cracked
+				var box := BoxMesh.new()
+				box.size = Vector3(0.34, 0.14, 0.18)
+				_mesh(box, Vector3(0, 0.07, 0), Vector3.ZERO, Color(0.4, 0.3, 0.2), n)
+				var lid := BoxMesh.new()
+				lid.size = Vector3(0.34, 0.02, 0.18)
+				_mesh(lid, Vector3(0, 0.16, -0.05), Vector3(-0.5, 0, 0), Color(0.36, 0.27, 0.18), n)
+			"filing_box":   # a cardboard banker's box by the trailer steps
+				var box := BoxMesh.new()
+				box.size = Vector3(0.36, 0.26, 0.28)
+				_mesh(box, Vector3(0, 0.13, 0), Vector3.ZERO, Color(0.72, 0.62, 0.44), n)
+				var lbl := BoxMesh.new()
+				lbl.size = Vector3(0.14, 0.08, 0.005)
+				_mesh(lbl, Vector3(0, 0.15, 0.142), Vector3.ZERO, Color(0.92, 0.92, 0.88), n)
+			"hoax_proof":   # a plastic tub with the lid off
+				var tub := BoxMesh.new()
+				tub.size = Vector3(0.42, 0.22, 0.3)
+				_mesh(tub, Vector3(0, 0.11, 0), Vector3.ZERO, Color(0.25, 0.42, 0.62), n)
+				var lid := BoxMesh.new()
+				lid.size = Vector3(0.44, 0.03, 0.32)
+				_mesh(lid, Vector3(0.38, 0.02, 0.05), Vector3(0, 0.4, 0), Color(0.25, 0.42, 0.62), n)

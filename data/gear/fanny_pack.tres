@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"fanny_pack"
 display_name = "Fanny Pack"
-description = "[Booker: four more meals]"
+description = "Only acceptable for fishermen and people from the 80s."
 category = "clothing"
 price = 15
 consumable = false

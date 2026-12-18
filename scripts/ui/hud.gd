@@ -245,6 +245,64 @@ func thought(text: String, secs := 5.0) -> void:
 	_thought.modulate.a = 1.0
 
 
+## The catch of a lifetime (Bampy): the moment stops like a photo, the color drains to an
+## old print's, and the angler's line is written under it. Calls done after `secs`.
+func freeze_frame(text: String, secs: float, done: Callable) -> void:
+	# (no messages or thoughts in the photo)
+	_toast_t = 0.0
+	_thought_t = 0.0
+	toast_label.modulate.a = 0.0
+	_thought.modulate.a = 0.0
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	var screen := Vector2(ProjectSettings.get_setting("display/window/size/viewport_width"), ProjectSettings.get_setting("display/window/size/viewport_height"))   # (the HUD's own units)
+	var pic := TextureRect.new()
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE   # (before the size: else it can't be smaller than the image)
+	pic.texture = ImageTexture.create_from_image(img)
+	pic.size = screen
+	pic.stretch_mode = TextureRect.STRETCH_SCALE
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pic.pivot_offset = screen / 2.0
+	var sh := ShaderMaterial.new()
+	sh.shader = Shader.new()
+	sh.shader.code = """shader_type canvas_item;
+uniform float k = 0.0;
+void fragment() {
+	vec4 c = texture(TEXTURE, UV);
+	float g = dot(c.rgb, vec3(0.3, 0.59, 0.11));
+	vec3 sep = vec3(g * 1.07, g * 0.93, g * 0.74);
+	vec2 d = UV - 0.5;
+	float vig = 1.0 - dot(d, d) * 1.6;
+	COLOR = vec4(mix(c.rgb, sep * vig, k), 1.0);
+}"""
+	pic.material = sh
+	add_child(pic)
+	var flash := ColorRect.new()
+	flash.color = Color(1, 1, 1, 0.9)
+	flash.size = screen
+	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(flash)
+	var cap := Paper.text(self, Vector2(30, 214), text, 10, Color(0.97, 0.94, 0.86))
+	cap.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cap.custom_minimum_size = Vector2(420, 0)
+	cap.size = Vector2(420, 40)
+	cap.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	cap.add_theme_constant_override("shadow_outline_size", 3)
+	cap.modulate.a = 0.0
+	Sfx.play("rod_bail_close_01", 0.6)
+	var tw := create_tween()
+	tw.tween_property(flash, "color:a", 0.0, 0.5)
+	tw.parallel().tween_method(func(v: float): sh.set_shader_parameter("k", v), 0.0, 1.0, 1.2)
+	tw.parallel().tween_property(pic, "scale", Vector2.ONE * 1.06, secs)
+	tw.parallel().tween_property(cap, "modulate:a", 1.0, 0.8).set_delay(0.9)
+	tw.tween_callback(func():
+		for n in [pic, flash, cap]:
+			n.queue_free()
+		done.call())
+
+
 ## Story mode: the water reached the next stage of clean.
 func stage_card(head: String, line: String) -> void:
 	_stage_head.text = head

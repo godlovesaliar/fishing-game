@@ -11,6 +11,8 @@ extends Node
 
 signal entry_added(tab: String, id: String)   # something new in the journal
 signal changed
+signal map_hint(pos: Vector2, label: String)
+signal thought(text: String)   # a thought to show now (main.gd puts it on the HUD)   # pencil a rough mark on the paper map (tiles)
 
 const TABS := ["Goals", "Rumors", "Tips", "Finds"]
 
@@ -41,18 +43,31 @@ const LINES := {
 const SHOP := {
 	"keeper": "Shopkeeper",   # (speaker label)
 	"you": "You",
-	"first_hello": "[Booker: the shopkeeper's first hello to the new owner of the land]",
-	"no_rod": "[Booker: he notices you've got no rod, and $7 won't buy one]",
-	"gift": "[Booker: he digs out the old pink push-button rod that was his granddaughter's and hands it over]",
-	"gift_after": "[Booker: a last word as you take it (keep it, she's grown, good luck)]",
-	"hello": "[Booker: his everyday hello]",
-	"shop_ask": "[Booker: you point out a bait shop makes no sense on land they cleared of everything]",
-	"shop_reply": "[Booker: he brushes it off]",
-	"water_ask": "[Booker: you ask what's wrong with the water]",
-	"water_reply": "[Booker: he says the pond used to run, and points you at the dam on Old Fall River Rd]",
-	"boat_ask": "[Booker: you ask if there's a boat around]",
-	"boat_reply": "[Booker: he thinks he saw an old canoe back in the woods somewhere]",
-	"bye": "[Booker: see you later]",
+	"first_hello": "Hey there. Been wonderin' when you'd show up. Nice to meet the new owner of Turner Pond. Name's Bruce.",
+	"no_rod": "Coming out here with no rod? Unbelievable. You got any money? No? $7 isn't gonna cut it, pal.",
+	"gift": "You know wait, wait a minute. I think I've got...yeah. Here, you can take this on. It was my granddaughter's.",
+	"gift_after": "Don't worry, she's grown. You can keep it. Good luck out there.",
+	"hello": "Hey there, how ya doin'?",
+	"shop_ask": "So Bruce, What's the deal with this place? Didn't they clear out everything around here? How are you still running a bait shop on land I just bought?",
+	"shop_reply": "I mean I could close up shop, if you like. Take it up with the turtle...",
+	"water_ask": "Hey Bruce, why is the water so...uh...gross?",
+	"water_reply": "Well, it's filled with mercury. And industrial runoff. And garbage. Years ago, the water used to run. Now the dam doesn't even flow anymore.",
+	"boat_ask": "Bruce, any chance you've seen a boat around here anywhere?",
+	"boat_reply": "I think I remember some kids dumped a canoe down back behind the swimmin' hole. Near the path to the point. Might smell a bit like coyote piss...",
+	"bye": "Take it easy!",
+	# Bampy, one story per rung of the ladder (the plan's "what the player learns")
+	"bampy_ask": "Any news?",
+	"bampy1": "[Booker: rumor 1, the old bass: there's a huge old largemouth everybody's tried for, and he has a name]",
+	"bampy2": "[Booker: rumor 2, not the pond: he's in the old pit (the Swimming Hole), not the main pond]",
+	"bampy3": "You found that old jeep in the woods? You know, there's another one around somewhere. Went through the ice back in the day. Probably still down there.",
+	"bampy4": "[Booker: rumor 4, his hours: the photo on the wall; when he feeds (time of day, weather, season)]",
+	"bampy5": "[Booker: rumor 5, his dinner: what he eats, pointing at live shiners / big baitfish lures]",
+	"bampy6": "[Booker: rumor 6, snapped lines: he's broken off everyone; Bruce now stocks heavier line]",
+	"proof_show": "[Booker: you show Bruce the proof the turtle was a hoax]",
+	"proof_reply": "[Booker: Bruce's reaction (he knows more than he lets on)]",
+	"sell_finds": "[Booker: Bruce looks over the old plates and bottles and pays you a little]",
+	"bampy_none": "[Booker: nothing new to tell you today]",
+	"bampy_after": "[Booker: Bruce sees you've caught Bampy]",
 }
 
 ## Story spots: the first time you walk near one, a small italic thought.
@@ -62,30 +77,117 @@ const THOUGHTS := {
 
 ## Goals, in the order the journal lists them. Labels are drafts; bodies are Booker's.
 const GOALS := {
-	"bait_shop": {"label": "Visit Bruce's Baits", "body": "[Booker: journal note: you've got no rod, maybe the bait shop can help]"},
-	"first_fish": {"label": "Catch a fish", "body": "[Booker: journal note: catch something, sell it or keep it]"},
-	"camp": {"label": "Make camp", "body": "[Booker: journal note: find a spot for the tent and get a fire going]",
+	"bait_shop": {"label": "Visit Bruce's Baits", "body": "You can't fish without a rod! No, you can't make one out of sticks, this isn't that kind of game. Mostly. Gotta find the BAIT SHOP."},
+	"first_fish": {"label": "Catch a fish", "body": "Got one. Could probably sell this back to Bruce. Or keep it. Fish from here probably won't be too filling just yet..."},
+	"camp": {"label": "Make camp", "body": "Need to find a place to get settled. I'll look for somewhere nice.",
 		"steps": [["tent", "Pitch the tent"], ["fire", "Light a fire"]]},
-	"axe": {"label": "Find the axe", "body": "[Booker: journal note: you'll need an axe for firewood and the culvert]"},
-	"ask_water": {"label": "Ask about the water", "body": "[Booker: journal note: the water's red-brown; ask at the shop]"},
-	"dam": {"label": "Why is the dam dry?", "body": "[Booker: journal note: the shopkeeper says the pond used to run]",
+	"axe": {"label": "Find the axe", "body": "Getting sick of making a fire out of piles of sticks. I wonder if there's an axe out here somewhere?"},
+	"ask_water": {"label": "Ask about the water", "body": "I don't think I've ever seen a lake this...red before. I should ask why this place is so disgusting."},
+	"dam": {"label": "Why is the dam dry?", "body": "Bruce says the pond used to have moving water. I wonder what happened to the dam?",
 		"steps": [["look", "Look at the dam"], ["tree", "Chop the fallen tree"], ["junk", "Haul out the junk"], ["log", "Pry out the wedged log"]]},
-	"canoe": {"label": "Find the canoe", "body": "[Booker: journal note: the shopkeeper thinks he saw a canoe in the woods]"},
-	"barrel": {"label": "Get rid of the barrel", "body": "[Booker: journal note: a rusted SynergyCo barrel leaking into the inlet]",
+	"canoe": {"label": "Find the canoe", "body": "Apparently there is a canoe somewhere just south of the \"Swimming Hole\", whatever that is. Hopefully he's wrong about the coyote piss..."},
+	"hoax": {"label": "Was it a hoax?", "body": "[Booker: journal note: the research sign says they found the rare turtle here]",
+		"steps": [["sign", "Read the research sign"], ["proof", "Find where it was staged"], ["bruce", "Show Bruce"]]},
+	"barrel": {"label": "Get rid of the barrel", "body": "There's a pretty big barrel leaking...something up on the northeast part of the pond. Probably Synergy...",
 		"steps": [["dig", "Dig it out (shovel)"], ["wrap", "Contain it (spill kit)"], ["move", "Cart it to the bait shop lot"], ["pickup", "Hazmat pickup (every 7th day)"]]},
 }
-const GOAL_ORDER := ["bait_shop", "first_fish", "camp", "axe", "ask_water", "dam", "canoe", "barrel"]
+const GOAL_ORDER := ["bait_shop", "first_fish", "camp", "axe", "ask_water", "dam", "canoe", "barrel", "hoax"]
 
 const RUMORS := {
-	"envelope": {"label": "Who sent the envelope?", "body": "[Booker: journal note: a blank envelope, a note and a $20 bill. Who?]"},
+	"envelope": {"label": "Who sent the envelope?", "body": "Someone sent me 20 bucks and a note, and now I own a pond. What the hell?"},
 	"canoe": {"label": "A canoe in the woods?", "body": "[Booker: journal note: the shopkeeper's half-remembered canoe]"},
+	"bampy1": {"label": "The old bass", "body": "[Booker: journal shorthand: a huge old largemouth with a name]"},
+	"bampy2": {"label": "Not the pond", "body": "[Booker: journal shorthand: he's in the old pit, the Swimming Hole]"},
+	"bampy3": {"label": "The Jeep", "body": "[Booker: journal shorthand: a Jeep through the ice, still down there]"},
+	"bampy4": {"label": "His hours", "body": "[Booker: journal shorthand: when he feeds]"},
+	"bampy5": {"label": "His dinner", "body": "[Booker: journal shorthand: what he eats]"},
+	"bampy6": {"label": "Snapped lines", "body": "[Booker: journal shorthand: he breaks everyone off; heavier line at the shop]"},
 }
+const BAMPY_RUNGS := ["bampy1", "bampy2", "bampy3", "bampy4", "bampy5", "bampy6"]
 
 const TIPS := {}
 
 const FINDS := {
 	"note": {"label": "The envelope note", "body": LINES.note},
+	"jeep": {"label": "A rusted Jeep", "body": "[Booker: journal note: an old Jeep rusting in the woods]"},
+	"bampy": {"label": "Bampy", "body": LINES.bampy},
+	"eviction": {"label": "Eviction notice", "body": "[Booker: what the faded eviction notice says]"},
+	"photos": {"label": "Old photos", "body": "[Booker: journal note: old photos of the people who lived here, found at your old foundation]"},
+	"antique_lure": {"label": "Antique lure", "body": "[Booker: journal note: an old wooden lure from a cellar hole]"},
+	"papers": {"label": "Filing box papers", "body": "[Booker: what the papers in the field office filing box show about the deal]"},
+	"hoax_proof": {"label": "Hoax proof", "body": "[Booker: what you found at the hideout that proves the turtle was planted]"},
 }
+
+## Things to look at, search or pick up around the pond (map tiles). kind: "read",
+## "search" or "pickup"; find: what goes in the Finds tab; sell: an old plate or bottle
+## for Bruce; once: gone after you take it.
+const LOOKS := {
+	"eviction0": {"pos": Vector2(81.6, 150.6), "kind": "read", "find": "eviction", "think": "eviction"},
+	"eviction1": {"pos": Vector2(92.4, 161.2), "kind": "read", "find": "eviction", "think": "eviction"},
+	"eviction2": {"pos": Vector2(135.8, 166.3), "kind": "read", "find": "eviction", "think": "eviction"},
+	"eviction3": {"pos": Vector2(77.4, 146.8), "kind": "read", "find": "eviction", "think": "eviction"},
+	"mailbox_home": {"pos": Vector2(82.4, 152.6), "kind": "read", "think": "mailbox_home"},
+	"mailbox_2": {"pos": Vector2(90.4, 162.6), "kind": "read", "think": "mailbox_2"},
+	"photos": {"pos": Vector2(78.2, 152.2), "kind": "search", "find": "photos", "once": true},
+	"antique_lure": {"pos": Vector2(90.9, 165.0), "kind": "search", "find": "antique_lure", "once": true},
+	"filing_box": {"pos": Vector2(132.5, 168.3), "kind": "search", "find": "papers", "once": true},
+	"research_sign": {"pos": Vector2(153.4, 81.2), "kind": "read", "think": "research_sign"},
+	"hoax_proof": {"pos": Vector2(163.9, 97.7), "kind": "search", "find": "hoax_proof", "once": true},
+	"plate0": {"pos": Vector2(132.9, 166.6), "kind": "pickup", "sell": "plate", "once": true},
+	"plate1": {"pos": Vector2(79.8, 150.6), "kind": "pickup", "sell": "plate", "once": true},
+	"plate2": {"pos": Vector2(164.6, 96.6), "kind": "pickup", "sell": "plate", "once": true},
+	"bottle0": {"pos": Vector2(83.4, 163.6), "kind": "pickup", "sell": "bottle", "once": true},
+	"bottle1": {"pos": Vector2(91.6, 165.8), "kind": "pickup", "sell": "bottle", "once": true},
+	"bottle2": {"pos": Vector2(130.6, 168.4), "kind": "pickup", "sell": "bottle", "once": true},
+	"bottle3": {"pos": Vector2(96.9, 121.3), "kind": "pickup", "sell": "bottle", "once": true},
+}
+const LOOK_REACH := 1.3
+const LOOK_LABELS := {"read": "Read", "search": "Search", "pickup": "Pick up"}
+const SELL_PRICE := {"plate": 4, "bottle": 2}   # what Bruce pays for old finds
+## The first time you walk up to one of these, a thought (THOUGHT_TEXT): [where, reach].
+const PLACES := {
+	"home": [Vector2(79.0, 151.6), 3.0],
+	"trailer": [Vector2(131.6, 167.4), 4.0],
+	"wetland": [Vector2(86.0, 168.5), 3.5],
+	"rookery": [Vector2(96.4, 121.8), 3.5],
+	"boardwalk": [Vector2(125.5, 54.5), 3.5],
+	"hideout": [Vector2(163.6, 97.2), 3.0],
+}
+
+## Story thoughts with no line from Booker yet.
+const THOUGHT_TEXT := {
+	"eviction": "[Booker: thought reading a faded eviction notice]",
+	"mailbox_home": "[Booker: thought at your family's old mailbox post]",
+	"mailbox_2": "[Booker: thought at a neighbor's mailbox post]",
+	"research_sign": "[Booker: what the research sign says, and your thought about it]",
+	"photos": "[Booker: thought finding old photos at your old foundation]",
+	"antique_lure": "[Booker: thought finding an antique lure in a cellar hole]",
+	"papers": "[Booker: thought reading the filing box papers]",
+	"hoax_proof": "[Booker: thought finding the hoax proof]",
+	"home": "[Booker: thought arriving at the foundation of your old home]",
+	"trailer": "[Booker: thought finding the SynergyCo field office trailer]",
+	"wetland": "[Booker: thought at the little wetland pond]",
+	"rookery": "[Booker: thought landing on the twin islands, herons overhead]",
+	"boardwalk": "[Booker: thought finding the old boardwalk]",
+	"hideout": "[Booker: thought finding the hidden camp in the swamp]",
+	"plane": "[Booker: thought the first time a small plane flies over]",
+	"turner_fish": "Ugh...fish from mercury lake...",
+}
+
+## Bampy's ladder (map tiles): the rusted Jeep in the woods, and the deep end of the
+## Swimming Hole where the other Jeep sank (and where he lives).
+const JEEP_AT := Vector2(72.4, 163.7)
+const JEEP_SEEN := 3.0
+const SWIM_HOLE := Vector2(60.5, 181.0)
+const BAMPY_HOME := Vector2(61.0, 182.5)
+const INLET_FROGS := Vector2(84.0, 4.0)   # where the frogs come back once the barrel's gone
+const BIG_SNAP_LB := 3.0   # losing a fish this big to the line counts for rumor 6
+const LARGEMOUTH_FOR_2 := 5
+## Summer fish are sluggish in a pond with no flow (no oxygen) until the dam runs.
+const STILL_SUMMER := 0.7
+const FLOWING_SUMMER := 1.1
+## Until the water's treated, a Turner fish only half fills you.
+const TURNER_FILL := 0.5
 
 ## Where the dam is (map tiles): the spillway on Old Fall River Rd.
 const DAM_AT := Vector2(37.5, 220.5)
@@ -99,6 +201,7 @@ const DAM_REACH := 2.8   # (from the dam road: the jam sits in the water against
 ## The old canoe, overturned in the woods at the end of the overgrown trail west of
 ## the Swimming Hole, and the barrel, half buried by the inlet riffle. Map tiles.
 const CANOE_AT := Vector2(51.5, 202.5)
+const CANOE_HINT := Vector2(50.0, 201.0)   # Bruce's rough idea of where it is
 const BARREL_AT := Vector2(84.2, 4.6)
 const BARREL_SEEN := 5.0
 ## Where the barrel waits for the hazmat pickup: the bait shop's dirt lot.
@@ -136,6 +239,10 @@ var barrel_spot := Vector2.INF     # map tiles, once moved
 var _poll_t := 0.0
 var player_tile := Vector2.INF   # set by main.gd each frame (map tiles)
 var boat_ref: Node2D              # the canoe (main.gd), so a save knows where it was left
+var largemouth := 0                # largemouth caught in story mode (rumor 2)
+var trophies := {}                 # "bampy" -> "real" (kept and mounted) | "replica" (released)
+var taken: Array = []              # LOOKS ids picked up or searched (once)
+var old_finds := {}                # "plate"/"bottle" -> how many you're carrying to sell
 
 
 func active() -> bool:
@@ -329,9 +436,116 @@ func on_rod_gift() -> void:
 	finish_goal("bait_shop")
 
 
-func on_catch() -> void:
-	if active() and goal_open("first_fish"):
+func on_catch(species_id := "", legend := "", released := false) -> void:
+	if not active():
+		return
+	if goal_open("first_fish"):
 		finish_goal("first_fish")
+	if species_id == "largemouth" and legend == "":
+		largemouth += 1
+		changed.emit()
+
+
+## Sold fish at the shop (rumor 1 is ready the first time).
+func on_sold_fish() -> void:
+	set_flag("sold_fish")
+
+
+## Live bait bought, or baitfish trapped (rumor 5).
+func on_live_bait() -> void:
+	set_flag("live_bait")
+
+
+## A fish broke the line (rumor 6 if it was a big one).
+func on_snap(weight_lb: float) -> void:
+	if weight_lb >= BIG_SNAP_LB:
+		set_flag("big_snap")
+
+
+## Bampy landed: keep him (a real mount) or let him go (a replica mount).
+func on_bampy(kept: bool) -> void:
+	trophies["bampy"] = "real" if kept else "replica"
+	set_flag("bampy_caught")
+	if kept:
+		set_flag("bampy_kept")
+	add_find("bampy")
+	for r in BAMPY_RUNGS:
+		if rumors.has(r):
+			rumors[r].state = "confirmed"
+	changed.emit()
+
+
+## A thought the first time something happens (THOUGHT_TEXT).
+func think_once(id: String) -> void:
+	if not active() or id in thoughts_had:
+		return
+	thoughts_had.append(id)
+	thought.emit(String(THOUGHT_TEXT.get(id, id)))
+
+
+# ------------------------------------------------------------ Bampy's ladder
+
+## The next rung Bruce can tell you about ("" if nothing's new): each one needs the one
+## before it, and something you did.
+func bampy_next() -> String:
+	if not active() or flag("bampy_caught"):
+		return ""
+	for i in BAMPY_RUNGS.size():
+		var r: String = BAMPY_RUNGS[i]
+		if rumors.has(r):
+			continue
+		var ready := false
+		match r:
+			"bampy1": ready = flag("sold_fish")
+			"bampy2": ready = largemouth >= LARGEMOUTH_FOR_2
+			"bampy3": ready = found.has("jeep")
+			"bampy4": ready = rumors.has("bampy3") and WorldClock.day > int(rumors.bampy3.day)   # (the photo, a day later)
+			"bampy5": ready = flag("live_bait")
+			"bampy6": ready = flag("big_snap")
+		return r if ready else ""
+	return ""
+
+
+## Bruce tells the next rung: the rumor goes in the journal, with a pencil mark where
+## it fits, and the last one puts heavier line on his shelf.
+func tell_bampy(r: String) -> void:
+	hear_rumor(r)
+	match r:
+		"bampy2":
+			map_hint.emit(SWIM_HOLE, "Old pit")
+		"bampy3":
+			map_hint.emit(BAMPY_HOME, "?")
+		"bampy6":
+			set_flag("heavy_line")
+
+
+## Can Bampy bite yet? Only once the dam runs and you've heard about the Jeep, so a lucky
+## early hookup doesn't skip the story. (Always outside story mode.)
+func bampy_can_bite() -> bool:
+	if not active():
+		return true
+	return flag("dam_flowing") and rumors.has("bampy3") and not flag("bampy_kept")
+
+
+# ------------------------------------------------------------ the cleanup paying off
+
+## Fish activity: in summer a pond with no flow is short of oxygen until the dam runs.
+func activity_mult() -> float:
+	if not active() or WorldClock.season != 1:
+		return 1.0
+	return FLOWING_SUMMER if flag("dam_flowing") else STILL_SUMMER
+
+
+## How much a cooked Turner fish fills you: half until the water's been treated.
+func fish_fill_mult() -> float:
+	if not active() or water_stage() >= 5:
+		return 1.0
+	return TURNER_FILL
+
+
+## The inlet riffle fills minnow traps faster, but not while the barrel's leaking there.
+func riffle_ok() -> bool:
+	return not active() or barrel == "gone"
 
 
 func on_asked_water() -> void:
@@ -342,6 +556,8 @@ func on_asked_water() -> void:
 func on_asked_boat() -> void:
 	hear_rumor("canoe")
 	open_goal("canoe")
+	if not flag("canoe_found"):
+		map_hint.emit(CANOE_HINT, "Canoe?")   # (where he thinks he saw it: close, not exact)
 
 
 func _found_canoe() -> void:
@@ -378,6 +594,12 @@ func poll() -> String:
 		finish_goal("axe")
 	if not flag("canoe_found") and player_tile != Vector2.INF and player_tile.distance_to(CANOE_AT) < 2.5:
 		_found_canoe()
+	if player_tile != Vector2.INF:
+		for id in PLACES:
+			if not id in thoughts_had and player_tile.distance_to(PLACES[id][0]) < float(PLACES[id][1]):
+				think_once(id)
+	if not found.has("jeep") and player_tile != Vector2.INF and player_tile.distance_to(JEEP_AT) < JEEP_SEEN:
+		add_find("jeep")
 	if barrel == "buried" and not flag("barrel_found") and player_tile != Vector2.INF and player_tile.distance_to(BARREL_AT) < BARREL_SEEN:
 		set_flag("barrel_found")
 		open_goal("barrel")
@@ -410,6 +632,10 @@ func nearest(at: Vector2) -> Dictionary:
 		if not flag("dam_tree") and HomeBase.has_axe:
 			consider.call("dam_tree", "", "Chop tree", DAM_TREE, DAM_REACH)
 		consider.call("dam_log", "", "Pry log" if GameState.has_gear(&"pry_bar") else "Wedged log", DAM_LOG, DAM_REACH)
+	for id in LOOKS:
+		var lk: Dictionary = LOOKS[id]
+		if not (lk.get("once", false) and id in taken):
+			consider.call("look", id, LOOK_LABELS[lk.kind], lk.pos, LOOK_REACH)
 	match barrel:
 		"buried":
 			if flag("barrel_found"):
@@ -491,6 +717,8 @@ func act(t: Dictionary) -> String:
 			tick_step("barrel", "wrap")
 			changed.emit()
 			return "Contained"
+		"look":
+			return look(String(t.id))
 		"barrel_load":
 			if not GameState.has_gear(&"hand_cart"):
 				return "Need a hand cart"
@@ -498,6 +726,69 @@ func act(t: Dictionary) -> String:
 			changed.emit()
 			return "On the cart"
 	return ""
+
+
+## Reading, searching or picking something up (LOOKS). Returns a line for the HUD.
+func look(id: String) -> String:
+	var lk: Dictionary = LOOKS.get(id, {})
+	if lk.is_empty():
+		return ""
+	if lk.get("once", false):
+		if id in taken:
+			return ""
+		taken.append(id)
+	var said := ""
+	if lk.has("find"):
+		var f: String = lk.find
+		if not found.has(f):
+			add_find(f)
+			said = String(FINDS[f].label)
+		_say(String(lk.get("think", f)))
+	elif lk.has("think"):
+		_say(String(lk.think))
+	if lk.has("sell"):
+		old_finds[lk.sell] = int(old_finds.get(lk.sell, 0)) + 1
+		said = "Old %s" % lk.sell
+	match id:
+		"research_sign":
+			open_goal("hoax")
+			tick_step("hoax", "sign")
+		"hoax_proof":
+			if not goals.has("hoax"):
+				open_goal("hoax")
+			tick_step("hoax", "sign")
+			tick_step("hoax", "proof")
+	Camp.acted.emit("pickup")
+	changed.emit()
+	return said
+
+
+## A thought, if there's a line for it (THOUGHT_TEXT): read again, it shows again.
+func _say(id: String) -> void:
+	if THOUGHT_TEXT.has(id):
+		thought.emit(String(THOUGHT_TEXT[id]))
+
+
+func old_finds_value() -> int:
+	var v := 0
+	for k in old_finds:
+		v += int(old_finds[k]) * int(SELL_PRICE.get(k, 0))
+	return v
+
+
+## Bruce buys the old plates and bottles.
+func sell_old_finds() -> int:
+	var v := old_finds_value()
+	old_finds.clear()
+	if v > 0:
+		GameState.add_cash(v)
+	changed.emit()
+	return v
+
+
+## Showing Bruce the proof closes the hoax goal.
+func on_showed_proof() -> void:
+	tick_step("hoax", "bruce")
 
 
 ## Setting the cart down (Square while carrying): at the bait shop lot it waits for the
@@ -541,6 +832,8 @@ func to_dict() -> Dictionary:
 		"thoughts": thoughts_had.duplicate(), "pinned": pinned, "unread": unread,
 		"flags": flags.duplicate(), "dam_junk": dam_junk_taken.duplicate(), "treatments": treatments,
 		"canoe": [canoe_spot.x, canoe_spot.y, canoe_heading, canoe_ashore] if canoe_spot != Vector2.INF else [],
+		"largemouth": largemouth, "trophies": trophies.duplicate(),
+		"taken": taken.duplicate(), "old_finds": old_finds.duplicate(),
 		"barrel": barrel, "barrel_spot": [barrel_spot.x, barrel_spot.y] if barrel_spot != Vector2.INF else []}
 
 
@@ -559,6 +852,10 @@ func from_dict(d: Dictionary) -> void:
 	flags = (d.get("flags", {}) as Dictionary).duplicate()
 	dam_junk_taken = Array(d.get("dam_junk", []))
 	treatments = int(d.get("treatments", 0))
+	largemouth = int(d.get("largemouth", 0))
+	trophies = (d.get("trophies", {}) as Dictionary).duplicate()
+	taken = Array(d.get("taken", []))
+	old_finds = (d.get("old_finds", {}) as Dictionary).duplicate()
 	var c: Array = d.get("canoe", [])
 	canoe_spot = Vector2(float(c[0]), float(c[1])) if c.size() >= 4 else Vector2.INF
 	canoe_heading = float(c[2]) if c.size() >= 4 else 0.0

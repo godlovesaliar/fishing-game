@@ -11,3 +11,5 @@ extends Resource
 @export var visibility: float = 0.5
 ## 0..1. Stretch softens tension spikes (mono stretches, braid doesn't).
 @export var stretch: float = 0.5
+## Story mode: on the shelf only once this Story flag is set ("" always).
+@export var needs_flag: String = ""

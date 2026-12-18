@@ -52,7 +52,7 @@ func _rows() -> Array:
 			["Tackle box", ["tackle"]],
 			["Pack", ["pack"]],
 			["Swap rod (quiver)", ["swap_rod"]],
-			["Fish log", ["cancel"]],
+			["Journal", ["cancel"]],
 			["Map", ["map"]],
 			["Camp", ["camp"]],
 			["Pause", ["help"]],
@@ -66,7 +66,6 @@ func _rows() -> Array:
 		return out
 	var opts := [
 		["Back to fishing", func(): close()],
-		["Fish log", func(): request.emit("fish_log")],
 		["Controls", func(): _turn("controls")],
 		["Energy and hunger", func(): Camp.set_enabled(not Camp.enabled); _turn("main"), "on" if Camp.enabled else "off"],
 		["Change the look", func(): request.emit("look"), view_text],
@@ -74,9 +73,7 @@ func _rows() -> Array:
 		["Save and quit", func(): request.emit("quit")],
 	]
 	if GameState.free_fish:
-		opts.remove_at(3)   # Free Fish has no energy or hunger
-	if Story.active():
-		opts.insert(1, ["Journal", func(): request.emit("journal"), "new" if Story.unread else ""])
+		opts.remove_at(2)   # Free Fish has no energy or hunger
 	return opts
 
 

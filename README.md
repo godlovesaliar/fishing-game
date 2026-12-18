@@ -35,7 +35,7 @@ switch back to the 2D slice and compare.
 |---|---|---|
 | Switch 3D isometric / 2D top-down | L3 (press left stick) | V |
 | Switch look: Painterly (chosen) or Plain 3D | R3 (press right stick) | C |
-| Camp and bait menu (make camp, sleep, cook, dig, seine, trap) | Touchpad | K |
+| Camp and bait menu (make camp, sleep, cook, dig, seine, trap) | Touchpad, or hold Create / Select | K |
 | Skip ahead 3 hours (testing) | | T |
 | Zoom (3D) | Right stick up / down | Mouse wheel |
 

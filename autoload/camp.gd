@@ -176,7 +176,10 @@ func cook(creel_index: int) -> String:
 	GameState.creel_changed.emit()
 	var sp: FishSpecies = DB.species.get(StringName(c.species))
 	var w := float(c.weight)
-	fullness = minf(100.0, fullness + 20.0 + w * 18.0)
+	var fill := Story.fish_fill_mult()   # (story mode: Turner fish only half fill you until it's treated)
+	fullness = minf(100.0, fullness + (20.0 + w * 18.0) * fill)
+	if fill < 1.0:
+		Story.think_once("turner_fish")
 	energy = minf(100.0, energy + 10.0)
 	well_fed_until = now_abs() + WELL_FED_MIN
 	acted.emit("cook")
@@ -280,8 +283,18 @@ func trap_near(t: Vector2i, r: int = 2) -> int:
 	return -1
 
 
+## The trap spot a tile is in ({} for none).
+func trap_spot_at(t: Vector2i) -> Dictionary:
+	for sp in trap_spots:
+		if (Vector2(t) + Vector2(0.5, 0.5)).distance_to(sp.center) <= float(sp.radius):
+			return sp
+	return {}
+
+
 func trap_mult(t: Vector2i) -> float:
 	for sp in trap_spots:
+		if sp.get("riffle", false) and not Story.riffle_ok():
+			continue   # (story mode: the barrel's leak keeps the baitfish away from the inlet)
 		if (Vector2(t) + Vector2(0.5, 0.5)).distance_to(sp.center) <= float(sp.radius):
 			return float(sp.mult)
 	return 1.0
@@ -289,13 +302,23 @@ func trap_mult(t: Vector2i) -> float:
 
 func check_trap(i: int, bait: StringName) -> String:
 	var hours := (now_abs() - float(traps[i].set_at)) / 60.0
+	var t: Vector2i = traps[i].tile
 	var n := mini(TRAP_MAX, int(floor(hours * TRAP_PER_HOUR * trap_mult(traps[i].tile) + randf() * 0.8)))
 	traps.remove_at(i)
+	if n > 0:
+		Story.on_live_bait()
 	acted.emit("pull")
 	traps_changed.emit()
 	var lure: LureData = DB.lure(bait)
 	if n <= 0:
 		return "Nothing in the trap yet. Leave it longer next time."
+	if trap_spot_at(t).get("crayfish", false) and DB.lure(&"crayfish"):
+		# the wetland pond: about half of what crawls in is crayfish
+		var cray := n / 2 + (1 if randf() < 0.5 and n % 2 == 1 else 0)
+		n -= cray
+		GameState.add_tackle(&"crayfish", cray)
+		GameState.add_tackle(bait, n)
+		return "%d %s and %d crayfish in the trap after %.0f hours." % [n, lure.display_name.to_lower() if lure else "baitfish", cray, hours]
 	GameState.add_tackle(bait, n)
 	return "%d %s in the trap after %.0f hours." % [n, lure.display_name.to_lower() if lure else "baitfish", hours]
 

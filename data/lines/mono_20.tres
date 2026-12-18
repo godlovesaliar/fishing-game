@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="LineData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/line_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"mono_20"
+display_name = "20 lb Monofilament"
+line_type = "mono"
+price = 12
+strength_lb = 20.0
+visibility = 0.74
+stretch = 0.5
+needs_flag = "heavy_line"

@@ -296,7 +296,7 @@ func _spawn_fish(landing: Vector2, lake: LakeMap) -> void:
 	for i in map_data.species.size():
 		var sp: FishSpecies = map_data.species[i]
 		var weight := map_data.spawn_weights[i] if i < map_data.spawn_weights.size() else 1.0
-		var act := sp.activity_at(hour, WorldClock.weather, temp)
+		var act := sp.activity_at(hour, WorldClock.weather, temp) * Story.activity_mult()
 		var band := sp.depth_band(WorldClock.season)
 		# habitat score per sample
 		var scores: Array[float] = []
@@ -352,13 +352,15 @@ func _spawn_from_population(landing: Vector2) -> void:
 	var near := population.in_corridor(_origin, _line_dir, 1.5 / LakeMap.TILE_METERS * LakeMap.TILE, len_px, corridor, MAX_FISH)
 	for n in near:
 		var r: Dictionary = n.rec
+		if r.has("legend") and not Story.bampy_can_bite():
+			continue   # (story mode: Bampy waits for the dam and the Jeep rumor)
 		var sp: FishSpecies = r.species
 		var along_m := float(n.along) / LakeMap.TILE * LakeMap.TILE_METERS
 		var x := angler_x + dir * along_m * hppm
 		var pos := clamp_to_water(Vector2(x, SURF_Y + population.depth_of(r) * vppm))
 		if depth_at_x(pos.x) < 0.4:
 			continue
-		var act := sp.activity_at(WorldClock.hour(), WorldClock.weather, WorldClock.water_temp_f())
+		var act := sp.activity_at(WorldClock.hour(), WorldClock.weather, WorldClock.water_temp_f()) * Story.activity_mult()
 		var f := FishActor.new()
 		f.view = self
 		f.setup(sp, float(r.weight), pos, act, noise * 0.8)
@@ -866,7 +868,7 @@ func _fight(dt: float) -> void:
 			return
 		"snap":
 			GameState.lose_rig(lure.id)
-			_end({"result": "snap", "message": "Snap! The line broke. Lost your %s." % lure.display_name, "species": hooked.species})
+			_end({"result": "snap", "message": "Snap! The line broke. Lost your %s." % lure.display_name, "species": hooked.species, "weight": hooked.weight_lb})
 			_rumble(1.0, 0.35)   # one last jolt as the line parts
 			return
 		"thrown":

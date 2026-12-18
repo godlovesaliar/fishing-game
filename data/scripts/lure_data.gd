@@ -8,6 +8,8 @@ extends Resource
 @export_multiline var description: String = ""
 @export var is_live_bait: bool = false
 @export var price: int = 5
+## On the bait shop's shelves (crayfish aren't: you trap them).
+@export var sold: bool = true
 ## How many you get per purchase (live bait comes by the dozen).
 @export var pack_count: int = 1
 

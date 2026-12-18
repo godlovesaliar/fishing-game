@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"princess_rod"
 display_name = "Princess Rod"
-description = "[Booker: description of the pink push-button princess rod you start with]"
+description = "Usually for kids and drunk uncles."
 rod_type = "spincast"
 price = 0
 sold = false

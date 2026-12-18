@@ -15,13 +15,13 @@ extends MenuBase
 
 ## Lines with voice are Booker's to write; these stand in until then.
 const TEXT := {
-	"stones": "[Booker: field stones]",
-	"sticks": "[Booker: sticks]",
+	"stones": "Could also be a rock, I guess.",
+	"sticks": "A great firestarter.",
 	"logs": "[Booker: logs]",
-	"axe": "[Booker: the wood axe]",
-	"junk": "[Booker: junk you're hauling out]",
-	"fish": "[Booker: fish you kept]",
-	"antler": "[Booker: the shed antler]",
+	"axe": "Older than, tougher than, and covered in, dirt.",
+	"junk": "Can you believe the crap some people leave behind?",
+	"fish": "Fish to sell. Or eat.",
+	"antler": "Looked pretty cool I guess.",
 }
 ## The small things' places, filled in order: four across, three deep, in front of the bag.
 const GRID_X := [-0.185, -0.055, 0.075, 0.205]

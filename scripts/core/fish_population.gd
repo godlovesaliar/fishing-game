@@ -30,10 +30,13 @@ func generate(lake: LakeMap, data: MapData, p_day: int, season: int) -> void:
 	fish.clear()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([String(data.id), p_day])
+	var no_fish: Array = lake.spots.filter(func(sp): return String(sp.kind) == "wetland")   # (shallow, dries out: crayfish and shiners only)
 	for y in lake.height:
 		for x in lake.width:
 			var t := Vector2i(x, y)
 			if not lake.is_water(t):
+				continue
+			if no_fish.any(func(sp): return _in_ellipse(Vector2(t) + Vector2(0.5, 0.5), sp)):
 				continue
 			var d := lake.depth_at_tile(t)
 			var cover := _cover_near(lake, t)
@@ -206,3 +209,11 @@ static func _cover_near(lake: LakeMap, t: Vector2i) -> String:
 			if lake.cover_at_tile(t + n) == "dock":
 				return "dock_edge"
 	return c
+
+
+static func _in_ellipse(p: Vector2, sp: Dictionary) -> bool:
+	var a: PackedFloat32Array = sp.args
+	var rx := a[0] + 0.5 if a.size() > 0 else 2.0
+	var ry := a[1] + 0.5 if a.size() > 1 else rx
+	var d: Vector2 = (p - Vector2(sp.pos)) / Vector2(rx, ry)
+	return d.length_squared() <= 1.0

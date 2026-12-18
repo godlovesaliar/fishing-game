@@ -51,6 +51,9 @@ func build(world: IsoWorld) -> void:
 				_place(_scene(SIGN), p, -PI / 2 + (a[0] if a.size() > 0 else 0.0), maxf(0.0, IsoWorld.ROAD_MIN_H - w.ground_h(p.x, p.y)), false, true)
 			"vernal":
 				_vernal_pool(p, a[0] if a.size() > 0 else 1.2)
+			"wetland":
+				# the little wetland pond: no fish, but a trap fills fast, half of it crayfish
+				Camp.trap_spots.append({"center": p, "radius": (a[0] if a.size() > 0 else 2.0) + 1.5, "mult": 2.0, "crayfish": true})
 			"clearing":
 				_clearing(p, a[0] if a.size() > 0 else 1.5)
 			"deer_point":
@@ -662,7 +665,7 @@ func _duck_blind(p: Vector2, yaw: float) -> void:
 ## Where the river comes in: stones breaking the surface, foam sliding off them. Baitfish
 ## gather in moving water, so a minnow trap set here fills faster.
 func _riffle(c: Vector2, r: float) -> void:
-	Camp.trap_spots.append({"center": c, "radius": r + 1.5, "mult": 1.8})
+	Camp.trap_spots.append({"center": c, "radius": r + 1.5, "mult": 1.8, "riffle": true})
 	var stone := w._mat(SeasonLook.snowed(w.pal, Color(0.44, 0.43, 0.4), 0.5))
 	var wet_stone := w._mat(Color(0.3, 0.3, 0.27))
 	for k in 14:

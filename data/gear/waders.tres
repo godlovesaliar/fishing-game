@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"waders"
 display_name = "Waders"
-description = "[Booker: wade the shallows]"
+description = "For those who hate boats!"
 category = "clothing"
 price = 60
 consumable = false

@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"rain_jacket"
 display_name = "Rain Jacket"
-description = "[Booker: rain wears you down less]"
+description = "I don't wanna get rained on."
 category = "clothing"
 price = 35
 consumable = false

@@ -283,8 +283,7 @@ func _link(buttons: Array) -> void:
 
 func _credits() -> void:
 	_write(0, "Credits", 13, Paper.INK, true)
-	# TODO(Booker): who made the game, thanks, etc. (left for Booker to write)
-	_write(1, "[Booker's credits go here]", 8, Paper.RED)
+	_write(1, "2026 MYSTER-B GAMES", 8, Paper.INK)
 	_write(2, "Fonts: Nunito, Barlow Condensed,", 8, Paper.INK_SOFT)
 	_write(3, "Zilla Slab (SIL OFL)", 8, Paper.INK_SOFT)
 	_write(4, "Animations: Mixamo", 8, Paper.INK_SOFT)

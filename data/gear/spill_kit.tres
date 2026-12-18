@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"spill_kit"
 display_name = "Spill kit"
-description = "[Booker: a drum liner and absorbent pads, for something that's leaking]"
+description = "This seems like it has a very...specific purpose."
 category = "tool"
 price = 40
 consumable = false

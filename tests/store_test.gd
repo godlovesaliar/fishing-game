@@ -93,7 +93,7 @@ func _run() -> void:
 	for i in shop.bays.size():
 		shop.go_to(i)
 		_expect(not shop.view.wall_keys(i).is_empty() and shop._sel != "", "the %s bay is stocked" % shop.bays[i])
-	var sold: int = db.lures.size() + db.lines.size() + db.rods.values().filter(func(r): return r.sold).size() + db.gear.values().filter(func(g): return g.needs_flag == "").size() + db.food.size() + db.reels.values().filter(func(r): return not r.basic).size()
+	var sold: int = db.lures.values().filter(func(l): return l.sold).size() + db.lines.values().filter(func(l): return l.needs_flag == "").size() + db.rods.values().filter(func(r): return r.sold).size() + db.gear.values().filter(func(g): return g.needs_flag == "").size() + db.food.size() + db.reels.values().filter(func(r): return not r.basic).size()
 	_expect(shop._entries.size() == sold, "everything is on the wall (%d of %d)" % [shop._entries.size(), sold])
 	shop.close()
 

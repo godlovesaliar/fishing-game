@@ -61,6 +61,7 @@ var trees: IsoTrees
 var content: PondContent
 var home: HomeProps
 var story_props: StoryProps
+var landmarks: Landmarks
 ## The bait shop's box (x,z of the low corner, width, depth), front wall z and door x,
 ## and its wall / roof materials: story mode wears it down and fixes it up.
 var shop_rect := Rect2()
@@ -108,6 +109,11 @@ func build(overworld: Overworld) -> void:
 	HomeBase.tree_fell = func(at: Vector2) -> void: trees.fell([at])
 	home.build(self)
 	HomeBase.water_changed.connect(refresh_water)
+	n0 = get_child_count()
+	landmarks = Landmarks.new()   # east side: foundations, field trailer, survey stakes, rookery, boardwalk, wetland, plane
+	add_child(landmarks)
+	landmarks.build(self)
+	_occlude_children(n0)
 	story_props = StoryProps.new()   # story mode: the dam jam, the barrel, the shop's wear
 	add_child(story_props)
 	story_props.build(self)

@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"pry_bar"
 display_name = "Pry bar"
-description = "[Booker: a long steel bar, for prying out what an axe can't]"
+description = "Harness the power of simple machines."
 category = "tool"
 price = 60
 consumable = false

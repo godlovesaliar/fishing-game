@@ -434,13 +434,18 @@ func _launch_spot() -> Vector2:
 
 
 func near_beached() -> bool:
-	return not in_boat and carrying == "" and boat.ashore and not boat.carried and position.distance_to(boat.position) < 28.0
+	return not in_boat and carrying == "" and boat.ashore and not boat.carried and position.distance_to(boat.position) < BOARD_REACH
 
 
 ## Is Square still held? (main.gd asks, to stop a chop let go of part way.)
 func holding_interact() -> bool:
 	return Input.is_action_pressed("interact")
 
+
+## How far from the boat you can step ashore, and get back in (map px). Boarding reaches
+## a little further than stepping off, so wherever you stepped off you can climb back in.
+const STEP_OFF := 34.0
+const BOARD_REACH := 40.0
 
 func _leave_boat() -> void:
 	var bt := LakeMap.to_tile(boat.position)
@@ -452,7 +457,7 @@ func _leave_boat() -> void:
 			var c := LakeMap.tile_center(t) + Vector2(0, -2)
 			if map.is_walkable(t) and _feet_ok(c):
 				var d := c.distance_to(boat.position)
-				if d < best_d and d < 34.0:
+				if d < best_d and d < STEP_OFF:
 					best_d = d
 					best = c
 	if best_d == INF:
@@ -465,7 +470,7 @@ func _leave_boat() -> void:
 
 
 func near_boat() -> bool:
-	return not in_boat and carrying == "" and not boat.ashore and not boat.carried and position.distance_to(boat.position) < 26.0
+	return not in_boat and carrying == "" and not boat.ashore and not boat.carried and position.distance_to(boat.position) < BOARD_REACH
 
 
 func near_shop() -> bool:
