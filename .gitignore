@@ -16,3 +16,6 @@ addons/dualsense_fx/bin/~*
 
 # Python
 __pycache__/
+
+# exported builds
+builds/

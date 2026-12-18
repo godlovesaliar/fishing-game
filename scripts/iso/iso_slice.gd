@@ -23,6 +23,7 @@ const STEP := 4.0           # px between bed profile samples
 const WADE_PX := 18.0          # how deep the angler stands when wading, in this view
 const PEOPLE_SCALE := 1.1
 
+const SideTackle := preload("res://scripts/iso/side_tackle.gd")
 const FISH_SHADER := preload("res://assets/shaders/fish.gdshader")
 ## Only for ItemView's stand-in when a species has no built model.
 const FISH_COLORS := {
@@ -50,6 +51,8 @@ var fish_models := {}        # FishActor -> Node3D
 var prey_models := {}        # PreyField item id -> Node3D
 var junk_models := {}        # junk id -> Node3D (junk on the bottom you can snag and reel in)
 var weeds: Array[Node3D] = []
+var _worm: ShaderMaterial    # the worm on the hook, when that's the bait
+var _worm_phase := 0.0
 var _glow_mats: Array[StandardMaterial3D] = []   # unshaded water layers, dimmed at night
 var _intro := 0.0
 var _t := 0.0
@@ -76,9 +79,7 @@ func build(world: IsoWorld) -> void:
 	boat = iso._make_boat()
 	boat.scale = Vector3.ONE * PEOPLE_SCALE
 	props.add_child(boat)
-	bobber_model = Node3D.new()
-	_sphere(bobber_model, 0.05, Vector3(0, 0.02, 0), Color(0.85, 0.25, 0.2), Vector3(1, 0.7, 1))
-	_sphere(bobber_model, 0.05, Vector3(0, -0.02, 0), Color(0.92, 0.92, 0.9), Vector3(1, 0.7, 1))
+	bobber_model = SideTackle.bobber()
 	props.add_child(bobber_model)
 
 
@@ -481,16 +482,23 @@ func _build_lure() -> void:
 	props.add_child(lure_model)
 	var a := l.color_a
 	var b := l.color_b
-	match l.action:
+	_worm = null
+	var worm_lure: bool = l.prey == "worm" and not l.uses_bobber
+	match "worm" if worm_lure else l.action:
+		"worm":
+			# a curl-tailed plastic worm, or a straight stick worm
+			_worm = _add_worm(lure_model, SideTackle.worm(false, 0.34, 0.025, a, b, 1.0 if l.action == "drag" else 0.0))
+		"drag":   # a crayfish crawled along the bottom
+			var cray := (load(ItemView.MODEL_DIR + "prey/crayfish.glb") as PackedScene).instantiate() as Node3D
+			cray.scale = Vector3.ONE * 16.0 * S
+			cray.rotation.x = 0.7 * -uw.dir   # tipped so its back shows
+			lure_model.add_child(cray)
 		"flutter":
 			_sphere(lure_model, 0.04, Vector3.ZERO, a, Vector3(1.5, 0.7, 0.8))
 			_box(lure_model, Vector3(0.05, 0.025, 0.012), Vector3(0.01, 0.09, 0), b)
 		"wobble":
 			_sphere(lure_model, 0.05, Vector3.ZERO, a, Vector3(1.6, 0.8, 0.7))
 			_box(lure_model, Vector3(0.04, 0.008, 0.04), Vector3(0.08, -0.02, 0), b)
-		"drag":
-			for k in 4:
-				_sphere(lure_model, 0.018, Vector3(-k * 0.03, 0, 0), a)
 		"hop":
 			_sphere(lure_model, 0.025, Vector3(0.02, 0, 0), b)
 			_sphere(lure_model, 0.03, Vector3(-0.03, 0, 0), a, Vector3(1.4, 0.7, 0.8))
@@ -506,8 +514,12 @@ func _build_lure() -> void:
 		_sphere(bait_model, 0.04, Vector3.ZERO, a, Vector3(1.7, 0.7, 0.6))
 		_cone(bait_model, 0.03, 0.05, Vector3(-0.07, 0, 0), b).rotation.z = PI / 2
 	else:
-		for k in 4:
-			_sphere(bait_model, 0.016, Vector3(sin(k) * 0.02, -k * 0.025, 0), a)
+		_worm = _add_worm(bait_model, SideTackle.worm(true, 0.38, 0.023, a, b, 0.0, 1.0))
+
+
+func _add_worm(parent: Node3D, worm: MeshInstance3D) -> ShaderMaterial:
+	parent.add_child(worm)
+	return worm.material_override
 
 
 func _make_fish(f: FishActor) -> Node3D:
@@ -591,19 +603,30 @@ func _update(dt: float) -> void:
 	var l := uw.lure
 	var face := 0.0 if uw.dir < 0.0 else PI   # lures point back toward the angler
 	bobber_model.visible = l.uses_bobber
-	bait_model.visible = l.uses_bobber
+	bait_model.visible = l.uses_bobber and not (uw.fight and uw.hooked)
 	lure_model.visible = not l.uses_bobber and not (uw.fight and uw.hooked)
 	if l.uses_bobber:
-		bobber_model.position = px(uw.bobber_draw_pos() + Vector2(0, 1), 0.0)
 		bait_model.position = px(uw.bait_pos, 0.0)
-		bait_model.rotation.y = 0.0 if sin(uw._t * 1.6) > 0.0 else PI
+		if l.swims:
+			bait_model.rotation.y = 0.0 if sin(uw._t * 1.6) > 0.0 else PI
+		else:
+			bait_model.rotation.y = 0.0
 	else:
 		lure_model.position = px(uw.lure_pos, 0.0)
 		lure_model.rotation.y = face
 		if not uw.snag_junk.is_empty() and junk_models.has(String(uw.snag_junk.id)):
 			(junk_models[String(uw.snag_junk.id)] as Node3D).position = px(uw.lure_pos + Vector2(0, 4), 0.0)
+	if _worm:
+		var stir := 0.6 + (0.6 if uw.twitched_recently() else 0.0) + uw.lure_speed_norm() * 0.5
+		_worm_phase += dt * (2.5 + 5.0 * stir)
+		_worm.set_shader_parameter("phase", _worm_phase)
+		_worm.set_shader_parameter("lively", stir)
 	# the angler works the rod; the 2D line leaves from its tip
 	_drive_angler(dt)
+	if l.uses_bobber:   # after the rod, since with a fish on it rides the line
+		bobber_model.position = px(uw.bobber_draw_pos(), 0.0)
+		var axis := uw.bobber_axis()
+		bobber_model.rotation.z = atan2(-axis.x, -axis.y)
 	# fish
 	var seen := {}
 	for f in uw.fish:

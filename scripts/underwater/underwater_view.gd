@@ -60,6 +60,14 @@ var _still_t := 0.0
 var _twitch_t := 0.0
 var bobber_pos := Vector2.ZERO
 var bait_pos := Vector2.ZERO
+## The bobber is clipped to the line this many px above the bait. It floats (seam at
+## SURF_Y) until a fish pulls it under; with a fish on it rides the tight line.
+var bobber_drop := 25.0
+var _bait_drift := Vector2.ZERO   # bait swinging back under the bobber after a missed bite
+var _bite_t := 0.0
+var _clip_k := 0.0                # 0..1: how far the bobber has slid from the bite onto the tight line
+const BOBBER_TOP := 5.2           # px from the seam up to the button, and down to the bottom
+const BOBBER_BASE := 3.3
 var bait_life := 0.0
 var bait_alive := true
 var panic := false
@@ -191,6 +199,8 @@ func start(lake: LakeMap, data: MapData, origin: Vector2, landing: Vector2, boat
 
 	lure_pos = Vector2(land_x, SURF_Y)
 	bobber_pos = Vector2(land_x, SURF_Y)
+	_bait_drift = Vector2.ZERO
+	_clip_k = 0.0
 	_update_bait_anchor(0.0)
 	_splashes.append({"pos": Vector2(land_x, SURF_Y), "age": 0.0})
 	if lure.uses_bobber:
@@ -565,9 +575,12 @@ func _process(dt: float) -> void:
 		reel_view.line_out_m = line_out_m()
 	_follow_camera(dt)
 	prey.tick(dt)
-	if phase != Phase.FIGHT:
-		for f in fish:
+	for f in fish:
+		if f != hooked:
 			f.tick(dt)
+	if phase == Phase.FIGHT:
+		_fight_spooks(dt)
+	else:
 		_update_panic()
 	queue_redraw()
 	front.queue_redraw()
@@ -650,6 +663,10 @@ func _clamp_lure(p: Vector2) -> Vector2:
 
 func _move_bobber(dt: float, reel: float) -> void:
 	bobber_pos.x -= dir * reel * 0.7 * hppm * dt
+	if bobber_pos.y > SURF_Y:   # let go: it pops back up
+		bobber_pos.y = move_toward(bobber_pos.y, SURF_Y, 45.0 * dt)
+		if bobber_pos.y <= SURF_Y:
+			_splashes.append({"pos": Vector2(bobber_pos.x, SURF_Y), "age": 0.2})
 	_speed_mps = reel * 0.7
 	_still_t = _still_t + dt if reel < 0.05 else 0.0
 	_update_bait_anchor(dt)
@@ -657,7 +674,9 @@ func _move_bobber(dt: float, reel: float) -> void:
 
 func _update_bait_anchor(dt: float) -> void:
 	var depth := minf(GameState.bobber_depth_m, maxf(0.3, depth_at_x(bobber_pos.x) - 0.2))
-	var anchor := Vector2(bobber_pos.x, SURF_Y + depth * vppm)
+	bobber_drop = depth * vppm
+	_bait_drift *= exp(-3.0 * dt)
+	var anchor := Vector2(bobber_pos.x, SURF_Y + bobber_drop) + _bait_drift
 	if lure.swims and bait_alive:
 		bait_life -= dt * (2.5 if panic else 1.0)
 		if bait_life <= 0.0:
@@ -684,6 +703,13 @@ func _update_panic() -> void:
 
 
 func bobber_draw_pos() -> Vector2:
+	if phase == Phase.FIGHT:
+		# clipped on: a fixed way up the line from the hook, wherever the fish takes it
+		var up := _line_tip() - lure_pos
+		var on_line := lure_pos + up.normalized() * minf(bobber_drop, maxf(0.0, up.length() - BOBBER_TOP - 2.0))
+		return bobber_pos.lerp(on_line, _clip_k)
+	if phase == Phase.BITE:
+		return bobber_pos
 	var p := bobber_pos
 	var bob := sin(_t * 3.0) * 0.6
 	if lure.swims and bait_alive:
@@ -691,9 +717,22 @@ func bobber_draw_pos() -> Vector2:
 		bob += sin(_t * 9.0) * (1.6 if panic else 0.4)
 		if panic:
 			p.x += sin(_t * 23.0) * 2.0
-	if phase == Phase.BITE or phase == Phase.FIGHT:
-		return Vector2(p.x, SURF_Y + 7.0)
-	return Vector2(p.x, SURF_Y - 2.0 + bob)
+	return Vector2(p.x, p.y - 1.6 + bob)
+
+
+## Which way the bobber's button points (screen terms): up while it floats, back along
+## the line when a fish has it.
+func bobber_axis() -> Vector2:
+	if phase == Phase.FIGHT:
+		return (_line_tip() - lure_pos).normalized().lerp(_bite_axis(), 1.0 - _clip_k).normalized()
+	if phase == Phase.BITE:
+		return _bite_axis()
+	return Vector2.UP.rotated(sin(_t * 2.1) * 0.08 + (sin(_t * 11.0) * 0.15 if panic else 0.0))
+
+
+func _bite_axis() -> Vector2:
+	var k := clampf((bobber_pos.y - SURF_Y) / 8.0, 0.0, 1.0)
+	return Vector2.UP.lerp((bobber_pos - bait_pos).normalized(), k).normalized()
 
 
 func _check_snag(dt: float, reel: float) -> void:
@@ -760,7 +799,7 @@ func _snagged(dt: float) -> void:
 func on_nip(f: FishActor) -> void:
 	_tap(bait_point(), "tap")
 	if lure.uses_bobber:
-		bobber_pos.y = SURF_Y
+		bobber_pos.y = SURF_Y + 5.0   # a quick tug, and it bobs back up
 		_twitch_t = 0.0
 	_rumble(0.3, 0.1)
 
@@ -770,6 +809,10 @@ func on_bite(f: FishActor) -> void:
 		f.missed()
 		return
 	biter = f
+	if lure.uses_bobber:
+		bobber_pos = bobber_draw_pos()
+		_splashes.append({"pos": Vector2(bobber_pos.x, SURF_Y), "age": 0.0})
+	_bite_t = 0.0
 	phase = Phase.BITE
 	var base := {"treble": 0.75, "single": 0.5, "circle": 1.5}
 	bite_window = float(base.get(lure.hook, 0.6)) + rod.sensitivity * 0.3
@@ -786,8 +829,8 @@ func _bite(dt: float) -> void:
 	# The fish swims off with it.
 	var away := away_dir() * 10.0 * dt
 	if lure.uses_bobber:
-		bobber_pos += away
-		bait_pos += away + Vector2(0, 4.0 * dt)
+		_bite_t += dt
+		_drag_bobber(dt)
 	else:
 		lure_pos += away
 	var set_hook := GameInput.rod_pressed()
@@ -806,6 +849,22 @@ func _bite(dt: float) -> void:
 			return
 		_tap(bait_point(), "spit it")
 		phase = Phase.RETRIEVE
+		if lure.uses_bobber:
+			var was := bait_pos
+			_update_bait_anchor(0.0)
+			_bait_drift += was - bait_pos
+			bait_pos = was
+
+
+## The take under a bobber: the fish grabs the bait and goes, and the bobber, clipped
+## to the line, is pulled under after it.
+func _drag_bobber(dt: float) -> void:
+	var burst := clampf(1.0 - _bite_t / 0.6, 0.0, 1.0)
+	bait_pos = clamp_to_water(bait_pos + Vector2(dir * (10.0 + 45.0 * burst), 4.0 + 25.0 * burst) * dt)
+	bobber_pos.y = move_toward(bobber_pos.y, maxf(bobber_pos.y, SURF_Y + minf(15.0, bobber_drop * 0.6)), 55.0 * dt)
+	var off := bobber_pos - bait_pos
+	if off.length() > bobber_drop:
+		bobber_pos = bait_pos + off.normalized() * bobber_drop
 
 
 # ---------------------------------------------------------------- fight
@@ -831,9 +890,26 @@ func _start_fight() -> void:
 	_tap(hooked.position, "Fish on!")
 	Sfx.play("hookset_01")
 	_rumble(1.0, 0.3)
+	# the hookset itself sends most of the fish around it off
 	for f in fish:
-		if f != hooked and f.position.distance_to(hooked.position) < 60.0:
-			f.spook()
+		if f != hooked:
+			f.maybe_flee(hooked.position, hooked.lateral_m, 170.0, 0.8)
+
+
+var _spook_t := 0.0
+
+
+## A fish thrashing on a line clears the water round it: now and then through the fight
+## each free fish near it may bolt, surer the closer and the wilder it is.
+func _fight_spooks(dt: float) -> void:
+	_spook_t -= dt
+	if _spook_t > 0.0 or hooked == null:
+		return
+	_spook_t = 0.4
+	var wild: bool = fight.mode in [FightLogic.Mode.RUN, FightLogic.Mode.SHAKE, FightLogic.Mode.JUMP, FightLogic.Mode.DIVE]
+	for f in fish:
+		if f != hooked:
+			f.maybe_flee(hooked.position, hooked.lateral_m, 110.0 if wild else 70.0, 0.35 if wild else 0.2)
 
 
 func _fight(dt: float) -> void:
@@ -917,8 +993,7 @@ func _fight(dt: float) -> void:
 	hooked.sprite.rotation = -0.6 * dir if fight.mode == FightLogic.Mode.JUMP else 0.0
 	lure_pos = hooked.position - Vector2(dir * 8.0, 0)
 	bait_pos = lure_pos
-	if lure.uses_bobber:
-		bobber_pos.x = lerpf(bobber_pos.x, x, 0.5)
+	_clip_k = minf(1.0, _clip_k + dt / 0.25)
 
 
 func _end(result: Dictionary) -> void:
@@ -1199,18 +1274,27 @@ func _draw_angler() -> void:
 	draw_line(hand.lerp(tip, 0.5) + Vector2(0, bend * 0.3), tip, Color("2a2420"), 1.0)
 
 
-func _draw_front() -> void:
-	if samples.is_empty():
-		return
+## Where the line leaves the rod.
+func _line_tip() -> Vector2:
 	var tip := rod_tip()
 	if fight:
 		var bend := fight.tension_frac() * 10.0
 		tip += Vector2(dir * -bend * 0.4, bend)
+	return tip
+
+
+func _draw_front() -> void:
+	if samples.is_empty():
+		return
+	var tip := _line_tip()
 	var tint := WorldClock.tint()
 	if lure.uses_bobber:
 		var b := bobber_draw_pos()
-		front.draw_line(tip, b, C_LINE, 1.0)
-		front.draw_line(b, bait_pos, Color(1, 1, 1, 0.35), 1.0)
+		var axis := bobber_axis()
+		front.draw_line(tip, b + axis * BOBBER_TOP, C_LINE, 1.0)
+		var below := b - axis * BOBBER_BASE
+		if (bait_pos - below).dot(bait_pos - b) > 0.0:
+			front.draw_line(below, bait_pos, C_LINE if phase == Phase.FIGHT else Color(1, 1, 1, 0.35), 1.0)
 		if not render_3d:
 			_draw_bobber_and_bait(b, tint)
 	else:
@@ -1221,9 +1305,16 @@ func _draw_front() -> void:
 
 
 func _draw_bobber_and_bait(b: Vector2, tint: Color) -> void:
-	front.draw_rect(Rect2(b + Vector2(-2, -3), Vector2(5, 3)), Color("e04a3a") * tint)
-	front.draw_rect(Rect2(b + Vector2(-2, 0), Vector2(5, 2)), Color("f2f2f2") * tint)
-	_draw_bait(bait_pos, tint)
+	var red := Color("d81e14") * tint
+	front.draw_set_transform(b, bobber_axis().angle() + PI / 2.0)
+	front.draw_rect(Rect2(-1, -5, 2, 2), red)
+	front.draw_rect(Rect2(-2, -3, 4, 1), Color("f2f2f2") * tint)
+	front.draw_rect(Rect2(-3, -2, 6, 2), Color("f2f2f2") * tint)
+	front.draw_rect(Rect2(-3, 0, 6, 2), red)
+	front.draw_rect(Rect2(-2, 2, 4, 1), red)
+	front.draw_set_transform(Vector2.ZERO)
+	if phase != Phase.FIGHT:
+		_draw_bait(bait_pos, tint)
 
 
 func _draw_front_effects() -> void:
@@ -1251,9 +1342,10 @@ func _draw_lure(p: Vector2, tint: Color) -> void:
 			front.draw_rect(Rect2(p + Vector2(-4, -2), Vector2(8, 4)), a)
 			front.draw_rect(Rect2(p + Vector2(face * 4.0 - 1.0, 0), Vector2(2, 2)), b)
 		"drag":      # worm
-			for k in 5:
-				var q := p + Vector2(dir * k * 1.6, sin(_t * 6.0 + k) * 0.8)
-				front.draw_rect(Rect2(q, Vector2(2, 2)), a)
+			var body := PackedVector2Array()
+			for k in 12:
+				body.append(p + Vector2(dir * k, sin(_t * 6.0 - k * 0.6) * 0.12 * k))
+			front.draw_polyline(body, a, 1.6)
 		"hop":       # jig
 			front.draw_rect(Rect2(p + Vector2(-1, -1), Vector2(3, 3)), b)
 			front.draw_rect(Rect2(p + Vector2(dir * 2.0 - 1.0, -1), Vector2(4, 3)), a)
@@ -1272,8 +1364,10 @@ func _draw_bait(p: Vector2, tint: Color) -> void:
 		front.draw_rect(Rect2(p + Vector2(-3, -1), Vector2(6, 3)), c)
 		front.draw_rect(Rect2(p + Vector2(3 if sin(_t * 1.6) > 0 else -5, -1), Vector2(2, 3)), lure.color_b * tint)
 	else:
-		for k in 4:
-			front.draw_rect(Rect2(p + Vector2(sin(_t * 3.0 + k) * 1.5, k * 1.5 - 2), Vector2(2, 2)), a)
+		var body := PackedVector2Array()
+		for k in 12:
+			body.append(p + Vector2(sin(_t * 4.0 - k * 0.6) * 0.2 * k, k * 0.9))
+		front.draw_polyline(body, a, 1.6)
 
 
 func _draw_overlay() -> void:

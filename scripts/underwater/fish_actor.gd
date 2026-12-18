@@ -55,6 +55,7 @@ var think := 0.0
 var sprite: Sprite2D
 var rng := RandomNumberGenerator.new()
 var _wander_t := 0.0
+var _flee_cd := 0.0           # so a fish that just bolted isn't set off again at once
 
 
 func setup(sp: FishSpecies, w: float, pos: Vector2, act: float, caut: float) -> void:
@@ -92,6 +93,7 @@ func is_engaged() -> bool:
 
 func tick(dt: float) -> void:
 	cooldown = maxf(0.0, cooldown - dt)
+	_flee_cd = maxf(0.0, _flee_cd - dt)
 	caution = maxf(0.0, caution - dt * 0.01)
 	think -= dt
 	hunger = minf(1.0, hunger + dt * 0.008)
@@ -293,6 +295,31 @@ func chased_off(from: Vector2) -> void:
 	spook()
 
 
+## Near a fish fighting on a line: the closer, the likelier it bolts. Some hold their
+## ground. One that goes settles farther off instead of swimming straight back.
+func maybe_flee(from: Vector2, from_lat: float, radius: float, chance: float) -> void:
+	if state == State.SPOOKED or state == State.HOOKED or _flee_cd > 0.0:
+		return
+	var lat_px: float = (lateral_m - from_lat) * view.hppm
+	var d := sqrt(position.distance_squared_to(from) + lat_px * lat_px)
+	if d > radius:
+		return
+	var near := 1.0 - d / radius
+	if rng.randf() > chance * clampf(near * 1.6 + 0.15, 0.0, 1.0) * lerpf(0.7, 1.2, species.wariness):
+		return
+	prey_target = {}
+	guard_target = null
+	var side := signf(position.x - from.x)
+	if side == 0.0:
+		side = 1.0 if rng.randf() < 0.5 else -1.0
+	var to := home + Vector2(side * rng.randf_range(45.0, 100.0), 0)
+	if to.x > 30.0 and to.x < view.world_w - 30.0 and view.depth_at_x(to.x) > 0.5:
+		home = view.clamp_to_water(to)
+	spook()
+	timer = rng.randf_range(1.2, 2.4)
+	_flee_cd = rng.randf_range(4.0, 8.0)
+
+
 ## A hungry fish looks for food it likes within sight.
 func _consider_prey() -> void:
 	if cooldown > 0.0 or view.prey == null:
@@ -391,7 +418,11 @@ func _steer(to: Vector2, speed: float, dt: float) -> void:
 	else:
 		desired = Vector2.ZERO
 	vel = vel.lerp(desired, clampf(dt * 4.0, 0.0, 1.0))
+	var was := position
 	position += vel * dt
+	if state == State.SPOOKED and view.depth_at_x(position.x) < minf(0.5, view.depth_at_x(was.x)):
+		position.x = was.x   # bolting doesn't run it up the bank
+		vel.x = 0.0
 	position = view.clamp_to_water(position)
 	if absf(vel.x) > 2.0:
 		_face(Vector2(vel.x, 0))
