@@ -69,6 +69,10 @@ var _hold_t := -1.0
 var _hold_target := {}
 
 const FLIGHT_TIME := 0.55
+## With a side view that shows the lure coming down (cut_to_side), the overhead view only
+## follows it this long.
+const FLIGHT_CUT := 0.2
+var cut_to_side := false
 
 
 func _ready() -> void:
@@ -303,7 +307,7 @@ func _flight(dt: float) -> void:
 			return
 		_release_wait = 0.0
 	_flight_t += dt
-	if _flight_t >= FLIGHT_TIME:
+	if _flight_t >= (FLIGHT_CUT if cut_to_side and map.is_water(LakeMap.to_tile(_flight_to)) else FLIGHT_TIME):
 		state = State.BOAT if in_boat else State.WALK
 		var tile := LakeMap.to_tile(_flight_to)
 		if map.is_water(tile):

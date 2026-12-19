@@ -64,10 +64,18 @@ var _pitch_v := 0.0
 var _yaw_v := 0.0
 var pitch_target := BASE_PITCH
 var yaw_target := BASE_YAW
-var stiffness := 60.0      # spring constant of the aim
-var damping := 9.0
+var stiffness := AIM_STIFF  # spring constant of the aim
+const AIM_STIFF := 170.0    # quick, with a little overshoot...
+const SNAP_STIFF := 420.0   # ...and quicker for the cast and the hookset
+const AIM_ZETA := 0.56      # how much it's damped (1: no overshoot)
 var lean := 0.0            # torso lean back (radians)
 var lean_target := 0.0
+var _lean_v := 0.0
+## The legs and hips behind the rod while fishing, all springs: how far the hips sit
+## back (metres, - forward) and down, and their turn away from the water (radians).
+var brace := Vector3.ZERO           # x back, y down, z turn
+var brace_target := Vector3.ZERO
+var _brace_v := Vector3.ZERO
 var twist := 0.0
 var reel_rate := 0.0       # handle turns per second
 var crank := 0.0
@@ -157,13 +165,16 @@ func set_sit(a: Animation, sk: Skeleton3D) -> void:
 ## Kick the rod tip: `dir` is (toward the water, up), each -1..1; `strength` 1 is a
 ## sharp twitch.
 func kick(dir: Vector2, strength := 1.0) -> void:
-	_pitch_v += dir.y * 9.0 * strength
+	_pitch_v += dir.y * 17.0 * strength
+	# the wrist does it, but the shoulders and knees give with it
+	_lean_v += (dir.y * 1.6 - dir.x * 1.8) * strength
+	_brace_v += Vector3(-dir.x * 0.35, 0.45, -dir.x * 1.2) * strength
 	# toward the water lowers and pushes the tip out; away sweeps it back and across
 	if dir.x < 0.0:
-		_yaw_v += -dir.x * 7.0 * strength
-		_pitch_v += -dir.x * 2.5 * strength
+		_yaw_v += -dir.x * 12.0 * strength
+		_pitch_v += -dir.x * 6.0 * strength
 	else:
-		_pitch_v -= dir.x * 4.0 * strength
+		_pitch_v -= dir.x * 8.0 * strength
 
 
 func _process_modification_with_delta(dt: float) -> void:
@@ -174,11 +185,18 @@ func _process_modification_with_delta(dt: float) -> void:
 	weight = move_toward(weight, weight_target, dt / 0.22)
 	left_weight = move_toward(left_weight, left_target * weight, dt / 0.2)
 	# aim springs
-	_pitch_v += ((pitch_target - pitch) * stiffness - _pitch_v * damping) * dt
-	_yaw_v += ((yaw_target - yaw) * stiffness - _yaw_v * damping) * dt
-	pitch += _pitch_v * dt
-	yaw += _yaw_v * dt
-	lean = lerpf(lean, lean_target, clampf(dt * 6.0, 0.0, 1.0))
+	var steps := ceili(dt / 0.009)      # small steps, so it moves the same at any frame rate
+	var h := dt / maxi(steps, 1)
+	var damping := 2.0 * AIM_ZETA * sqrt(stiffness)
+	for i in steps:
+		_pitch_v += ((pitch_target - pitch) * stiffness - _pitch_v * damping) * h
+		_yaw_v += ((yaw_target - yaw) * stiffness - _yaw_v * damping) * h
+		pitch += _pitch_v * h
+		yaw += _yaw_v * h
+		_lean_v += ((lean_target - lean) * 150.0 - _lean_v * 16.0) * h
+		lean += _lean_v * h
+		_brace_v += ((brace_target - brace) * 130.0 - _brace_v * 14.0) * h
+		brace += _brace_v * h
 	crank += reel_rate * TAU * dt
 	var w := smoothstep(0.0, 1.0, weight)
 
@@ -198,6 +216,10 @@ func _process_modification_with_delta(dt: float) -> void:
 			_add_rot(sk, b, Vector3.UP, _twist * _sit_w / 3.0)
 	var turn := Transform3D(Basis(Vector3.UP, _twist * _sit_w), Vector3.ZERO)
 	var pole_shift := Vector3(0, _sit_drop, 0)
+
+	# legs: the hips drop and shift against the rod, feet planted (not from a seat)
+	if w > 0.0 and _sit_w < 1.0:
+		_plant_feet(sk, w * (1.0 - _sit_w))
 
 	# torso: lean back against the fish, turn the shoulders a touch to the right so
 	# the left hand reaches the reel
@@ -281,6 +303,24 @@ func _process_modification_with_delta(dt: float) -> void:
 			_chop(sk)
 		else:
 			_pickup(sk)
+
+
+## Moves the hips by `brace` and bends the legs to keep both feet where the clip has them.
+func _plant_feet(sk: Skeleton3D, w: float) -> void:
+	var back := clampf(brace.x, -0.2, 0.22) * w
+	var down := clampf(brace.y, -0.02, 0.2) * w
+	var turn := clampf(brace.z, -0.5, 0.5) * w
+	if absf(back) + absf(down) + absf(turn) < 0.002:
+		return
+	var feet := {}
+	for side in ["Left", "Right"]:
+		feet[side] = sk.get_bone_global_pose(_bone(side + "Foot"))
+	var hips := _bone("Hips")
+	sk.set_bone_pose_rotation(hips, Quaternion(Vector3.UP, -turn) * sk.get_bone_pose_rotation(hips))
+	sk.set_bone_pose_position(hips, sk.get_bone_pose_position(hips) + Vector3(0, -down - absf(back) * 0.25, -back))
+	for side in ["Left", "Right"]:
+		var knee := sk.get_bone_global_pose(_bone(side + "Leg")).origin
+		_reach(sk, side + "UpLeg", side + "Leg", side + "Foot", feet[side], knee + Vector3(0, 0, 0.6))
 
 
 func start_chore(kind: String, length: float) -> void:
@@ -501,10 +541,12 @@ func _flex(rod_xf: Transform3D, dt: float) -> void:
 		var swing := _prev_rod_dir.cross(dir) / dt        # angular velocity (skeleton space)
 		var local := rod_xf.basis.inverse() * swing
 		local.y = 0.0
-		_bend_v += -local * 0.9 * softness * dt * 14.0
+		_bend_v += -(local.limit_length(26.0)) * softness * dt * 21.0
 	_prev_rod_dir = dir
-	_bend_v += ((target - _bend) * 140.0 - _bend_v * 11.0) * dt
-	_bend += _bend_v * dt
+	var steps := ceili(dt / 0.009)
+	for i in steps:
+		_bend_v += ((target - _bend) * 260.0 - _bend_v * 12.0) * (dt / steps)
+		_bend += _bend_v * (dt / steps)
 	if _bend.length() > 1.6:
 		_bend = _bend.normalized() * 1.6
 	if rod:

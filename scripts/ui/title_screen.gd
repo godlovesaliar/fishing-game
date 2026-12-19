@@ -128,6 +128,7 @@ func show_page(p: String, remember := true) -> void:
 			rows = [
 				["Volume", func(): _change("volume", 1), "%d%%" % roundi(Settings.volume * 100.0), "volume"],
 				["Fullscreen", func(): _change("fullscreen", 1), "on" if Settings.fullscreen else "off", "fullscreen"],
+				["FPS counter", func(): _change("show_fps", 1), "on" if Settings.show_fps else "off", "show_fps"],
 				["Rumble", func(): _change("rumble", 1), "on" if Settings.rumble else "off", "rumble"],
 				["Back", func(): back()],
 			]
@@ -301,6 +302,8 @@ func _change(key: String, dir: int) -> void:
 			Settings.volume = clampf(snappedf(v, 0.1), 0.0, 1.0)
 		"fullscreen":
 			Settings.fullscreen = not Settings.fullscreen
+		"show_fps":
+			Settings.show_fps = not Settings.show_fps
 		"rumble":
 			Settings.rumble = not Settings.rumble
 			if Settings.rumble:

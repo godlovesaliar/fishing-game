@@ -47,6 +47,7 @@ var length := 2.03
 var butt := -0.30            # y of the butt cap
 var blank_start := 0.18      # y where the bare blank leaves the fore grip
 var joints: Array[Node3D] = []
+var blank_color := Color.BLACK
 var tip: Marker3D
 var reel: Node3D             # the reel model (Body, Spool, Handle ... inside)
 var handle: Node3D
@@ -105,6 +106,15 @@ func build(rod: RodData, reel_d: ReelData, line: LineData) -> void:
 ## Tip position in global space.
 func tip_position() -> Vector3:
 	return tip.global_position
+
+
+## The blank from the fore grip to the tip, along its bend (global space).
+func blank_points() -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for j in joints:
+		out.append(j.global_position)
+	out.append(tip.global_position)
+	return out
 
 
 ## Curves the blank toward `toward` (a direction in the rod's frame) by `angle` radians
@@ -266,6 +276,7 @@ func _build_handle(cork: bool, wrap: Color) -> void:
 
 
 func _build_blank(blank_c: Color, wrap_c: Color, power: float) -> void:
+	blank_color = blank_c
 	var top := length + butt          # tip y
 	var span := top - blank_start
 	var seg := span / SEGMENTS

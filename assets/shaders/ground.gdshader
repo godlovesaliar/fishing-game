@@ -13,6 +13,7 @@ uniform vec3 litter_b : source_color = vec3(0.6, 0.45, 0.26);
 uniform vec3 litter_c : source_color = vec3(0.35, 0.27, 0.18);
 uniform vec3 bloom : source_color = vec3(0.98, 0.92, 0.5);      // little wildflowers in the grass
 uniform float bloom_amount = 0.0;
+uniform vec2 stretch = vec2(1.0);   // pattern scale across / into the view (the fishing view sees the ground nearly edge-on)
 
 varying vec3 wp;
 varying vec3 kind;
@@ -66,7 +67,7 @@ void vertex() {
 
 void fragment() {
 	vec3 base = COLOR.rgb;
-	vec2 p = wp.xz;
+	vec2 p = wp.xz * stretch;
 	float grass = kind.x;
 	float sand = kind.y;
 	float litter = kind.z;

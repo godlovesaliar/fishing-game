@@ -105,13 +105,19 @@ const CARRY_DIR := Vector3(0.0, 0.3, 1.0)
 var _hold_top := false
 var _hold_release := false   # rod held forward at the release point while the lure flies
 ## Wind-up speed while aiming: the rod is cocked back in about half a second.
-const AIM_SPEED := 3.0
-## Forward swing speed after the button is let go.
-const SWING_SPEED := 2.2
+const AIM_SPEED := 4.0
+## Forward swing after the button is let go: it starts heavy and whips through (clip speed
+## at the top of the back cast, and at the release point).
+const SWING_FROM := 1.6
+const SWING_TO := 5.2
 ## Fishing aim (radians) for each moment of the retrieve and the fight.
 const AIM_WAIT := Vector2(deg_to_rad(24.0), deg_to_rad(14.0))      # pitch, yaw: rod out over the water
 const AIM_FIGHT := Vector2(deg_to_rad(52.0), deg_to_rad(10.0))
-const AIM_HOOKSET := Vector2(deg_to_rad(78.0), deg_to_rad(-6.0))
+const AIM_DIP := Vector2(deg_to_rad(14.0), deg_to_rad(16.0))      # the hookset: reaching down the line...
+const AIM_HOOKSET := Vector2(deg_to_rad(98.0), deg_to_rad(-12.0))  # ...then swept back over the shoulder
+const AIM_THROUGH := Vector2(deg_to_rad(4.0), deg_to_rad(6.0))    # the end of a cast: rod tip following the lure down
+const HOOKSET_DIP := 0.08       # seconds
+const HOOKSET_SWEEP := 0.42
 const AIM_BOW := Vector2(deg_to_rad(-4.0), deg_to_rad(12.0))      # bowing to a jumping fish
 ## Where the player holds the rod with a fish on (FightLogic.rod): x + swept back
 ## over the shoulder / - pointed at the fish, y + held high / - held low and out to the side.
@@ -119,6 +125,8 @@ var fight_hold := Vector2.ZERO
 var _hookset_t := 0.0
 var _bow_t := 0.0
 var _pump := 0.0
+var _through_t := 0.0       # following through on a cast
+var _yank := 0.0            # a run pulling the rod down, easing off
 
 
 func _ready() -> void:
@@ -416,7 +424,7 @@ func release() -> void:
 		anim.seek(CAST_TOP, true)
 	_hold_top = false
 	_hold_release = true
-	anim.speed_scale = SWING_SPEED
+	anim.speed_scale = SWING_FROM
 
 
 ## True once the forward swing has reached the release point (the lure can go).
@@ -512,6 +520,8 @@ func _process(dt: float) -> void:
 		pose.pitch_target = AIM_WAIT.x
 		pose.yaw_target = AIM_WAIT.y
 		pose.lean_target = 0.0
+		pose.brace_target = Vector3.ZERO
+		pose.stiffness = AnglerPose.AIM_STIFF
 		pose.reel_rate = 0.0
 		pose.has_line = false
 	if state == "cast":
@@ -522,6 +532,8 @@ func _process(dt: float) -> void:
 		elif _hold_release and t >= CAST_RELEASE:
 			anim.seek(CAST_RELEASE, true)
 			anim.speed_scale = 0.0
+		elif _hold_release:
+			anim.speed_scale = lerpf(SWING_FROM, SWING_TO, clampf((t - CAST_TOP) / (CAST_RELEASE - CAST_TOP), 0.0, 1.0))
 		elif not _hold_top and t >= CAST_DONE:
 			play("hold", 0.4)
 
@@ -542,6 +554,8 @@ func set_fishing(on: bool) -> void:
 	fishing = on
 	_hookset_t = 0.0
 	_bow_t = 0.0
+	_through_t = 0.0
+	_yank = 0.0
 	if on:
 		refresh_rod()
 		play("hold", 0.2)
@@ -553,12 +567,18 @@ func set_fishing(on: bool) -> void:
 func fish_tick(dt: float, reel: float, tension: float, line_to: Vector3, fight: bool, shaking := false) -> void:
 	_hookset_t = maxf(0.0, _hookset_t - dt)
 	_bow_t = maxf(0.0, _bow_t - dt)
+	_through_t = maxf(0.0, _through_t - dt)
+	_yank = move_toward(_yank, 0.0, dt / 0.9)
+	var stiff := AnglerPose.AIM_STIFF
+	var brace := Vector3(0.0, 0.015, 0.0)
+	var load_min := 0.0
 	var aim := AIM_FIGHT if fight else AIM_WAIT
 	var lean := 0.0
 	if fight:
 		# heavier load: rod higher, leaning back; reeling hard on a heavy fish pumps the rod
 		aim.x += tension * deg_to_rad(10.0)
-		lean = deg_to_rad(4.0) + tension * deg_to_rad(12.0)
+		lean = deg_to_rad(4.0) + tension * deg_to_rad(14.0)
+		brace = Vector3(0.03 + tension * 0.07, 0.03 + tension * 0.06, tension * 0.12)
 		# the held rod: same angle the side view's rod dial shows (UnderwaterView.rod_dial_angle),
 		# held low it also swings out to the side; leaning back into a high rod
 		var held := fight_hold.length() > 0.1
@@ -566,27 +586,54 @@ func fish_tick(dt: float, reel: float, tension: float, line_to: Vector3, fight: 
 		aim.y += maxf(-fight_hold.y, 0.0) * deg_to_rad(40.0)
 		lean += maxf(fight_hold.y, 0.0) * deg_to_rad(8.0) + maxf(fight_hold.x, 0.0) * deg_to_rad(10.0)
 		if reel > 0.2 and tension > 0.45 and not held:
-			_pump += dt * 1.6
-			aim.x += sin(_pump) * deg_to_rad(9.0)
+			# a long heave up, then a quick drop to wind down on it
+			_pump = fmod(_pump + dt / 1.35, 1.0)
+			var heave := smoothstep(0.0, 0.62, _pump) * (1.0 - smoothstep(0.68, 0.98, _pump))
+			aim.x += lerpf(-13.0, 17.0, heave) * PI / 180.0
+			lean += heave * deg_to_rad(9.0)
+			brace += Vector3(0.06, 0.03, 0.1) * heave
+		else:
+			_pump = 0.0
 		if shaking:
-			aim.y += sin(Time.get_ticks_msec() * 0.03) * deg_to_rad(3.0)
+			var t := Time.get_ticks_msec() * 0.001
+			aim.y += sin(t * 30.0) * deg_to_rad(7.0)
+			aim.x += sin(t * 23.0) * deg_to_rad(6.0)
+		# a run drags the rod down and the angler after it
+		aim.x -= _yank * deg_to_rad(26.0)
+		lean -= _yank * deg_to_rad(15.0)
+		brace += Vector3(-0.11, 0.05, -0.1) * _yank
 	else:
 		# point the rod a little toward the lure as it comes in
 		var to := skeleton.global_transform.affine_inverse() * line_to
 		var drop := clampf(-to.y / maxf(1.0, to.length()), 0.0, 1.0)
 		aim.x -= drop * deg_to_rad(10.0)
 	if _hookset_t > 0.0:
-		aim = AIM_HOOKSET
-		lean = deg_to_rad(16.0)
+		stiff = AnglerPose.SNAP_STIFF
+		if _hookset_t > HOOKSET_SWEEP:
+			aim = AIM_DIP
+			lean = deg_to_rad(-7.0)
+			brace = Vector3(-0.05, 0.05, -0.1)
+		else:
+			aim = AIM_HOOKSET
+			lean = deg_to_rad(21.0)
+			brace = Vector3(0.15, 0.1, 0.38)
+			load_min = 0.95 * smoothstep(0.0, 0.2, _hookset_t)
+	elif _through_t > 0.0:
+		aim = AIM_THROUGH
+		stiff = AnglerPose.SNAP_STIFF if _through_t > 0.4 else AnglerPose.AIM_STIFF * 0.5
+		lean = deg_to_rad(-9.0)
+		brace = Vector3(-0.07, 0.04, -0.12)
 	elif _bow_t > 0.0:
 		aim = AIM_BOW
 		lean = deg_to_rad(-6.0)
 	pose.pitch_target = aim.x
 	pose.yaw_target = aim.y
 	pose.lean_target = lean
+	pose.brace_target = brace
+	pose.stiffness = stiff
 	# a handle turn is about 1.5 turns a second at full reel
 	pose.reel_rate = reel * 2.2
-	pose.line_load = tension if fight else minf(0.15, tension)
+	pose.line_load = maxf(tension, load_min) if fight else minf(0.15, tension)
 	pose.line_to = skeleton.global_transform.affine_inverse() * line_to
 	pose.has_line = true
 
@@ -599,11 +646,33 @@ func twitch(dir: Vector2) -> void:
 	pose.kick(dir.normalized(), 1.0)
 
 
-## Setting the hook: a hard sweep up and back, then into the fight pose.
+## Setting the hook: a short dip toward the fish, then the hips, knees and shoulders
+## sweep the rod up and back until it's bent double, then into the fight pose.
 func hookset() -> void:
-	_hookset_t = 0.38
-	pose._pitch_v += 6.0
-	pose.stiffness = 60.0
+	_hookset_t = HOOKSET_DIP + HOOKSET_SWEEP
+
+
+## The end of a cast, picked up mid-swing: the rod comes over from behind the shoulder,
+## whips past the release and follows the lure down, then settles.
+func cast_through() -> void:
+	_through_t = 0.75
+	pose.weight = 1.0
+	pose.left_weight = 0.0
+	pose.pitch = deg_to_rad(128.0)
+	pose.yaw = deg_to_rad(-10.0)
+	pose._pitch_v = 3.0      # (still drifting back for an instant)
+	pose._yaw_v = 0.0
+	pose.lean = deg_to_rad(15.0)
+	pose.brace = Vector3(0.09, 0.03, 0.2)
+	pose._bend = Vector3.ZERO
+	pose._bend_v = Vector3.ZERO
+	pose._prev_rod_dir = Vector3.ZERO
+
+
+## A fish bolting: the rod is hauled down and the angler a step toward it.
+func yank(strength := 1.0) -> void:
+	_yank = maxf(_yank, strength)
+	pose._pitch_v -= 5.0 * strength
 
 
 ## Bowing to a jumping fish: rod tip down toward it for a moment.

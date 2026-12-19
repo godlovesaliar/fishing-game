@@ -22,6 +22,10 @@ uniform vec3 see_center = vec3(0.0);      // world position the circle centers o
 uniform float see_radius = 2.0;           // world units across the view (ortho: same as screen)
 uniform float see_amount = 0.0;           // 0 off .. 1 fully cleared at the middle
 
+// Distance: fades the far treeline of the fishing view into the sky (0 for everything else).
+uniform float haze = 0.0;
+uniform vec3 haze_color = vec3(0.6, 0.7, 0.8);
+
 const float BAYER[16] = float[](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
 
 void vertex() {
@@ -55,7 +59,8 @@ void fragment() {
 			discard;
 		}
 	}
-	ALBEDO = COLOR.rgb;
+	ALBEDO = COLOR.rgb * (1.0 - haze);
+	EMISSION = haze_color * haze;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
 }

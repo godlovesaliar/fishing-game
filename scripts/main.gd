@@ -173,6 +173,9 @@ func _ready() -> void:
 	fade.color = Color(0.02, 0.02, 0.05, 0.0)
 	fade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var fps := preload("res://scripts/ui/fps_counter.gd").new()
+	fps.look_name = func() -> String: return LOOK_NAMES[look]
+	ui_layer.add_child(fps)
 	for m in [shop, tackle, pack_menu, journal, catch_popup, help, camp_menu, map_menu]:
 		ui_root.add_child(m)
 		m.closed.connect(_on_menu_closed.bind(m))
@@ -306,6 +309,7 @@ func set_view_3d(on: bool) -> void:
 	overworld.render_2d = not on
 	GameInput.move_rotation = -PI / 4.0 if on else 0.0
 	overworld.player.aim_target = iso.mouse_ground_px if on else Callable()
+	overworld.player.cut_to_side = on
 	overworld.player.release_gate = iso.player_model.at_release_point if on else Callable()
 	_apply_views()
 

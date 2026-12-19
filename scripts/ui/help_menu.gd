@@ -69,6 +69,7 @@ func _rows() -> Array:
 		["Controls", func(): _turn("controls")],
 		["Energy and hunger", func(): Camp.set_enabled(not Camp.enabled); _turn("main"), "on" if Camp.enabled else "off"],
 		["Change the look", func(): request.emit("look"), view_text],
+		["FPS counter", func(): Settings.show_fps = not Settings.show_fps; Settings.save_settings(); _turn("main"), "on" if Settings.show_fps else "off"],
 		["Main menu", func(): request.emit("menu")],
 		["Save and quit", func(): request.emit("quit")],
 	]

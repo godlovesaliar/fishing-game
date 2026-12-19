@@ -260,6 +260,15 @@ func sample_tile(t: Vector2i) -> Array:
 	return out
 
 
+## A leaf color for one more tree of a kind, from someone else's dice.
+func leaf_now(kind: String, rng: RandomNumberGenerator) -> Color:
+	var keep := _rng
+	_rng = rng
+	var c := _leaf(kind)
+	_rng = keep
+	return c
+
+
 func mesh(key: String, level: int) -> Mesh:
 	return _meshes[key][level]
 

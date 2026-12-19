@@ -16,13 +16,14 @@ const HOME := Vector3(-600.0, 0.0, -600.0)
 const Z_BACK := -1.8        # back wall of the water column
 const Z_FRONT := 0.7        # the cut face, toward the camera
 const PITCH := deg_to_rad(6.0)
-const INTRO_TIME := 0.7
+const INTRO_TIME := 0.32
 const STEP := 4.0           # px between bed profile samples
 ## The angler and boat at life size next to the fish: about 1.8 m tall at the
 ## view's 21 px per meter, so roughly four bass lengths.
 const WADE_PX := 18.0          # how deep the angler stands when wading, in this view
 const PEOPLE_SCALE := 1.1
 
+const SliceBank := preload("res://scripts/iso/slice_bank.gd")   # everything above the water
 const SideTackle := preload("res://scripts/iso/side_tackle.gd")
 const FISH_SHADER := preload("res://assets/shaders/fish.gdshader")
 ## Only for ItemView's stand-in when a species has no built model.
@@ -49,6 +50,7 @@ var bobber_model: Node3D
 var bait_model: Node3D
 var fish_models := {}        # FishActor -> Node3D
 var prey_models := {}        # PreyField item id -> Node3D
+var _fish_scenes := {}       # model -> PackedScene
 var junk_models := {}        # junk id -> Node3D (junk on the bottom you can snag and reel in)
 var weeds: Array[Node3D] = []
 var _worm: ShaderMaterial    # the worm on the hook, when that's the bait
@@ -58,7 +60,7 @@ var _intro := 0.0
 var _t := 0.0
 var _rng := RandomNumberGenerator.new()
 var _built_lure := ""
-var _tree_mat: ShaderMaterial
+var bank: SliceBank
 
 
 func build(world: IsoWorld) -> void:
@@ -81,6 +83,11 @@ func build(world: IsoWorld) -> void:
 	props.add_child(boat)
 	bobber_model = SideTackle.bobber()
 	props.add_child(bobber_model)
+	SliceBank.read_map(iso.map)
+	# the fish load in the background, so the first cast doesn't stall on them
+	for f in ResourceLoader.list_directory(ItemView.MODEL_DIR + "species"):
+		if f.ends_with(".glb"):
+			ResourceLoader.load_threaded_request(ItemView.MODEL_DIR + "species/" + f)
 
 
 ## Px in the underwater view -> local 3D point (surface at y = 0).
@@ -113,8 +120,15 @@ func begin(view: UnderwaterView) -> void:
 	_build_bed()
 	_build_water()
 	_build_cover()
-	_build_far_shore()
+	bank = SliceBank.new()
+	scene.add_child(bank)
+	bank.build(self)
 	_place_angler()
+	if uw.phase == UnderwaterView.Phase.CAST:
+		angler.cast_through()
+	_angler_phase = uw.phase
+	_kick = Vector2.ZERO
+	_kick_v = Vector2.ZERO
 	_build_lure()
 	_intro = INTRO_TIME
 	_t = 0.0
@@ -154,6 +168,9 @@ func _build_bed() -> void:
 		var b := px(Vector2(x2, y2), Z_FRONT)
 		var a2 := px(Vector2(x, y1), Z_BACK - 3.0)
 		var b2 := px(Vector2(x2, y2), Z_BACK - 3.0)
+		if land:
+			x = x2
+			continue   # dry ground is SliceBank's
 		_quad(st, a2, b2, b, a, top_col)   # top surface, receding from the cut
 		var a3 := Vector3(a.x, bottom, Z_FRONT)
 		var b3 := Vector3(b.x, bottom, Z_FRONT)
@@ -181,13 +198,11 @@ func _water_mat(alpha: float, unshaded := false) -> StandardMaterial3D:
 
 
 func _build_water() -> void:
-	# back wall and front tint follow the water column; the surface spans both
+	# back wall and front tint follow the water column (the surface is SliceBank's)
 	var back := SurfaceTool.new()
 	back.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var front := SurfaceTool.new()
 	front.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var surf := SurfaceTool.new()
-	surf.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var shallow: Color = uw.map_data.water_shallow.darkened(0.1)
 	var deep: Color = uw.map_data.water_deep.darkened(0.3)
 	var x := -STEP * 6.0
@@ -223,8 +238,6 @@ func _build_water() -> void:
 				for pair in [[p1, top_c], [p2, top_c], [q2, bot2], [p1, top_c], [q2, bot2], [q1, bot1]]:
 					st.set_color(pair[1])
 					st.add_vertex(pair[0])
-			var sc: Color = uw.map_data.water_shallow.darkened(0.15)
-			_quad(surf, Vector3(s1.x, 0, Z_BACK - 3.0), Vector3(s2.x, 0, Z_BACK - 3.0), Vector3(s2.x, 0, Z_FRONT), Vector3(s1.x, 0, Z_FRONT), sc)
 		x = x2
 	var mb := MeshInstance3D.new()
 	mb.mesh = back.commit()
@@ -238,11 +251,6 @@ func _build_water() -> void:
 	_glow_mats.append(mf.material_override)
 	mf.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	scene.add_child(mf)
-	var ms := MeshInstance3D.new()
-	ms.mesh = surf.commit()
-	ms.material_override = _water_mat(0.8)
-	ms.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	scene.add_child(ms)
 	# the waterline along the cut, a soft bright edge
 	var line := MeshInstance3D.new()
 	var lm := BoxMesh.new()
@@ -338,97 +346,6 @@ func _build_cover() -> void:
 		i += 1
 
 
-## The bank behind the cast, read off the map: for every tile's width along the cast line
-## the view looks straight back across the water to the first land, and draws that
-## ground and what grows on it (the overworld's own trees, in this season's colors).
-## A bank close behind stands tall and near; one far across the pond sits back and small.
-func _build_far_shore() -> void:
-	var map: LakeMap = iso.map
-	var pal: Dictionary = iso.pal
-	var z0 := Z_BACK - 3.0
-	var col_px: float = LakeMap.TILE_METERS * uw.hppm            # one map tile along the cast
-	var px_to_map: float = float(LakeMap.TILE) / (LakeMap.TILE_METERS * uw.hppm)
-	var back: Vector2 = Vector2(-uw._line_dir.y, uw._line_dir.x) * uw.dir   # the side fish "behind" the line are on
-	var ground := SurfaceTool.new()
-	ground.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var batches := {}        # [mesh key, level] -> {"x": [], "c": []}
-	var first := -2
-	var count := int(ceil(uw.world_w / col_px)) + 4
-	# straight back from the cast line to the first dry tile, for each column
-	var banks: Array[Vector2] = []
-	var fars: Array[float] = []
-	for i in count:
-		var mid_px := (first + i + 0.5) * col_px
-		var on_line: Vector2 = uw._origin + uw._line_dir * ((mid_px - uw.angler_x) * uw.dir * px_to_map)
-		var steps := 0
-		while steps < 96 and map.is_water(LakeMap.to_tile(on_line + back * (steps * LakeMap.TILE * 0.5))):
-			steps += 1
-		banks.append(on_line + back * (steps * LakeMap.TILE * 0.5))
-		fars.append(clampf(steps * 0.5 * LakeMap.TILE_METERS / 70.0, 0.0, 1.0))
-	for i in count:
-		var x := (first + i) * col_px
-		# the water's edge runs smoothly from one column to the next
-		var far := fars[i]
-		var far0 := (fars[maxi(i - 1, 0)] + far) * 0.5
-		var far1 := (fars[mini(i + 1, count - 1)] + far) * 0.5
-		var size := lerpf(0.46, 0.24, far) * PEOPLE_SCALE
-		var bank := banks[i]
-		var x0 := x * S
-		var x1 := (x + col_px) * S
-		var wide := col_px * S
-		for row in 5:
-			var tile := LakeMap.to_tile(bank + back * ((row + 0.5) * LakeMap.TILE))
-			var za0 := z0 - 0.15 - far0 * 1.6 - row * 0.55
-			var zb0 := z0 - 0.15 - far1 * 1.6 - row * 0.55
-			var zr0 := z0 - 0.15 - far * 1.6 - row * 0.55
-			var gc := _ground_color(map.char_at(tile), pal)
-			var n := _rng.randf_range(-0.012, 0.012)
-			gc = Color(gc.r + n, gc.g + n, gc.b + n)
-			_quad(ground, Vector3(x0, 0.03, za0 - 0.56), Vector3(x1, 0.03, zb0 - 0.56), Vector3(x1, 0.03, zb0), Vector3(x0, 0.03, za0), gc)
-			if map.is_water(tile):
-				continue
-			for tree in iso.trees.sample_tile(tile):
-				var at: Transform3D = tree[1]
-				var level := 0 if size > 0.4 else 1
-				var key := [tree[0], level]
-				if not batches.has(key):
-					batches[key] = {"x": [], "c": []}
-				var spot := Vector3(x0 + at.origin.x * wide, 0.03, zr0 - at.origin.z * 0.55)
-				batches[key]["x"].append(Transform3D(at.basis.scaled(Vector3.ONE * size), spot))
-				batches[key]["c"].append(tree[2])
-	ground.generate_normals()
-	var gm := MeshInstance3D.new()
-	gm.mesh = ground.commit()
-	gm.material_override = iso._vc_material()
-	gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	scene.add_child(gm)
-	# open water from the back of the slice out to the bank
-	var lake := _box(scene, Vector3((uw.world_w + 400.0) * S, 0.04, 2.4), Vector3(uw.world_w * 0.5 * S, -0.03, z0 - 1.15), uw.map_data.water_shallow.darkened(0.15).lerp(uw.map_data.water_deep, 0.35))
-	lake.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	if _tree_mat == null:
-		_tree_mat = ShaderMaterial.new()
-		_tree_mat.shader = load("res://assets/shaders/tree.gdshader")
-	_tree_mat.set_shader_parameter("snow", float(pal["snow"]))
-	for key in batches:
-		var xs: Array = batches[key]["x"]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_colors = true          # see IsoTrees._spawn
-		mm.use_custom_data = true
-		mm.mesh = iso.trees.mesh(key[0], key[1])
-		mm.instance_count = xs.size()
-		for i in xs.size():
-			mm.set_instance_transform(i, xs[i])
-			mm.set_instance_color(i, Color.WHITE)
-			mm.set_instance_custom_data(i, batches[key]["c"][i])
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
-		mmi.material_override = _tree_mat
-		# seen side-on and close together, the trees would bury each other in shadow
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		scene.add_child(mmi)
-
-
 ## The overworld's color for a map tile's ground.
 func _ground_color(ch: String, pal: Dictionary) -> Color:
 	match ch:
@@ -466,7 +383,7 @@ func _place_angler() -> void:
 	elif iso.ow.player.wading():
 		base.y = _bed_top(uw.angler_x)   # wading: feet on the bottom (see _bed_top)
 	else:
-		base.y = UnderwaterView.SURF_Y - 8.0
+		base.y = UnderwaterView.SURF_Y - bank.near_y(uw.angler_x, 0.15) / S
 	angler.position = px(base, 0.15)
 	angler.rotation.y = PI / 2.0 if uw.dir > 0.0 else -PI / 2.0   # Mixamo rig faces +Z
 	angler.set_fishing(true)   # rod aimed, hands on grip and reel (angler.gd, angler_pose.gd)
@@ -553,7 +470,11 @@ func _make_fish(f: FishActor) -> Node3D:
 ## the body to swim it: set "bend" and "bend_tip" on these (see _beat).
 func _swimmer(parent: Node3D, model: String, length: float) -> Array:
 	var mats: Array = []
-	var scn := load(ItemView.MODEL_DIR + model + ".glb") as PackedScene
+	if not _fish_scenes.has(model):   # (kept, or every cast would read the same fish off the disk again)
+		var path: String = ItemView.MODEL_DIR + model + ".glb"
+		var asked := ResourceLoader.load_threaded_get_status(path) in [ResourceLoader.THREAD_LOAD_IN_PROGRESS, ResourceLoader.THREAD_LOAD_LOADED]
+		_fish_scenes[model] = ResourceLoader.load_threaded_get(path) if asked else load(path)
+	var scn := _fish_scenes[model] as PackedScene
 	if scn == null:
 		_sphere(parent, 0.5, Vector3.ZERO, Color(0.45, 0.48, 0.4), Vector3(length, length * 0.3, length * 0.16))
 		return mats
@@ -583,17 +504,23 @@ func _process(dt: float) -> void:
 
 func _update(dt: float) -> void:
 	_t += dt
-	_intro = maxf(0.0, _intro - dt)
+	_intro = maxf(0.0, _intro - minf(dt, 0.034))
 	# camera: drops from a high look across the lake down to the waterline
 	var k := 1.0 - _intro / INTRO_TIME
 	k = 1.0 - pow(1.0 - k, 3.0)
-	var pitch := lerpf(deg_to_rad(42.0), PITCH, k)
-	var target := px(Vector2(uw.cam_x + UnderwaterView.W * 0.5, UnderwaterView.H * 0.5))
-	camera.size = UnderwaterView.H * S * cos(pitch) * lerpf(1.5, 1.0, k)
+	var pitch := lerpf(deg_to_rad(26.0), PITCH, k)
+	_kick_v += (-_kick * 420.0 - _kick_v * 24.0) * minf(dt, 0.03)
+	_kick += _kick_v * minf(dt, 0.03)
+	uw.position = Vector2(-round(uw.cam_x), 0.0) - _kick      # the line moves with the view,
+	uw.overlay.position = Vector2(round(uw.cam_x), 0.0) + _kick   # the gauges don't
+	_mid_px = Vector2(uw.cam_x + UnderwaterView.W * 0.5, UnderwaterView.H * 0.5) + _kick
+	var target := px(_mid_px)
+	camera.size = UnderwaterView.H * S * cos(pitch) * lerpf(1.2, 1.0, k)
 	var eye := target + Vector3(0, sin(pitch), cos(pitch)) * 7.0
 	camera.look_at_from_position(global_position + eye, global_position + target, Vector3.UP)
-	uw.modulate.a = clampf((k - 0.6) / 0.4, 0.0, 1.0)
+	uw.modulate.a = clampf((k - 0.3) / 0.4, 0.0, 1.0)
 	var lum := clampf(iso.env.ambient_light_color.get_luminance() * 1.6, 0.12, 1.0)
+	bank.tick(camera.size)
 	for m in _glow_mats:
 		m.albedo_color = Color(lum, lum, lum, m.albedo_color.a)
 	# weeds sway
@@ -702,12 +629,13 @@ func _make_prey(kind: String) -> Node3D:
 
 # ------------------------------------------------------------ fish motion
 
-## Front-to-back placement for a fish lateral_m meters off the cast line. Fish
-## behind the line sit back toward the far wall, fish in front toward the cut
+## Front-to-back placement for a fish lateral_m meters off the cast line (minus is the
+## far side, see SliceBank._back). Fish behind the line sit back toward the far wall, fish in front toward the cut
 ## face; the water column is deeper behind than in front, so the two sides scale
 ## differently to stay inside it.
 func _lateral_z(lateral_m: float) -> float:
 	var band := UnderwaterView.CORRIDOR_M + 0.5
+	lateral_m = -lateral_m   # (the side view looks at the cast from its other side: east is right, north is back)
 	if lateral_m >= 0.0:
 		return lerpf(-0.05, Z_BACK + 0.2, clampf(lateral_m / band, 0.0, 1.0))
 	return lerpf(-0.05, Z_FRONT - 0.15, clampf(-lateral_m / band, 0.0, 1.0))
@@ -715,7 +643,7 @@ func _lateral_z(lateral_m: float) -> float:
 
 ## Fish farther back fade into the water colour.
 func _haze(m: Node3D, lateral_m: float) -> void:
-	var k := clampf(lateral_m / (UnderwaterView.CORRIDOR_M + 0.5), 0.0, 1.0) * 0.6
+	var k := clampf(-lateral_m / (UnderwaterView.CORRIDOR_M + 0.5), 0.0, 1.0) * 0.6
 	if absf(k - float(m.get_meta("haze"))) < 0.01:
 		return
 	m.set_meta("haze", k)
@@ -945,6 +873,17 @@ func _orient_stick(mi: MeshInstance3D, a: Vector3, b: Vector3) -> void:
 # ------------------------------------------------------------ the angler at work
 
 var _angler_phase := -1
+var _fight_mode := -1
+## A very light camera kick (px in the side view) on the hookset and when a fish bolts.
+var _kick := Vector2.ZERO
+var _kick_v := Vector2.ZERO
+var _mid_px := Vector2.ZERO     # the middle of the screen, in the side view's px
+const KICK_HOOKSET := 2.2
+const KICK_RUN := 1.3
+
+
+func kick_camera(d: Vector2, peak_px: float) -> void:
+	_kick_v += d.normalized() * peak_px * 36.0   # (the spring peaks about 1/36 of the push)
 
 
 ## Feeds the angler what the rod is doing: reeling, twitches (the way the right stick
@@ -967,20 +906,37 @@ func _drive_angler(dt: float) -> void:
 		tension = clampf(0.35 + uw.snag_tension, 0.0, 1.0)
 	if fighting and _angler_phase != UnderwaterView.Phase.FIGHT:
 		angler.hookset()
+		kick_camera(Vector2(-uw.dir, -0.6), KICK_HOOKSET)
+		_fight_mode = uw.fight.mode
 	elif fighting:
 		# with a fish on the stick holds the rod (no twitches); the button bows to a jump
 		if Input.is_action_just_pressed("rod"):
 			angler.lower_rod()
 	elif GameInput.rod_pressed() and working:
 		angler.twitch(_twitch_dir())
+	if fighting and uw.fight.mode != _fight_mode:
+		_fight_mode = uw.fight.mode
+		if _fight_mode in [FightLogic.Mode.RUN, FightLogic.Mode.DIVE]:
+			angler.yank(clampf(0.45 + uw.fight.stamina * 0.55, 0.0, 1.0))
+			kick_camera(Vector2(uw.dir, 0.5), KICK_RUN)
 	angler.fight_hold = uw.fight.rod if fighting else Vector2.ZERO
 	_angler_phase = phase
 	var shaking: bool = fighting and uw.fight.mode == FightLogic.Mode.SHAKE
 	angler.fish_tick(dt, reel, tension, to_global(target), fighting, shaking)
 	# where the tip shows on screen: the camera looks down a few degrees, so a tip
 	# nearer the camera than the cast line sits a little lower
-	var tip := to_local(angler.rod_tip_position())
-	uw.rod_tip_3d = Vector2(tip.x / S, UnderwaterView.SURF_Y - (tip.y - tip.z * tan(PITCH)) / S)
+	uw.rod_tip_3d = _screen_px(angler.rod_tip_position())
+	uw.rod_line.clear()
+	if angler.rod and angler.rod.is_visible_in_tree():
+		for p in angler.rod.blank_points():
+			uw.rod_line.append(_screen_px(p))
+		uw.rod_color = angler.rod.blank_color.lightened(0.12)
+
+
+## A point of the angler's (global) -> px in the side view.
+func _screen_px(at: Vector3) -> Vector2:
+	var p := camera.global_transform.affine_inverse() * at
+	return _mid_px + Vector2(p.x, -p.y) * UnderwaterView.H / camera.size
 
 
 ## The twitch as (toward the water, up): the way the right stick was flicked, or a

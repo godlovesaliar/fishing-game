@@ -21,7 +21,7 @@ const ANGLER_MARGIN := 34.0  # px from the end of the slice to the angler
 const CORRIDOR_M := 3.0      # fish this close to the cast line (either side) show in the slice
 const MAX_FISH := 10
 
-enum Phase { RETRIEVE, BITE, FIGHT, SNAGGED, DONE }
+enum Phase { RETRIEVE, BITE, FIGHT, SNAGGED, DONE, CAST }   # CAST: the lure still in the air
 
 var phase: Phase = Phase.DONE
 var map_data: MapData
@@ -89,6 +89,15 @@ var hooked: FishActor
 var fight_msg := ""
 var _fight_y := 0.0
 var _last_phase: Phase = Phase.DONE
+## The end of the cast, seen from the side (3D view only): the rod comes through, the lure
+## leaves the tip at CAST_LETGO and lands CAST_AIR later; then the line settles on the water.
+const CAST_LETGO := 0.15
+const CAST_AIR := 0.5
+const CAST_APEX := 13.0           # px the lure climbs above a straight line
+var _cast_t := 0.0
+var _cast_from := Vector2.ZERO
+var _line_sag := 0.0              # + the line bellies up behind a flying lure, - it droops, easing to 0
+var _landing := Vector2.ZERO
 var _bail_open := false     # the first turn of the handle closes the bail
 var _spike := 0.0          # extra rumble from fight events (hook set, jumps)
 var _spike_t := 0.0
@@ -202,6 +211,30 @@ func start(lake: LakeMap, data: MapData, origin: Vector2, landing: Vector2, boat
 	_bait_drift = Vector2.ZERO
 	_clip_k = 0.0
 	_update_bait_anchor(0.0)
+	_bail_open = true
+	_landing = landing
+	_line_sag = 0.0
+	_spawn_fish(landing, lake)
+	prey.spawn()
+	if render_3d and fly_in:
+		phase = Phase.CAST
+		_cast_t = 0.0
+		_hang_lure()
+	else:
+		_splash_down()
+	fish_layer.visible = not render_3d
+	if not render_3d:
+		modulate.a = 1.0
+	visible = true
+	set_process(true)
+
+
+## Tests that start from the landing turn this off.
+var fly_in := true
+
+
+## The lure hits the water and the retrieve begins.
+func _splash_down() -> void:
 	_splashes.append({"pos": Vector2(land_x, SURF_Y), "age": 0.0})
 	if lure.uses_bobber:
 		Sfx.play("splash_bobber_01")
@@ -209,16 +242,44 @@ func start(lake: LakeMap, data: MapData, origin: Vector2, landing: Vector2, boat
 		Sfx.play("splash_lure_big_01")
 	else:
 		Sfx.play("splash_lure_small_01")
-	_bail_open = true
-	_spawn_fish(landing, lake)
-	prey.spawn()
 	_splash_reaction()
 	phase = Phase.RETRIEVE
-	fish_layer.visible = not render_3d
-	if not render_3d:
-		modulate.a = 1.0
-	visible = true
-	set_process(true)
+
+
+## Before it lets go, the lure hangs off the rod tip.
+func _hang_lure() -> void:
+	_cast_from = rod_tip()
+	lure_pos = _cast_from + Vector2(0, 4)
+	bobber_pos = lure_pos
+	bait_pos = lure_pos + Vector2(-dir * 3.0, 6.0)
+
+
+func _cast(dt: float) -> void:
+	if Input.is_action_just_pressed("cancel"):
+		_end({"result": "empty", "message": "Reeled in."})
+		return
+	_cast_t += minf(dt, 0.034)   # (the first frame carries the time it took to build the view)
+	if _cast_t < CAST_LETGO:
+		_hang_lure()
+		return
+	var k := clampf((_cast_t - CAST_LETGO) / CAST_AIR, 0.0, 1.0)
+	var to := Vector2(land_x, SURF_Y)
+	var fly := 1.0 - pow(1.0 - k, 1.35)     # leaves fast, slowing as the line drags on it
+	var p := _cast_from.lerp(to, fly)
+	p.y = lerpf(_cast_from.y, SURF_Y, k * k) - sin(k * PI) * CAST_APEX
+	lure_pos = p
+	bobber_pos = p
+	bait_pos = p + Vector2(-dir * lerpf(3.0, 9.0, k), lerpf(6.0, -4.0, k))   # the bait trails the bobber
+	_line_sag = sin(minf(k * 1.4, 1.0) * PI * 0.5) * 15.0
+	if k < 1.0:
+		return
+	lure_pos = to
+	bobber_pos = to
+	_update_bait_anchor(0.0)
+	if not (lure.swims and bait_alive):
+		_bait_drift = Vector2(-dir * 4.0, 4.0 - bobber_drop)   # and sinks from the surface
+		_update_bait_anchor(0.0)
+	_splash_down()
 
 
 ## Junk lying within about a tile of the cast line, placed along the slice.
@@ -493,6 +554,10 @@ func at_edge(x: float, within: float) -> bool:
 
 ## Where the 3D rod's tip shows (IsoSlice sets it every frame); INF: not drawn in 3D.
 var rod_tip_3d := Vector2.INF
+## The 3D rod's blank on screen, grip to tip. It is thinner than a pixel at this size and the
+## painterly filter wipes it out, so it's drawn again here, as the line is.
+var rod_line := PackedVector2Array()
+var rod_color := Color.BLACK
 
 
 func rod_tip() -> Vector2:
@@ -560,7 +625,11 @@ func _process(dt: float) -> void:
 		elif _last_phase == Phase.BITE and phase != Phase.FIGHT:
 			PadFX.bite_feedback(false)
 		_last_phase = phase
+	if phase != Phase.CAST:
+		_line_sag = lerpf(_line_sag, 0.0, 1.0 - exp(-dt * (14.0 if phase in [Phase.BITE, Phase.FIGHT] else 4.5)))
 	match phase:
+		Phase.CAST:
+			_cast(dt)
 		Phase.RETRIEVE:
 			_retrieve(dt)
 		Phase.BITE:
@@ -1030,7 +1099,7 @@ func _follow_camera(dt: float) -> void:
 		focus = hooked.position
 	var target := focus.x - (W * 0.6 if dir > 0.0 else W * 0.4)
 	target = clampf(target, 0.0, maxf(0.0, world_w - W))
-	cam_x = lerpf(cam_x, target, clampf(dt * 2.5, 0.0, 1.0))
+	cam_x = lerpf(cam_x, target, clampf(dt * (4.5 if phase == Phase.CAST else 2.5), 0.0, 1.0))
 	position.x = -round(cam_x)
 	overlay.position.x = round(cam_x)
 
@@ -1277,6 +1346,8 @@ func _draw_angler() -> void:
 ## Where the line leaves the rod.
 func _line_tip() -> Vector2:
 	var tip := rod_tip()
+	if render_3d and rod_tip_3d.is_finite():
+		return tip   # (the 3D rod bends itself)
 	if fight:
 		var bend := fight.tension_frac() * 10.0
 		tip += Vector2(dir * -bend * 0.4, bend)
@@ -1288,20 +1359,46 @@ func _draw_front() -> void:
 		return
 	var tip := _line_tip()
 	var tint := WorldClock.tint()
+	if render_3d:
+		_draw_blank(tint)
 	if lure.uses_bobber:
 		var b := bobber_draw_pos()
 		var axis := bobber_axis()
-		front.draw_line(tip, b + axis * BOBBER_TOP, C_LINE, 1.0)
+		_draw_line_out(tip, b + axis * BOBBER_TOP)
 		var below := b - axis * BOBBER_BASE
 		if (bait_pos - below).dot(bait_pos - b) > 0.0:
 			front.draw_line(below, bait_pos, C_LINE if phase == Phase.FIGHT else Color(1, 1, 1, 0.35), 1.0)
 		if not render_3d:
 			_draw_bobber_and_bait(b, tint)
 	else:
-		front.draw_line(tip, lure_pos, C_LINE, 1.0)
+		_draw_line_out(tip, lure_pos)
 		if not (fight and hooked) and not render_3d:
 			_draw_lure(lure_pos, tint)
 	_draw_front_effects()
+
+
+func _draw_blank(tint: Color) -> void:
+	var n := rod_line.size()
+	for i in n - 1:
+		var w := lerpf(1.7, 0.8, float(i) / (n - 1))
+		front.draw_line(rod_line[i], rod_line[i + 1], Color(0.05, 0.04, 0.03, 0.45), w + 0.9)
+	for i in n - 1:
+		var w := lerpf(1.7, 0.8, float(i) / (n - 1))
+		front.draw_line(rod_line[i], rod_line[i + 1], rod_color * tint, w)
+
+
+## The line from the rod tip: straight, or bellied while it's flying out or settling.
+func _draw_line_out(a: Vector2, b: Vector2) -> void:
+	if absf(_line_sag) < 0.4:
+		front.draw_line(a, b, C_LINE, 1.0)
+		return
+	var pts := PackedVector2Array()
+	for i in 17:
+		var t := i / 16.0
+		var p := a.lerp(b, t)
+		p.y = minf(p.y - _line_sag * 4.0 * t * (1.0 - t) * lerpf(0.7, 1.3, t), maxf(a.y, b.y))
+		pts.append(p)
+	front.draw_polyline(pts, C_LINE, 1.0)
 
 
 func _draw_bobber_and_bait(b: Vector2, tint: Color) -> void:
