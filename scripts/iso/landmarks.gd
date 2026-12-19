@@ -19,10 +19,12 @@ var _rng := RandomNumberGenerator.new()
 var _plane: Node3D
 var _plane_t := -1.0        # seconds into a flyover (-1: none)
 var _plane_wait := 40.0     # seconds until the next one
-var _plane_from := Vector3.ZERO
-var _plane_to := Vector3.ZERO
-const PLANE_SECS := 26.0
-const PLANE_HEIGHT := 9.0
+var _plane_dir := Vector2.RIGHT
+const PLANE_SECS := 26.0     # the length of plane_flyover.ogg (tools/audio/build_plane_sound.py)
+const PLANE_HEIGHT := 22.0   # high enough that the camera never sees it, low enough for a crisp shadow
+const PLANE_SCALE := 6.0     # ~8 tiles wingtip to wingtip
+const PLANE_SPEED := 6.0     # tiles a second along the ground: across the screen in a few seconds
+const PLANE_VOLUME := 0.55
 signal plane_passed
 
 
@@ -43,6 +45,15 @@ func build(world: IsoWorld) -> void:
 			"landing": _landing(p, a[0] if a.size() > 0 else 0.0)
 			"boardwalk": _boardwalk(p, Vector2(a[0], a[1]) if a.size() > 1 else p + Vector2(-4, -4))
 			"wetland": _wetland(p, a[0] if a.size() > 0 else 2.0, a[1] if a.size() > 1 else 1.5)
+			"bus_stop": _bus_stop(p, a[0] if a.size() > 0 else 0.0)
+			"jonboat": _wrecked_jon(p, a[0] if a.size() > 0 else 0.0)
+			"fish_ladder": _fish_ladder(p)
+			"mw_sign": _mw_sign(p, a[0] if a.size() > 0 else 0.0)
+			"kiosk": _kiosk(p, a[0] if a.size() > 0 else 0.0)
+			"launch": _launch_sign(p, a[0] if a.size() > 0 else 0.0)
+			"boatyard": _boatyard(p, Vector2(a[0], a[1]) if a.size() > 1 else Vector2(8, 5))
+			"ramp": _ramp(p, a[0] if a.size() > 0 else 0.0, a[1] if a.size() > 1 else 5.0, a[2] if a.size() > 2 else 2.5)
+			"lot": _lot_lines(p, Vector2(a[0], a[1]) if a.size() > 1 else Vector2(6, 5))
 	_plane = _plane_model()
 	_plane.visible = false
 	add_child(_plane)
@@ -51,7 +62,8 @@ func build(world: IsoWorld) -> void:
 
 ## Where IsoTrees leaves the woods open for a landmark: [center, radius] (tiles).
 const CLEAR := {"foundation": 2.9, "trailer": 3.8, "hideout": 1.9, "survey": 2.2,
-		"mailbox": 0.7, "eviction": 0.6, "landing": 1.4, "rookery": 0.9}
+		"mailbox": 0.7, "eviction": 0.6, "landing": 1.4, "rookery": 0.9,
+		"bus_stop": 1.3, "jonboat": 2.6, "truck_wreck": 1.9, "kiosk": 1.6, "mw_sign": 0.8, "launch": 0.8, "ramp": 2.0}
 
 static func clearings(map) -> Array:
 	var out: Array = []
@@ -61,6 +73,10 @@ static func clearings(map) -> Array:
 			out.append([sp.pos, CLEAR[k]])
 		elif k == "wetland":
 			out.append([sp.pos, maxf(sp.args[0], sp.args[1]) + 0.8])
+		elif k == "boatyard" and sp.args.size() > 1:
+			for y in int(sp.args[1]):
+				for x in int(sp.args[0]):
+					out.append([sp.pos + Vector2(x - sp.args[0] * 0.5, y - sp.args[1] * 0.5), 0.9])
 		elif k == "boardwalk" and sp.args.size() > 1:
 			var to := Vector2(sp.args[0], sp.args[1])
 			var n := int(ceil(sp.pos.distance_to(to) / 0.8)) + 1
@@ -357,43 +373,327 @@ func _wetland(c: Vector2, rx: float, ry: float) -> void:
 
 # ------------------------------------------------------------ the plane
 
+## Overhead, a small plane is only ever a shadow and a sound: a model in the iso view read
+## as a drone or an RC toy, so this one casts its shadow and is never drawn itself. It
+## flies high (PLANE_HEIGHT) and is placed so its shadow, wherever the sun is, sweeps across
+## the ground right over the angler, over trees and roofs too.
 func _plane_model() -> Node3D:
 	var pl := Node3D.new()
-	pl.scale = Vector3.ONE * 2.2
-	var white := Color(0.92, 0.92, 0.9)
-	_cyl(pl, 0.07, 0.9, Vector3.ZERO, white, Vector3(0, 0, PI / 2), 8)                 # fuselage along +x
-	_box(pl, Vector3(0.22, 0.02, 1.2), Vector3(0.05, 0.06, 0), white)                 # wing (high-wing)
-	_box(pl, Vector3(0.12, 0.015, 0.42), Vector3(-0.42, 0.02, 0), white)              # tailplane
-	_box(pl, Vector3(0.12, 0.16, 0.015), Vector3(-0.42, 0.09, 0), Color(0.7, 0.15, 0.12))   # fin
-	_box(pl, Vector3(0.9, 0.025, 0.145), Vector3(0, 0.0, 0), Color(0.7, 0.15, 0.12))  # the stripe
+	pl.scale = Vector3.ONE * PLANE_SCALE
+	var c := Color(0.92, 0.92, 0.9)
+	_cyl(pl, 0.09, 0.95, Vector3.ZERO, c, Vector3(0, 0, PI / 2), 8)                    # fuselage along +x
+	_cyl(pl, 0.05, 0.3, Vector3(0.5, 0, 0), c, Vector3(0, 0, PI / 2), 6)              # nose
+	_box(pl, Vector3(0.2, 0.02, 1.3), Vector3(0.12, 0.08, 0), c)                      # wing (high-wing)
+	_box(pl, Vector3(0.13, 0.015, 0.46), Vector3(-0.44, 0.02, 0), c)                  # tailplane
+	_box(pl, Vector3(0.14, 0.18, 0.015), Vector3(-0.44, 0.1, 0), c)                   # fin
+	_box(pl, Vector3(0.02, 0.3, 0.025), Vector3(0.66, 0, 0), c)                       # prop
+	for m in pl.get_children():
+		(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	return pl
 
 
 ## Now and then in daylight a small plane crosses the sky (the airport deal never quite
-## went away).
+## went away): you hear it come and go, and its shadow flicks across the ground at the
+## loudest part.
 func _process(dt: float) -> void:
 	if not w or not w.player_model:
 		return
 	if _plane_t < 0.0:
 		_plane_wait -= dt
-		if _plane_wait > 0.0 or WorldClock.daylight() < 0.5:
+		if _plane_wait > 0.0 or WorldClock.daylight() < 0.5 or not GameState.at_home():   # (Turner only, Booker)
 			return
-		# a line through the sky that, seen from the camera, crosses right over the angler
-		var eye := (Basis(Vector3.UP, w.yaw) * IsoWorld.CAM_OFFSET).normalized()
-		var c := w.player_model.position + eye * (PLANE_HEIGHT / eye.y)
-		var dir := Vector2.from_angle(_rng.randf() * TAU)
-		_plane_from = c - Vector3(dir.x, 0, dir.y) * 40.0
-		_plane_to = c + Vector3(dir.x, 0, dir.y) * 40.0
-		_plane.rotation = Vector3(0, -dir.angle(), 0)
-		_plane.visible = true
 		_plane_t = 0.0
+		_plane_dir = Vector2.from_angle(_rng.randf() * TAU)
+		_plane.rotation = Vector3(0, -_plane_dir.angle(), 0)
+		_plane.visible = true
+		Sfx.play("plane_flyover", PLANE_VOLUME, 0.04)
 		Story.think_once("plane")
 		plane_passed.emit()
-		return
-	_plane_t += dt
+	else:
+		_plane_t += dt
+	# the shadow crosses the angler at k = 0.5 (the sound's peak); it moves at PLANE_SPEED
 	var k := _plane_t / PLANE_SECS
-	_plane.position = _plane_from.lerp(_plane_to, k)
+	var along := (k - 0.5) * PLANE_SECS * PLANE_SPEED
+	var ground := w.player_model.position + Vector3(_plane_dir.x, 0, _plane_dir.y) * along
+	_plane.position = ground + _sun_back() * PLANE_HEIGHT
 	if k >= 1.0:
 		_plane.visible = false
 		_plane_t = -1.0
 		_plane_wait = _rng.randf_range(240.0, 600.0)   # a few game hours apart
+
+
+## From a point on the ground back up toward the sun, per unit of height: where a thing
+## PLANE_HEIGHT up has to be for its shadow to land on that point. A low sun would put the
+## plane miles off (and its shadow at full stretch), so the slant is capped.
+func _sun_back() -> Vector3:
+	var to_sun := Vector3.UP
+	if w.sun:
+		to_sun = w.sun.global_transform.basis.z.normalized()   # a light shines along -Z
+	if to_sun.y < 0.35:
+		to_sun = Vector3(to_sun.x, 0.0, to_sun.z).normalized() * 0.94 + Vector3.UP * 0.35
+	return to_sun / to_sun.y
+
+
+# ------------------------------------------------------------ travel and map two
+
+const SHELTER_GREEN := Color(0.2, 0.36, 0.3)
+const ALUMINUM := Color(0.66, 0.68, 0.68)
+const MW_GREEN := Color(0.16, 0.33, 0.22)
+
+## The bus stop: a three-sided shelter (green frame, scuffed plexi), a bench, and the
+## stop sign on its pole with the timetable box. Square by it opens the timetable.
+func _bus_stop(p: Vector2, yaw: float) -> void:
+	var n := _root(p, yaw, true)
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.78, 0.86, 0.88, 0.28)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.roughness = 0.2
+	for x in [-0.6, 0.6]:
+		for z in [-0.28, 0.28]:
+			_box(n, Vector3(0.04, 1.0, 0.04), Vector3(x, 0.5, z), SHELTER_GREEN)
+	_box(n, Vector3(1.32, 0.05, 0.66), Vector3(0, 1.02, 0), SHELTER_GREEN)          # roof
+	var back := _box(n, Vector3(1.18, 0.8, 0.015), Vector3(0, 0.5, -0.28), Color.WHITE)
+	back.material_override = glass
+	for x in [-0.6, 0.6]:
+		var side := _box(n, Vector3(0.015, 0.8, 0.5), Vector3(x, 0.5, 0), Color.WHITE)
+		side.material_override = glass
+	_box(n, Vector3(1.0, 0.04, 0.18), Vector3(0, 0.2, -0.16), OLD_WOOD)             # bench
+	for x in [-0.4, 0.4]:
+		_box(n, Vector3(0.04, 0.2, 0.12), Vector3(x, 0.1, -0.16), Color(0.3, 0.3, 0.3))
+	# the sign on its pole, just past the shelter
+	_cyl(n, 0.025, 1.25, Vector3(0.9, 0.62, 0.2), ALUMINUM)
+	_box(n, Vector3(0.32, 0.22, 0.02), Vector3(0.9, 1.15, 0.22), Color(0.12, 0.32, 0.55))
+	_box(n, Vector3(0.18, 0.26, 0.06), Vector3(0.9, 0.62, 0.25), Color(0.85, 0.85, 0.8))   # timetable box
+	var t := Label3D.new()
+	t.text = "BUS"
+	t.font_size = 34
+	t.pixel_size = 0.0035
+	t.modulate = Color(0.95, 0.95, 0.9)
+	t.outline_size = 0
+	t.position = Vector3(0.9, 1.15, 0.235)
+	n.add_child(t)
+	# a trash barrel, because there always is one
+	_cyl(n, 0.11, 0.34, Vector3(-0.85, 0.17, 0.1), Color(0.25, 0.3, 0.27), Vector3.ZERO, 8)
+
+
+## The trashed jon boat in the Turner woods ("the U.S.S. Boat"): the real hull, dented,
+## tipped on its side against a stump, half sunk in leaves, a hole punched through it.
+func _wrecked_jon(p: Vector2, yaw: float) -> void:
+	var n := _root(p, yaw)
+	var path := IsoWorld.BOAT_MODEL
+	if ResourceLoader.exists(path):
+		var m := (load(path) as PackedScene).instantiate() as Node3D
+		m.scale = Vector3.ONE * IsoWorld.BOAT_SCALE
+		m.rotation = Vector3(0.12, 0.0, 1.05)   # on its side, bow down in the leaves
+		m.position = Vector3(0, 0.12, 0)
+		n.add_child(m)
+		_tint_all(m, Color(0.78, 0.74, 0.66))   # dull, dirty aluminum
+	else:
+		_box(n, Vector3(1.4, 0.3, 0.55), Vector3(0, 0.25, 0), ALUMINUM.darkened(0.3), Vector3(0, 0, 1.0))
+	_cyl(n, 0.16, 0.18, Vector3(0.1, 0.09, 0.42), OLD_WOOD.darkened(0.15), Vector3.ZERO, 7)   # the stump
+	# the hole, rust round it, and leaves drifted against the hull
+	_box(n, Vector3(0.2, 0.14, 0.02), Vector3(-0.2, 0.36, -0.2), Color(0.08, 0.07, 0.06), Vector3(0, 0, 1.05))
+	for k in 9:
+		var at := Vector3(_rng.randf_range(-0.8, 0.8), 0.015, _rng.randf_range(-0.5, 0.5))
+		_box(n, Vector3(0.16, 0.03, 0.12), at, Color(0.45, 0.32, 0.18).lerp(Color(0.6, 0.45, 0.2), _rng.randf()), Vector3(0, _rng.randf() * TAU, 0))
+	var t := Label3D.new()   # what the nephews painted on the side
+	t.text = "U.S.S. BOAT"
+	t.font = UiTheme.stamp_font()
+	t.font_size = 30
+	t.pixel_size = 0.003
+	t.modulate = Color(0.85, 0.85, 0.82, 0.8)
+	t.outline_size = 0
+	t.position = Vector3(0.15, 0.32, 0.12)
+	t.rotation = Vector3(-0.5, 0, 0)
+	n.add_child(t)
+
+
+func _tint_all(root: Node, c: Color) -> void:
+	for ch in root.get_children():
+		if ch is MeshInstance3D:
+			var mi := ch as MeshInstance3D
+			for i in mi.get_surface_override_material_count():
+				var src := mi.mesh.surface_get_material(i) if mi.mesh else null
+				var m: StandardMaterial3D = (src.duplicate() if src is StandardMaterial3D else StandardMaterial3D.new())
+				m.albedo_color = m.albedo_color * c
+				m.roughness = 1.0
+				mi.set_surface_override_material(i, m)
+		_tint_all(ch, c)
+
+
+## The herring ladder at the dam: a concrete flume stepping down beside the spillway,
+## pools between baffles, a railing along the walkway.
+func _fish_ladder(p: Vector2) -> void:
+	var n := _root(p, 0.0)
+	n.position.y = 0.0
+	var steps := 6
+	for k in steps:
+		var z := -1.2 + k * 0.48
+		var h := 0.34 - k * 0.06
+		_box(n, Vector3(0.08, h + 0.12, 0.5), Vector3(-0.28, h * 0.5, z), CONCRETE)   # walls
+		_box(n, Vector3(0.08, h + 0.12, 0.5), Vector3(0.28, h * 0.5, z), CONCRETE)
+		_box(n, Vector3(0.5, 0.06, 0.04), Vector3(0, h + 0.02, z + 0.24), CONCRETE.darkened(0.1))   # baffle
+		var water := _box(n, Vector3(0.48, 0.02, 0.46), Vector3(0, h - 0.02, z), Color(0.3, 0.4, 0.38))
+		water.material_override = _mat(Color(0.32, 0.42, 0.4), 0.15)
+	for k in 7:
+		_cyl(n, 0.015, 0.3, Vector3(0.36, 0.5, -1.4 + k * 0.48), ALUMINUM)
+	_box(n, Vector3(0.025, 0.025, 2.9), Vector3(0.36, 0.64, 0.0), ALUMINUM)
+
+
+## MassWildlife's brown-and-green access sign at the ramp lot, on two posts.
+func _mw_sign(p: Vector2, yaw: float) -> void:
+	var n := _root(p, yaw)
+	for x in [-0.32, 0.32]:
+		_box(n, Vector3(0.06, 0.62, 0.06), Vector3(x, 0.31, 0), OLD_WOOD)
+	_box(n, Vector3(0.84, 0.36, 0.04), Vector3(0, 0.6, 0.03), MW_GREEN)
+	var t := Label3D.new()
+	t.text = "PUBLIC ACCESS\nAGAWAM MILL POND"
+	t.font_size = 22
+	t.pixel_size = 0.0024
+	t.modulate = Color(0.95, 0.93, 0.85)
+	t.outline_size = 0
+	t.position = Vector3(0, 0.6, 0.056)
+	n.add_child(t)
+	# the split-rail fence along the lot
+	for k in 4:
+		_cyl(n, 0.025, 0.3, Vector3(-1.6 + k * 0.5, 0.15, -0.5), OLD_WOOD.darkened(0.1))
+	for y in [0.12, 0.25]:
+		_box(n, Vector3(1.55, 0.03, 0.03), Vector3(-0.85, y, -0.5), OLD_WOOD)
+
+
+## Whitlock's Landing: a little shingled kiosk with a map board, boulders round the lot.
+func _kiosk(p: Vector2, yaw: float) -> void:
+	var n := _root(p, yaw, true)
+	for x in [-0.35, 0.35]:
+		_box(n, Vector3(0.07, 0.75, 0.07), Vector3(x, 0.37, 0), OLD_WOOD.darkened(0.1))
+	_box(n, Vector3(0.66, 0.42, 0.04), Vector3(0, 0.48, 0), OLD_WOOD)
+	_box(n, Vector3(0.56, 0.32, 0.01), Vector3(0, 0.48, 0.025), PAPER)      # the map board
+	_box(n, Vector3(0.84, 0.04, 0.42), Vector3(0, 0.84, 0.06), Color(0.36, 0.33, 0.3), Vector3(0.35, 0, 0))   # shingled roof
+	_box(n, Vector3(0.84, 0.04, 0.42), Vector3(0, 0.84, -0.06), Color(0.36, 0.33, 0.3), Vector3(-0.35, 0, 0))
+	for k in 6:
+		var a := k * TAU / 6.0 + _rng.randf() * 0.4
+		var r := 1.2 + _rng.randf() * 0.3
+		var b := _box(n, Vector3(0.24, 0.18, 0.2) * (0.8 + _rng.randf() * 0.5), Vector3(cos(a) * r, 0.08, sin(a) * r + 0.6), Color(0.52, 0.5, 0.47), Vector3(0, _rng.randf() * TAU, 0.2))
+		b.material_override = _mat(Color(0.5, 0.49, 0.46).lerp(Color(0.6, 0.57, 0.5), _rng.randf()))
+
+
+## Spectacle Pond's access: a small brown launch sign by the dirt cartop path.
+func _launch_sign(p: Vector2, yaw: float) -> void:
+	var n := _root(p, yaw)
+	_box(n, Vector3(0.06, 0.5, 0.06), Vector3(0, 0.25, 0), OLD_WOOD)
+	_box(n, Vector3(0.42, 0.24, 0.03), Vector3(0, 0.5, 0.03), MW_GREEN)
+	var t := Label3D.new()
+	t.text = "SPECTACLE POND"
+	t.font_size = 20
+	t.pixel_size = 0.002
+	t.modulate = Color(0.95, 0.93, 0.85)
+	t.outline_size = 0
+	t.position = Vector3(0, 0.5, 0.05)
+	n.add_child(t)
+
+
+## A concrete launch ramp: a wide slab from the top edge `p` running along +x (turned by
+## `yaw`), draped on the ground over land and sloping on down under the water, with low curbs.
+func _ramp(p: Vector2, yaw: float, length: float, width: float) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var dirv := Vector2(cos(yaw), sin(yaw))
+	var side := Vector2(-dirv.y, dirv.x)
+	var n := 24
+	var prev := []
+	var last_land_y := 0.1
+	var land_end := -1.0
+	for i in n + 1:
+		var f := float(i) / float(n)
+		var c := p + dirv * length * f
+		var row := []
+		for sgn in [-1.0, 1.0]:
+			var q: Vector2 = c + side * width * 0.5 * sgn
+			var t := Vector2i(q.floor())
+			var y: float
+			if not w.map.is_water(t):
+				y = w.ground_h(q.x, q.y) + 0.03
+				last_land_y = y
+				land_end = f
+			else:
+				var k := (f - maxf(land_end, 0.0)) / maxf(1.0 - maxf(land_end, 0.0), 0.01)
+				y = lerpf(minf(last_land_y, 0.06), -0.45, k)
+			row.append(Vector3(q.x, y, q.y))
+		if i > 0:
+			for v in [prev[0], row[0], row[1], prev[0], row[1], prev[1]]:
+				st.set_color(CONCRETE.lightened(0.04 if (i % 4) < 2 else 0.0))   # the grooved bands
+				st.add_vertex(v)
+			for e in [0, 1]:   # curbs
+				var up := Vector3(0, 0.07, 0)
+				for v in [prev[e], prev[e] + up, row[e] + up, prev[e], row[e] + up, row[e]]:
+					st.set_color(CONCRETE.darkened(0.12))
+					st.add_vertex(v)
+		prev = row
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var m := _mat(Color.WHITE, 0.9)
+	m.vertex_color_use_as_albedo = true
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = m
+	add_child(mi)
+
+
+## Painted stall lines on the ramp lot: two rows of long trailer stalls, facing a middle aisle.
+func _lot_lines(p: Vector2, size: Vector2) -> void:
+	var white := Color(0.88, 0.88, 0.84)
+	var y0 := w.surface_h(p.x, p.y) + 0.012
+	var n := Node3D.new()
+	n.position = Vector3(p.x, y0, p.y)
+	add_child(n)
+	var stall := 0.9
+	var depth := size.y * 0.3
+	var k := -size.x * 0.5 + 0.6
+	while k < size.x * 0.5 - 0.5:
+		for zc in [-size.y * 0.5 + 0.3 + depth * 0.5, size.y * 0.5 - 0.3 - depth * 0.5]:
+			_box(n, Vector3(0.05, 0.01, depth), Vector3(k, 0, zc), white)
+		k += stall
+	# the hatched no-parking strip by the entrance
+	for j in 5:
+		_box(n, Vector3(0.05, 0.01, 0.6), Vector3(size.x * 0.5 - 0.4, 0, size.y * 0.5 - 0.5 - j * 0.25), white, Vector3(0, 0.7, 0))
+
+
+## Room for a stored boat at a map point: dry open ground, clear of houses and the shack.
+func _yard_free(at: Vector2) -> bool:
+	for d in [Vector2(-0.5, -0.6), Vector2(0.5, -0.6), Vector2(-0.5, 0.6), Vector2(0.5, 0.6)]:
+		var t := Vector2i((at + d).floor())
+		if not w.map.in_bounds(t) or not w.map.is_walkable(t) or w.map.char_at(t) in ["H", "W", "O", "R", "D"]:
+			return false
+	for pr in w.map.props:
+		if at.distance_to(pr.pos) < 1.6:
+			return false
+	return true
+
+
+## The boatyard by the ramp: rows of boats up on stands and trailers, shrink-wrap on some.
+func _boatyard(p: Vector2, size: Vector2) -> void:
+	var n := _root(p, 0.0)
+	var cols := int(size.x / 1.6)
+	var rows := int(size.y / 1.4)
+	var wraps := [Color(0.92, 0.93, 0.95), Color(0.92, 0.93, 0.95), Color(0.3, 0.45, 0.7), Color(0.85, 0.85, 0.82)]
+	var hulls := [Color(0.9, 0.9, 0.88), Color(0.9, 0.9, 0.88), Color(0.86, 0.86, 0.83), Color(0.6, 0.22, 0.2), Color(0.25, 0.32, 0.45), Color(0.85, 0.82, 0.7)]
+	for r in rows:
+		for c in cols:
+			if _rng.randf() < 0.18:
+				continue   # an empty stand
+			var at := Vector3(-size.x * 0.5 + 0.8 + c * 1.6, 0, -size.y * 0.5 + 0.7 + r * 1.4)
+			if not _yard_free(p + Vector2(at.x, at.z)):
+				continue   # (a house, the shack or the water there)
+			var b := Node3D.new()
+			b.position = at
+			b.rotation.y = 0.05 * _rng.randf_range(-1, 1)
+			n.add_child(b)
+			var hl := _rng.randf_range(0.9, 1.3)
+			var wrapped := _rng.randf() < 0.4
+			var col: Color = wraps[_rng.randi() % wraps.size()] if wrapped else hulls[_rng.randi() % hulls.size()]
+			_box(b, Vector3(0.36, 0.26, hl), Vector3(0, 0.38, 0), col)                     # hull
+			_box(b, Vector3(0.22, 0.12, hl * 0.7), Vector3(0, 0.22, 0), col.darkened(0.25))   # keel
+			if not wrapped and _rng.randf() < 0.5:
+				_box(b, Vector3(0.24, 0.18, 0.3), Vector3(0, 0.6, -0.05), Color(0.85, 0.87, 0.88))   # console
+			for z in [-hl * 0.35, hl * 0.35]:
+				_box(b, Vector3(0.44, 0.16, 0.05), Vector3(0, 0.08, z), Color(0.25, 0.2, 0.15))   # stands

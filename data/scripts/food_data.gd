@@ -9,3 +9,5 @@ extends Resource
 ## How much it fills you (0..100 scale) and the energy it gives.
 @export var fullness: float = 20.0
 @export var energy: float = 5.0
+## Drunk, not eaten (coffee): the menus say "Drink". A negative fullness makes you hungrier.
+@export var drink := false

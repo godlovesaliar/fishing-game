@@ -49,6 +49,9 @@ func build() -> void:
 		i += 1
 		_meter_line(left, i, "Fed", Camp.fullness / 100.0, Gauges.SLATE if Camp.is_well_fed() else Color("9a5a42"))
 		i += 1
+		if Camp.is_well_rested():
+			Paper.on_line(canvas, left, i, 26, "Well rested: tiring less today", 8, Paper.GREEN)
+			i += 1
 		if Camp.is_well_fed():
 			Paper.on_line(canvas, left, i, 26, "Well fed: longer casts", 8, Paper.GREEN)
 			i += 1
@@ -121,8 +124,9 @@ func _gather() -> void:
 		var shelter := HomeBase.sleep_mult(tile)
 		for k in ["dawn", "noon", "dusk", "night"]:
 			_act("Sleep until %s" % k, func(): _sleep(k, shelter))
-	_fire_buttons()
-	_home_buttons(at_camp)
+	if GameState.at_home():   # (fires and the home are Turner Pond's)
+		_fire_buttons()
+		_home_buttons(at_camp)
 	if not GameState.has_gear(&"tent"):
 		_act("Pitch tent (needs a tent)", func(): pass, false)
 	else:
@@ -206,6 +210,8 @@ func _build_home() -> void:
 
 ## The cleanup's tally, and the next thing to look for (Booker's words, when written).
 func _pond_notes() -> void:
+	if not GameState.at_home():
+		return   # (the cleanup is Turner Pond's)
 	_note("Pond cleanup", true)
 	var total := HomeBase.water_junk_total + HomeBase.shore_junk.size()
 	_note("Junk dumped %d of %d   ·   Culvert %s" % [HomeBase.dumped.size(), total, "clear" if HomeBase.culvert_clear else "jammed"])
@@ -220,6 +226,8 @@ func _status() -> String:
 	if not Camp.enabled:
 		return "Energy and hunger are off."
 	var s := "Energy %d%%   Fed %d%%" % [int(round(Camp.energy)), int(round(Camp.fullness))]
+	if Camp.is_well_rested():
+		s += "   Well rested"
 	if Camp.is_well_fed():
 		s += "   Well fed"
 	elif Camp.energy < Camp.ENERGY_LOW:
@@ -233,7 +241,7 @@ func _food_buttons() -> void:
 	for id in Camp.food:
 		var f: FoodData = DB.food.get(id)
 		if f and int(Camp.food[id]) > 0:
-			_act("Eat %s (%d in pack)" % [f.display_name.to_lower(), int(Camp.food[id])], func(): _say(Camp.eat(id)))
+			_act("%s %s (%d in pack)" % ["Drink" if f.drink else "Eat", f.display_name.to_lower(), int(Camp.food[id])], func(): _say(Camp.eat(id)))
 
 
 func _toggle_button() -> void:

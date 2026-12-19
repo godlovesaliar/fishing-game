@@ -16,6 +16,9 @@ const BAYS := [["Hard Baits", "pegs"], ["Jigs & Plastics", "pegs"], ["Line", "sh
 const STACK_MAX := 4            # of one thing on the counter
 enum { WALL, REGISTER, STOWING, TALK }
 
+## Renting a boat at another lake's boatyard (main.gd does it: the boat, or a reload).
+signal rent_requested(kind: StringName, price: int)
+
 var shop_name := "Bruce's Baits"
 var bays: Array = []            # names of the bays that have something in them
 var view: ShopView
@@ -54,6 +57,7 @@ func _layout() -> void:
 
 
 func build() -> void:
+	shop_name = "Bruce's Baits" if GameState.at_home() else "Boatyard"
 	mode = WALL
 	cart.clear()
 	_on_counter = false
@@ -90,7 +94,7 @@ func build() -> void:
 	_talk.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.add_child(_talk)
 	Sfx.play("rod_bail_open_01", 0.4)
-	if Story.active() and Story.talks:
+	if _talks():
 		_start_talk()
 	_update()
 
@@ -250,7 +254,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("cancel") or event.is_action_pressed("ui_cancel"):
 		match mode:
 			WALL:
-				if Story.active() and Story.talks:
+				if _talks():
 					_start_talk(true)   # (back to the counter to talk, or leave from there)
 				else:
 					close()
@@ -541,6 +545,8 @@ func _specs(res: Resource) -> String:
 		return "%s, %.2f-%.2f oz\nPower %d%%, feel %d%%" % [String(res.rod_type).capitalize(), res.lure_weight_min_oz, res.lure_weight_max_oz, int(res.power * 100), int(res.sensitivity * 100)]
 	if res is ReelData:
 		return "%s, speed x%.2f\nDrag %d%%" % [String(res.reel_type).capitalize(), res.retrieve_mult, int(res.drag_quality * 100)]
+	if res is FoodData and res.fullness < 0.0:
+		return "Energy +%d, hunger +%d\nMeals %d / %d" % [int(res.energy), int(-res.fullness), Camp.food_count(), Camp.food_capacity()]
 	if res is FoodData:
 		return "Fills %d%%, energy +%d\nMeals %d / %d" % [int(res.fullness), int(res.energy), Camp.food_count(), Camp.food_capacity()]
 	return ""
@@ -668,10 +674,22 @@ func close() -> void:
 
 ## Over the counter with the shopkeeper. The first time, he sees you've got no rod and
 ## gives you his granddaughter's old one. After that: look around, ask him things, leave.
+## Over the counter: Bruce in story mode; away from Turner, the boatyard (any mode, since
+## that's where you rent a boat).
+func _talks() -> bool:
+	return Story.talks and (Story.active() or not GameState.at_home())
+
+
 func _start_talk(returning := false) -> void:
 	mode = TALK
 	_lines.clear()
 	var S: Dictionary = Story.SHOP
+	if not GameState.at_home():
+		if not returning:
+			_lines = [[Story.YARD.keeper, Story.YARD.hello, null]]
+		_make_choices()
+		_update()
+		return
 	if not Story.met_keeper and not GameState.has_rod():
 		_lines = [[S.keeper, S.first_hello, null], [S.keeper, S.no_rod, null],
 			[S.keeper, S.gift, func(): Story.on_rod_gift()], [S.keeper, S.gift_after, null]]
@@ -683,6 +701,9 @@ func _start_talk(returning := false) -> void:
 
 func _make_choices() -> void:
 	var S: Dictionary = Story.SHOP
+	if not GameState.at_home():
+		_yard_choices()
+		return
 	_choices = [["Look around", func(): _end_talk()]]
 	_choices.append(["Ask about the shop", func(): _say_lines([[S.you, S.shop_ask, null], [S.keeper, S.shop_reply, null]])])
 	if Story.goal_open("ask_water") or Story.goal_done("ask_water"):
@@ -694,11 +715,48 @@ func _make_choices() -> void:
 	var rung := Story.bampy_next()
 	if rung != "":
 		_choices.append([S.bampy_ask, func(): _say_lines([[S.keeper, S[rung], func(): Story.tell_bampy(rung)]])])
+	if Story.jon_boat_ready():
+		_choices.append([S.jon_choice, func(): _say_lines([[S.you, S.jon_ask, null], [S.keeper, S.jon_reply, null],
+			[S.unlocked, DB.maps[&"agawam_mill_pond"].display_name, func(): Story.on_asked_jon_boat()]])])
+	if Story.truck_ask_ready():
+		_choices.append([S.truck_choice, func(): _say_lines([[S.you, S.truck_ask, null],
+			[S.keeper, S.truck_reply_seen if Story.flag("saw_truck") else S.truck_reply, func(): Story.on_asked_truck()]])])
+	if Story.joe_ready():
+		_choices.append(["%s ($%d)" % [S.joe_choice, Story.JOE_PRICE], func():
+			if GameState.cash < Story.JOE_PRICE:
+				_say_lines([[S.you, S.joe_ask, null], [S.keeper, S.joe_broke, null]])
+			else:
+				_say_lines([[S.you, S.joe_ask, null], [S.keeper, S.joe_reply, func(): Story.pay_joe()]])])
+	elif Story.truck == "towed":
+		_choices.append(["Ask about the truck", func(): _say_lines([[S.keeper, S.joe_waiting, null]])])
 	if Story.met_keeper and not Story.flag("canoe_found"):
 		_choices.append(["Ask about a boat", func(): _say_lines([[S.you, S.boat_ask, null], [S.keeper, S.boat_reply, func(): Story.on_asked_boat()]])])
 	if not GameState.creel.is_empty():
 		_choices.append(["Sell fish ($%d)" % GameState.creel_value(), func(): sell_fish(); _make_choices(); _update()])
 	_choices.append(["Leave", func(): _say_lines([[S.keeper, S.bye, func(): close()]])])
+	_choice = clampi(_choice, 0, _choices.size() - 1)
+
+
+## The boatyard's counter: rent a boat for the day, sell fish, look at the wall, leave.
+func _yard_choices() -> void:
+	var Y: Dictionary = Story.YARD
+	_choices = [["Look around", func(): _end_talk()]]
+	for kind in [&"jon", &"canoe"]:
+		var price: int = Story.RENT_PRICE[kind]
+		var label := "Rent the jon boat ($%d)" % price if kind == &"jon" else "Rent a canoe ($%d)" % price
+		var k: StringName = kind
+		_choices.append([label, func():
+			if GameState.has_rental() and GameState.rental == k:
+				_say_lines([[Y.keeper, Y.rented, null]])
+			elif GameState.cash < price:
+				_say_lines([[Y.keeper, Y.broke, null]])
+			else:
+				_say_lines([[Y.keeper, Y.rent_jon if k == &"jon" else Y.rent_canoe, func():
+					close()
+					rent_requested.emit(k, price)]])])
+	if not GameState.creel.is_empty():
+		_choices.append(["Sell fish ($%d)" % GameState.creel_value(), func(): sell_fish(); _make_choices(); _update()])
+	_choices.append(["Leave", func(): _say_lines([[Y.keeper, Y.bye, func(): close()]])])
 	_choice = clampi(_choice, 0, _choices.size() - 1)
 
 

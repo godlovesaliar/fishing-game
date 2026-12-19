@@ -179,6 +179,8 @@ func _draw() -> void:
 		var pulse := 0.6 + 0.4 * sin(Time.get_ticks_msec() * 0.006)
 		if Camp.energy < Camp.ENERGY_LOW:
 			ec = Gauges.RUST.lerp(Color("e07a5a"), pulse)
+		elif Camp.is_well_rested():
+			ec = Gauges.SLATE   # (well rested: the energy hand goes blue, like well fed's)
 		if Camp.is_well_fed():
 			fc = Gauges.SLATE
 		elif Camp.fullness < 25.0:

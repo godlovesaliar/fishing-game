@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="FishSpecies" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/fish_species.gd" id="1_s"]
+[ext_resource type="Texture2D" path="res://assets/art/fish_bluegill.png" id="2_e"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"bluegill"
+display_name = "Bluegill"
+scientific_name = "Lepomis macrochirus"
+log_notes = "The pond sunfish everyone starts on: a dark ear flap, a faint copper chest, and no fear of a worm under a bobber. Hangs by weeds and docks in loose groups."
+sprite = ExtResource("2_e")
+min_weight_lb = 0.1
+max_weight_lb = 1.4
+size_skew = 2.6
+min_length_in = 4.0
+max_length_in = 11.0
+price_per_lb = 3.0
+release_credit = 0.5
+depth_min_m = 0.5
+depth_max_m = 3.0
+seasonal_depth_offset = PackedFloat32Array(-0.5, 0.0, 0.5, 2.0)
+cover_prefs = {"weeds": 1.0, "open": 0.3, "wood": 0.6, "lily": 0.8, "dock": 0.9, "rock": 0.4}
+temp_min_f = 60.0
+temp_max_f = 86.0
+school_size = Vector2i(3, 7)
+hourly_activity = PackedFloat32Array(0.05, 0.05, 0.05, 0.05, 0.1, 0.3, 0.55, 0.7, 0.75, 0.75, 0.7, 0.65, 0.6, 0.6, 0.65, 0.7, 0.75, 0.75, 0.6, 0.35, 0.15, 0.1, 0.05, 0.05)
+weather_mods = {"sunny": 0.1, "overcast": 0.0, "rain": -0.05, "cold_front": -0.25}
+wariness = 0.15
+sight_range = 50.0
+diet = {"worm": 1.0, "baitfish": 0.2, "insect": 1.0, "crawfish": 0.2, "frog": 0.0}
+size_prefs = {"tiny": 1.0, "small": 0.6, "medium": 0.1, "large": 0.0}
+color_prefs = {"natural": 0.9, "bright": 0.8, "dark": 0.6, "metallic": 0.4}
+pull_lb = 1.0
+stamina = 0.6
+jump_chance = 0.0
+headshake = 0.3
+run_chance = 0.2
+dive = 0.4
+soft_mouth = false
+sharp_teeth = false
+swim_speed = 24.0

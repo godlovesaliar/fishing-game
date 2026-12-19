@@ -68,7 +68,34 @@ const SHOP := {
 	"sell_finds": "[Booker: Bruce looks over the old plates and bottles and pays you a little]",
 	"bampy_none": "[Booker: nothing new to tell you today]",
 	"bampy_after": "[Booker: Bruce sees you've caught Bampy]",
+	# the trashed jon boat (Booker's lines, verbatim) -> the 'Gwam unlocks
+	"jon_choice": "Ask about the trashed jon boat",
+	"jon_ask": "I saw an old jon boat out there in the woods. Looked pretty ripped up.",
+	"jon_reply": "*laughing* \"Oh yeah, that old thing. My nephews used to play with it in the woods, they called it the 'U.S.S. Boat.' We used to take it to The 'Gwam when I was a kid...\"",
+	"unlocked": "Spot Unlocked:",
+	# the old truck in the woods (truck goal): all placeholders
+	"truck_choice": "Ask about a truck",
+	"truck_ask": "[Booker: you ask Bruce if there's any way to get around besides the bus]",
+	"truck_reply": "[Booker: Bruce remembers an old truck dumped out in the woods off the old dirt road (he marks your map)]",
+	"truck_reply_seen": "[Booker: Bruce hears you already found the old truck in the woods]",
+	"joe_choice": "Ask Joe to fix the truck",
+	"joe_ask": "[Booker: you've got the parts; can his mechanic friend Joe look at the truck?]",
+	"joe_reply": "[Booker: Bruce calls Joe; he'll tow it in and have it running by tomorrow, for a price]",
+	"joe_broke": "[Booker: Bruce says Joe doesn't work for free, come back with the money]",
+	"joe_waiting": "[Booker: Bruce says Joe's still working on the truck, come back tomorrow]",
 }
+
+## The boatyard at the 'Gwam (rentals, bait, a place to sell). Placeholders.
+const YARD := {
+	"keeper": "Boatyard",   # (speaker label)
+	"hello": "[Booker: the boatyard guy says hello]",
+	"rent_jon": "[Booker: he hands over the jon boat for the day ($18)]",
+	"rent_canoe": "[Booker: he hands over a canoe for the day ($10)]",
+	"rented": "[Booker: you've already got a boat out today]",
+	"broke": "[Booker: you can't afford the rental]",
+	"bye": "[Booker: the boatyard guy says goodbye]",
+}
+const RENT_PRICE := {&"jon": 18, &"canoe": 10}
 
 ## Story spots: the first time you walk near one, a small italic thought.
 const THOUGHTS := {
@@ -86,12 +113,16 @@ const GOALS := {
 	"dam": {"label": "Why is the dam dry?", "body": "Bruce says the pond used to have moving water. I wonder what happened to the dam?",
 		"steps": [["look", "Look at the dam"], ["tree", "Chop the fallen tree"], ["junk", "Haul out the junk"], ["log", "Pry out the wedged log"]]},
 	"canoe": {"label": "Find the canoe", "body": "Apparently there is a canoe somewhere just south of the \"Swimming Hole\", whatever that is. Hopefully he's wrong about the coyote piss..."},
+	"truck": {"label": "Fix up the old truck", "body": "[Booker: journal note: sick of the bus; maybe there's another way to get around]",
+		"steps": [["find", "Find the truck"], ["parts", "Gather the parts"], ["joe", "Have Joe fix it"]]},
+	"gwam": {"label": "Get to the 'Gwam", "body": "[Booker: journal note: Bruce used to take the jon boat to the 'Gwam; there's a bus stop at the corner of Shawmut and New Plainville]",
+		"steps": [["bus", "Take the bus"], ["fish", "Catch a fish at the 'Gwam"]]},
 	"hoax": {"label": "Was it a hoax?", "body": "[Booker: journal note: the research sign says they found the rare turtle here]",
 		"steps": [["sign", "Read the research sign"], ["proof", "Find where it was staged"], ["bruce", "Show Bruce"]]},
 	"barrel": {"label": "Get rid of the barrel", "body": "There's a pretty big barrel leaking...something up on the northeast part of the pond. Probably Synergy...",
 		"steps": [["dig", "Dig it out (shovel)"], ["wrap", "Contain it (spill kit)"], ["move", "Cart it to the bait shop lot"], ["pickup", "Hazmat pickup (every 7th day)"]]},
 }
-const GOAL_ORDER := ["bait_shop", "first_fish", "camp", "axe", "ask_water", "dam", "canoe", "barrel", "hoax"]
+const GOAL_ORDER := ["bait_shop", "first_fish", "camp", "axe", "ask_water", "dam", "canoe", "barrel", "hoax", "gwam", "truck"]
 
 const RUMORS := {
 	"envelope": {"label": "Who sent the envelope?", "body": "Someone sent me 20 bucks and a note, and now I own a pond. What the hell?"},
@@ -140,9 +171,13 @@ const LOOKS := {
 	"bottle1": {"pos": Vector2(91.6, 165.8), "kind": "pickup", "sell": "bottle", "once": true},
 	"bottle2": {"pos": Vector2(130.6, 168.4), "kind": "pickup", "sell": "bottle", "once": true},
 	"bottle3": {"pos": Vector2(96.9, 121.3), "kind": "pickup", "sell": "bottle", "once": true},
+	"jon_boat": {"pos": Vector2(101.5, 178.5), "kind": "inspect", "think": "jon_boat", "flag": "saw_jon_boat"},
 }
 const LOOK_REACH := 1.3
-const LOOK_LABELS := {"read": "Read", "search": "Search", "pickup": "Pick up"}
+const LOOK_LABELS := {"read": "Read", "search": "Search", "pickup": "Pick up", "inspect": "Look"}
+const LOOK_REACH_OF := {"jon_boat": 1.8}
+## The Turner bus stop, for the map pin when the 'Gwam opens up (map tiles).
+const BUS_STOP_AT := Vector2(113.2, 182.4)
 const SELL_PRICE := {"plate": 4, "bottle": 2}   # what Bruce pays for old finds
 ## The first time you walk up to one of these, a thought (THOUGHT_TEXT): [where, reach].
 const PLACES := {
@@ -172,10 +207,44 @@ const THOUGHT_TEXT := {
 	"hideout": "[Booker: thought finding the hidden camp in the swamp]",
 	"plane": "[Booker: thought the first time a small plane flies over]",
 	"turner_fish": "Ugh...fish from mercury lake...",
+	"jon_boat": "[Booker: thought finding the trashed jon boat in the woods]",
+	"bus_tired": "[Booker: thought after a few bus rides: you don't want to take the bus forever]",
+	"truck": "[Booker: thought finding the old truck rusting in the woods (it's missing a few things)]",
+	"truck_parts": "[Booker: thought once you've found every part for the truck]",
+	"truck_ready": "[Booker: thought seeing the truck running again, parked at the bait shop lot]",
 }
 
 ## Bampy's ladder (map tiles): the rusted Jeep in the woods, and the deep end of the
 ## Swimming Hole where the other Jeep sank (and where he lives).
+## The old truck (Booker's truck loop, 2026-12-19): it sits in the woods off the old dirt
+## road; after a few bus rides you'd rather not ride forever (TRUCK_AFTER_TRIPS); Bruce
+## remembers it; you find its parts around the pond, pay for his mechanic friend Joe, and
+## next morning it's in the bait shop lot. Optional. It drives you between lakes and
+## carries the canoe in the bed (main.gd, TruckMenu). Map tiles.
+const TRUCK_WRECK_AT := Vector2(36.5, 110.6)
+const TRUCK_HINT := Vector2(35.0, 112.0)   # Bruce's rough idea of where it is
+const TRUCK_REACH := 2.0
+const TRUCK_AFTER_TRIPS := 4               # bus rides (each way counts) before you've had enough
+const JOE_PRICE := 60
+const JOE_READY_MIN := 8.0 * 60.0          # the morning after you pay
+## The parts it's missing: [label, where]. Short labels; they only show once you've seen the truck.
+const TRUCK_PARTS := {
+	"battery": ["Battery", Vector2(130.6, 166.0)],      # by the SynergyCo field trailer
+	"tire": ["Spare tire", Vector2(71.0, 165.2)],       # in the junk by the jeep in the woods
+	"gas_can": ["Gas can", Vector2(138.6, 38.6)],       # out on the deer point, NE
+	"plugs": ["Spark plugs", Vector2(124.2, 53.4)],     # where the old boardwalk starts, NE bog
+}
+const PART_REACH := 1.3
+## Too heavy to carry (Booker, 2026-12-19): these go on the hand cart and get wheeled to
+## the truck (Square sets the cart down; by the truck, the part goes in).
+const TRUCK_HEAVY := ["battery", "tire"]
+const DELIVER_REACH := 2.6
+## Where the truck parks on each lake: [tile, yaw]. Turner: the bait shop lot's first
+## spot (the barrel's pickup is the middle one); the 'Gwam: the yard by the ramp.
+const TRUCK_PARK := {
+	&"turner_pond": [Vector2(67.8, 149.9), -PI / 2.0],
+	&"agawam_mill_pond": [Vector2(21.5, 223.4), PI],
+}
 const JEEP_AT := Vector2(72.4, 163.7)
 const JEEP_SEEN := 3.0
 const SWIM_HOLE := Vector2(60.5, 181.0)
@@ -243,6 +312,13 @@ var largemouth := 0                # largemouth caught in story mode (rumor 2)
 var trophies := {}                 # "bampy" -> "real" (kept and mounted) | "replica" (released)
 var taken: Array = []              # LOOKS ids picked up or searched (once)
 var old_finds := {}                # "plate"/"bottle" -> how many you're carrying to sell
+var truck := "wreck"               # "wreck" (in the woods) | "towed" (Joe has it) | "ready"
+var truck_parts: Array = []        # TRUCK_PARTS ids picked up
+var truck_ready_day := -1          # the day Joe's done (from JOE_READY_MIN)
+var truck_at: StringName = &""     # the lake the truck is parked at, once it runs
+var canoe_in_bed := false          # the canoe strapped in the truck bed (it goes where the truck goes)
+var cart_part := ""                # a heavy truck part on the hand cart, being wheeled ("" none)
+var part_spots := {}               # heavy part id -> Vector2 tiles, where it was set down off the cart
 
 
 func active() -> bool:
@@ -441,6 +517,8 @@ func on_catch(species_id := "", legend := "", released := false) -> void:
 		return
 	if goal_open("first_fish"):
 		finish_goal("first_fish")
+	if GameState.map_id == &"agawam_mill_pond":
+		tick_step("gwam", "fish")
 	if species_id == "largemouth" and legend == "":
 		largemouth += 1
 		changed.emit()
@@ -553,6 +631,113 @@ func on_asked_water() -> void:
 		finish_goal("ask_water")
 
 
+## Can you ask Bruce about the jon boat? (seen it, sold him fish once, not asked yet)
+func jon_boat_ready() -> bool:
+	return flag("saw_jon_boat") and flag("sold_fish") and not flag("gwam_unlocked")
+
+
+## Bruce's story about the U.S.S. Boat: the 'Gwam opens up, and the bus stop goes on the map.
+func on_asked_jon_boat() -> void:
+	set_flag("gwam_unlocked")
+	if not &"agawam_mill_pond" in GameState.unlocked_maps:
+		GameState.unlocked_maps.append(&"agawam_mill_pond")
+	open_goal("gwam")
+	map_hint.emit(BUS_STOP_AT, "Bus stop")
+
+
+## Off the bus at another lake (the journal's 'Gwam goal).
+func on_arrived(map_id: StringName) -> void:
+	if map_id == &"agawam_mill_pond":
+		tick_step("gwam", "bus")
+	if GameState.bus_trips >= TRUCK_AFTER_TRIPS and truck == "wreck" and not goals.has("truck"):
+		open_goal("truck")
+		think_once("bus_tired")
+
+
+# ------------------------------------------------------------ the truck
+
+## Bruce can be asked about a truck once you're tired of the bus (or you've seen it).
+func truck_ask_ready() -> bool:
+	return (goals.has("truck") or flag("saw_truck")) and truck == "wreck" and not flag("truck_asked")
+
+
+func on_asked_truck() -> void:
+	set_flag("truck_asked")
+	open_goal("truck")
+	if not flag("saw_truck"):
+		map_hint.emit(TRUCK_HINT, "Truck?")
+
+
+## Where a truck part lies now (moved if you set it down off the cart somewhere).
+func part_pos(id: String) -> Vector2:
+	return part_spots.get(id, TRUCK_PARTS[id][1])
+
+
+## Is the hand cart free? (not under the barrel, a part, or a load of logs)
+func cart_free() -> bool:
+	return barrel != "carried" and cart_part == "" and HomeBase.cart_logs() <= 0
+
+
+func has_all_parts() -> bool:
+	return truck_parts.size() >= TRUCK_PARTS.size()
+
+
+## Can Joe be asked? (every part found, the truck still in the woods)
+func joe_ready() -> bool:
+	return flag("saw_truck") and has_all_parts() and truck == "wreck"
+
+
+## Paying for Joe: he tows it in tonight; it's in the lot the next morning.
+func pay_joe() -> bool:
+	if truck != "wreck" or not GameState.spend(JOE_PRICE):
+		return false
+	truck = "towed"
+	truck_ready_day = WorldClock.day + 1
+	tick_step("truck", "joe")
+	changed.emit()
+	return true
+
+
+func truck_runs() -> bool:
+	return active() and truck == "ready"
+
+
+## Is the truck parked on this lake? (where it's drawn, and where you can drive from)
+func truck_here() -> bool:
+	return truck_runs() and truck_at == GameState.map_id and TRUCK_PARK.has(GameState.map_id)
+
+
+func truck_spot() -> Vector2:
+	return TRUCK_PARK[GameState.map_id][0] if TRUCK_PARK.has(GameState.map_id) else Vector2.INF
+
+
+func truck_yaw() -> float:
+	return float(TRUCK_PARK[GameState.map_id][1]) if TRUCK_PARK.has(GameState.map_id) else 0.0
+
+
+## Driving off: the truck (and anything in its bed) goes with you.
+func drove_to(map_id: StringName) -> void:
+	truck_at = map_id
+	changed.emit()
+
+
+func _found_truck() -> void:
+	if flag("saw_truck"):
+		return
+	set_flag("saw_truck")
+	open_goal("truck")
+	tick_step("truck", "find")
+
+
+func _truck_tick() -> void:
+	if truck == "towed" and (WorldClock.day > truck_ready_day or (WorldClock.day == truck_ready_day and WorldClock.minutes >= JOE_READY_MIN)):
+		truck = "ready"
+		truck_at = GameState.HOME_MAP
+		finish_goal("truck")
+		think_once("truck_ready")
+		changed.emit()
+
+
 func on_asked_boat() -> void:
 	hear_rumor("canoe")
 	open_goal("canoe")
@@ -583,8 +768,8 @@ func _process(dt: float) -> void:
 ## Checks what can be seen in the world: a tent up, a fire lit, the axe, the dam.
 ## Returns a thought to show ("" for none).
 func poll() -> String:
-	if not active() or goals.is_empty():
-		return ""
+	if not active() or goals.is_empty() or not GameState.at_home():
+		return ""   # (every spot below is on Turner Pond)
 	if goal_open("camp"):
 		if Camp.has_camp():
 			tick_step("camp", "tent")
@@ -604,6 +789,7 @@ func poll() -> String:
 		set_flag("barrel_found")
 		open_goal("barrel")
 	_pickup_day()
+	_truck_tick()
 	if player_tile != Vector2.INF and player_tile.distance_to(DAM_AT) < THOUGHT_REACH:
 		if goal_open("dam"):
 			tick_step("dam", "look")
@@ -618,7 +804,7 @@ func poll() -> String:
 ## The nearest story thing to do at a point (tiles), for the Square prompt, as
 ## HomeBase.nearest: {kind, id, label, pos} or {}.
 func nearest(at: Vector2) -> Dictionary:
-	if not active():
+	if not active() or not GameState.at_home():
 		return {}
 	var best := {"d": INF}   # (filled in place: a lambda can't reassign the locals it sees)
 	var consider := func(kind: String, id: String, label: String, pos: Vector2, reach: float) -> void:
@@ -635,7 +821,16 @@ func nearest(at: Vector2) -> Dictionary:
 	for id in LOOKS:
 		var lk: Dictionary = LOOKS[id]
 		if not (lk.get("once", false) and id in taken):
-			consider.call("look", id, LOOK_LABELS[lk.kind], lk.pos, LOOK_REACH)
+			consider.call("look", id, LOOK_LABELS[lk.kind], lk.pos, float(LOOK_REACH_OF.get(id, LOOK_REACH)))
+	if truck == "wreck":
+		consider.call("truck_look", "", "Look", TRUCK_WRECK_AT, TRUCK_REACH)
+		if flag("saw_truck"):
+			for id in TRUCK_PARTS:
+				if not id in truck_parts and id != cart_part:
+					var lbl := "Pick up"
+					if id in TRUCK_HEAVY:
+						lbl = "Load cart" if GameState.has_gear(&"hand_cart") else "Too heavy"
+					consider.call("truck_part", id, lbl, part_pos(id), PART_REACH)
 	match barrel:
 		"buried":
 			if flag("barrel_found"):
@@ -719,6 +914,31 @@ func act(t: Dictionary) -> String:
 			return "Contained"
 		"look":
 			return look(String(t.id))
+		"truck_look":
+			_found_truck()
+			_say("truck")
+			Camp.acted.emit("pickup")
+			changed.emit()
+			return "Old truck"
+		"truck_part":
+			var id := String(t.id)
+			if id in truck_parts or not TRUCK_PARTS.has(id):
+				return ""
+			if id in TRUCK_HEAVY:
+				if not GameState.has_gear(&"hand_cart"):
+					return "Need a hand cart"
+				if not cart_free():
+					return "Cart's full"
+				cart_part = id
+				changed.emit()
+				return "%s on the cart" % TRUCK_PARTS[id][0]
+			truck_parts.append(id)
+			Camp.acted.emit("pickup")
+			if has_all_parts():
+				tick_step("truck", "parts")
+				think_once("truck_parts")
+			changed.emit()
+			return "%s %d/%d" % [TRUCK_PARTS[id][0], truck_parts.size(), TRUCK_PARTS.size()]
 		"barrel_load":
 			if not GameState.has_gear(&"hand_cart"):
 				return "Need a hand cart"
@@ -746,6 +966,8 @@ func look(id: String) -> String:
 		_say(String(lk.get("think", f)))
 	elif lk.has("think"):
 		_say(String(lk.think))
+	if lk.has("flag"):
+		set_flag(String(lk.flag))
 	if lk.has("sell"):
 		old_finds[lk.sell] = int(old_finds.get(lk.sell, 0)) + 1
 		said = "Old %s" % lk.sell
@@ -794,6 +1016,8 @@ func on_showed_proof() -> void:
 ## Setting the cart down (Square while carrying): at the bait shop lot it waits for the
 ## hazmat pickup.
 func set_barrel_down(at: Vector2) -> String:
+	if cart_part != "":
+		return _set_part_down(at)
 	if barrel != "carried":
 		return ""
 	barrel_spot = at
@@ -803,6 +1027,23 @@ func set_barrel_down(at: Vector2) -> String:
 		changed.emit()
 		return "Left for pickup"
 	barrel = "down"
+	changed.emit()
+	return "Set down"
+
+
+## A heavy part off the cart: by the truck it goes in; anywhere else it waits on the ground.
+func _set_part_down(at: Vector2) -> String:
+	var id := cart_part
+	cart_part = ""
+	if truck == "wreck" and at.distance_to(TRUCK_WRECK_AT) <= DELIVER_REACH:
+		part_spots.erase(id)
+		truck_parts.append(id)
+		if has_all_parts():
+			tick_step("truck", "parts")
+			think_once("truck_parts")
+		changed.emit()
+		return "%s at the truck %d/%d" % [TRUCK_PARTS[id][0], truck_parts.size(), TRUCK_PARTS.size()]
+	part_spots[id] = at
 	changed.emit()
 	return "Set down"
 
@@ -823,7 +1064,8 @@ func _pickup_day() -> void:
 # ------------------------------------------------------------ save
 
 func to_dict() -> Dictionary:
-	if boat_ref and is_instance_valid(boat_ref) and active():
+	# (only the home canoe: away, the boat is the boatyard's; in the truck bed it's off the map)
+	if boat_ref and is_instance_valid(boat_ref) and active() and GameState.at_home() and not canoe_in_bed:
 		canoe_spot = boat_ref.position
 		canoe_heading = boat_ref.heading
 		canoe_ashore = boat_ref.ashore or boat_ref.carried
@@ -834,7 +1076,10 @@ func to_dict() -> Dictionary:
 		"canoe": [canoe_spot.x, canoe_spot.y, canoe_heading, canoe_ashore] if canoe_spot != Vector2.INF else [],
 		"largemouth": largemouth, "trophies": trophies.duplicate(),
 		"taken": taken.duplicate(), "old_finds": old_finds.duplicate(),
-		"barrel": barrel, "barrel_spot": [barrel_spot.x, barrel_spot.y] if barrel_spot != Vector2.INF else []}
+		"barrel": barrel, "barrel_spot": [barrel_spot.x, barrel_spot.y] if barrel_spot != Vector2.INF else [],
+		"truck": truck, "truck_parts": truck_parts.duplicate(), "truck_ready_day": truck_ready_day,
+		"truck_at": String(truck_at), "canoe_in_bed": canoe_in_bed, "cart_part": cart_part,
+		"part_spots": _vec_dict(part_spots)}
 
 
 func from_dict(d: Dictionary) -> void:
@@ -863,4 +1108,21 @@ func from_dict(d: Dictionary) -> void:
 	barrel = String(d.get("barrel", "buried"))
 	var bs: Array = d.get("barrel_spot", [])
 	barrel_spot = Vector2(float(bs[0]), float(bs[1])) if bs.size() == 2 else Vector2.INF
+	truck = String(d.get("truck", "wreck"))
+	truck_parts = Array(d.get("truck_parts", []))
+	truck_ready_day = int(d.get("truck_ready_day", -1))
+	truck_at = StringName(d.get("truck_at", ""))
+	canoe_in_bed = bool(d.get("canoe_in_bed", false))
+	cart_part = String(d.get("cart_part", ""))
+	part_spots = {}
+	var ps: Dictionary = d.get("part_spots", {})
+	for k in ps:
+		part_spots[String(k)] = Vector2(float(ps[k][0]), float(ps[k][1]))
 	changed.emit()
+
+
+static func _vec_dict(dv: Dictionary) -> Dictionary:
+	var out := {}
+	for k in dv:
+		out[k] = [dv[k].x, dv[k].y]
+	return out

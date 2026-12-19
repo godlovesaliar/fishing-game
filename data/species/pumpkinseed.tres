@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="FishSpecies" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/fish_species.gd" id="1_s"]
+[ext_resource type="Texture2D" path="res://assets/art/fish_pumpkinseed.png" id="2_e"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"pumpkinseed"
+display_name = "Pumpkinseed"
+scientific_name = "Lepomis gibbosus"
+log_notes = "Orange belly, blue squiggles on the cheek and a red tip on the ear flap. Picks snails off the weeds in the shallows; worms and tiny bugs do the trick."
+sprite = ExtResource("2_e")
+min_weight_lb = 0.1
+max_weight_lb = 0.9
+size_skew = 2.6
+min_length_in = 4.0
+max_length_in = 9.5
+price_per_lb = 3.0
+release_credit = 0.5
+depth_min_m = 0.3
+depth_max_m = 2.5
+seasonal_depth_offset = PackedFloat32Array(-0.3, 0.0, 0.4, 1.8)
+cover_prefs = {"weeds": 1.0, "open": 0.2, "wood": 0.6, "lily": 0.9, "dock": 0.7, "rock": 0.5}
+temp_min_f = 60.0
+temp_max_f = 86.0
+school_size = Vector2i(2, 5)
+hourly_activity = PackedFloat32Array(0.05, 0.05, 0.05, 0.05, 0.1, 0.3, 0.55, 0.7, 0.75, 0.75, 0.7, 0.65, 0.6, 0.6, 0.65, 0.7, 0.75, 0.7, 0.55, 0.3, 0.15, 0.1, 0.05, 0.05)
+weather_mods = {"sunny": 0.1, "overcast": 0.0, "rain": -0.05, "cold_front": -0.25}
+wariness = 0.15
+sight_range = 45.0
+diet = {"worm": 1.0, "baitfish": 0.1, "insect": 0.9, "crawfish": 0.4, "frog": 0.0}
+size_prefs = {"tiny": 1.0, "small": 0.5, "medium": 0.05, "large": 0.0}
+color_prefs = {"natural": 0.9, "bright": 0.8, "dark": 0.6, "metallic": 0.4}
+pull_lb = 0.9
+stamina = 0.55
+jump_chance = 0.0
+headshake = 0.3
+run_chance = 0.2
+dive = 0.4
+soft_mouth = false
+sharp_teeth = false
+swim_speed = 22.0

@@ -18,10 +18,11 @@ const Z_FRONT := 0.7        # the cut face, toward the camera
 const PITCH := deg_to_rad(6.0)
 const INTRO_TIME := 0.32
 const STEP := 4.0           # px between bed profile samples
-## The angler and boat at life size next to the fish: about 1.8 m tall at the
-## view's 21 px per meter, so roughly four bass lengths.
+## The angler and boat next to the fish. The fish, bobber and worm are drawn bigger than
+## life so they read, so the angler is too (Booker 2026-12-19: 1.1 looked tiny beside
+## them): about 1.8 m x 1.6 = 60 px tall, which still fits above the water line (SURF_Y).
 const WADE_PX := 18.0          # how deep the angler stands when wading, in this view
-const PEOPLE_SCALE := 1.1
+const PEOPLE_SCALE := 1.6
 
 const SliceBank := preload("res://scripts/iso/slice_bank.gd")   # everything above the water
 const SideTackle := preload("res://scripts/iso/side_tackle.gd")
@@ -35,6 +36,12 @@ const FISH_COLORS := {
 	"yellow_perch": [Color(0.66, 0.6, 0.27), Color(0.88, 0.85, 0.66), Color(0.2, 0.22, 0.1)],
 	"brown_bullhead": [Color(0.33, 0.26, 0.18), Color(0.66, 0.6, 0.48), Color(0.17, 0.13, 0.1)],
 	"banded_sunfish": [Color(0.4, 0.39, 0.27), Color(0.68, 0.65, 0.5), Color(0.1, 0.11, 0.08)],
+	"white_perch": [Color(0.55, 0.58, 0.55), Color(0.88, 0.89, 0.86), Color(0.3, 0.34, 0.31)],
+	"bluegill": [Color(0.3, 0.4, 0.32), Color(0.85, 0.66, 0.36), Color(0.1, 0.14, 0.12)],
+	"pumpkinseed": [Color(0.46, 0.52, 0.28), Color(0.9, 0.58, 0.25), Color(0.1, 0.12, 0.08)],
+	"common_carp": [Color(0.52, 0.44, 0.24), Color(0.84, 0.76, 0.52), Color(0.28, 0.22, 0.1)],
+	"bowfin": [Color(0.33, 0.4, 0.23), Color(0.78, 0.76, 0.6), Color(0.16, 0.22, 0.11)],
+	"white_sucker": [Color(0.42, 0.38, 0.32), Color(0.86, 0.84, 0.77), Color(0.22, 0.2, 0.16)],
 }
 
 var iso: IsoWorld
@@ -61,6 +68,16 @@ var _t := 0.0
 var _rng := RandomNumberGenerator.new()
 var _built_lure := ""
 var bank: SliceBank
+
+
+## The world's boat changed kind: the side view's copy follows.
+func rebuild_boat() -> void:
+	var vis := boat.visible
+	boat.queue_free()
+	boat = iso._make_boat()
+	boat.scale = Vector3.ONE * PEOPLE_SCALE
+	boat.visible = vis
+	props.add_child(boat)
 
 
 func build(world: IsoWorld) -> void:
@@ -404,7 +421,7 @@ func _build_lure() -> void:
 	match "worm" if worm_lure else l.action:
 		"worm":
 			# a curl-tailed plastic worm, or a straight stick worm
-			_worm = _add_worm(lure_model, SideTackle.worm(false, 0.34, 0.025, a, b, 1.0 if l.action == "drag" else 0.0))
+			_worm = _add_worm(lure_model, SideTackle.worm(false, 0.28, 0.021, a, b, 1.0 if l.action == "drag" else 0.0))
 		"drag":   # a crayfish crawled along the bottom
 			var cray := (load(ItemView.MODEL_DIR + "prey/crayfish.glb") as PackedScene).instantiate() as Node3D
 			cray.scale = Vector3.ONE * 16.0 * S
@@ -431,7 +448,7 @@ func _build_lure() -> void:
 		_sphere(bait_model, 0.04, Vector3.ZERO, a, Vector3(1.7, 0.7, 0.6))
 		_cone(bait_model, 0.03, 0.05, Vector3(-0.07, 0, 0), b).rotation.z = PI / 2
 	else:
-		_worm = _add_worm(bait_model, SideTackle.worm(true, 0.38, 0.023, a, b, 0.0, 1.0))
+		_worm = _add_worm(bait_model, SideTackle.worm(true, 0.3, 0.019, a, b, 0.0, 1.0))
 
 
 func _add_worm(parent: Node3D, worm: MeshInstance3D) -> ShaderMaterial:
@@ -927,10 +944,16 @@ func _drive_angler(dt: float) -> void:
 	# nearer the camera than the cast line sits a little lower
 	uw.rod_tip_3d = _screen_px(angler.rod_tip_position())
 	uw.rod_line.clear()
+	uw.rod_guides.clear()
+	uw.rod_wraps.clear()
 	if angler.rod and angler.rod.is_visible_in_tree():
 		for p in angler.rod.blank_points():
 			uw.rod_line.append(_screen_px(p))
 		uw.rod_color = angler.rod.blank_color.lightened(0.12)
+		uw.rod_wrap = angler.rod.wrap_color
+		for g in angler.rod.guides:
+			uw.rod_guides.append(_screen_px(g.global_position))
+			uw.rod_wraps.append(_screen_px(g.get_parent().to_global(Vector3(0, g.position.y, 0))))
 
 
 ## A point of the angler's (global) -> px in the side view.

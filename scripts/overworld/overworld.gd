@@ -97,7 +97,6 @@ func prompts() -> Array:
 	var p2 := [["move", "Walk"], ["jog", "Jog"]]
 	if GameState.has_rod() and player.carrying == "":
 		p2.append(["cast", "Cast"])
-	var stow := "Rod out" if player.rod_stowed else "Stow rod"
 	if player.carrying == "canoe":
 		p2.append(["interact", "Put in" if player._launch_spot() != Vector2.INF else "Set down"])
 	elif player.carrying == "barrel":
@@ -109,15 +108,14 @@ func prompts() -> Array:
 	elif player.near_beached():
 		p2.append(["interact", "Carry canoe"])
 	elif player.near_shop():
-		p2.append(["interact", "Bait shop"])
+		p2.append(["interact", "Bait shop" if GameState.at_home() else "Boatyard"])
 	else:
 		var t: Dictionary = player.world_action.call() if player.world_action.is_valid() else {}
 		if Player.HOLD_KINDS.has(String(t.get("kind", ""))):
 			p2.append(["interact", "Hold: %s" % String(t.label)])   # (a tap still stows the rod)
 		elif not t.is_empty():
 			p2.append(["interact", String(t.label)])
-		elif GameState.has_rod():
-			p2.append(["interact", stow])
+		# (Square with nothing near still stows / takes out the rod: no prompt for it, Booker)
 	if GameState.wearing(&"rod_quiver") and GameState.owned_rods.size() > 1:
 		p2.append(["swap_rod", "Swap rod"])
 	p2.append(["tackle", "Tackle"])

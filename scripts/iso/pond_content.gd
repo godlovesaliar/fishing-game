@@ -740,7 +740,7 @@ func _mats() -> void:
 					continue
 				var col := base.lerp(Color(0.5, 0.45, 0.26), _rng.randf() * 0.3).lerp(Color(0.3, 0.45, 0.2), maxf(0.0, noise.get_noise_2d(x * 3.0, y * 3.0)))
 				xp.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(1.0, 1.0, _rng.randf_range(0.8, 1.2))),
-						Vector3(x + 0.5 + _rng.randf_range(-0.15, 0.15), 0.012, y + 0.5 + _rng.randf_range(-0.15, 0.15))))
+						Vector3(x + 0.5 + _rng.randf_range(-0.15, 0.15), 0.05, y + 0.5 + _rng.randf_range(-0.15, 0.15))))   # above the wave crests
 				cp.append(col.darkened(0.3))
 				for k in _rng.randi_range(10, 15):
 					var s: float = _rng.randf_range(0.7, 1.2) * tall

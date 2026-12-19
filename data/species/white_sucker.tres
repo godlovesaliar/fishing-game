@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="FishSpecies" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/fish_species.gd" id="1_s"]
+[ext_resource type="Texture2D" path="res://assets/art/fish_sucker.png" id="2_e"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"white_sucker"
+display_name = "White Sucker"
+scientific_name = "Catostomus commersonii"
+log_notes = "A long, round bottom-feeder with a soft downturned mouth for hoovering up insect larvae. Takes a worm on the bottom, gentle at first, then heavier than it looks."
+sprite = ExtResource("2_e")
+min_weight_lb = 0.5
+max_weight_lb = 4.5
+size_skew = 2.4
+min_length_in = 10.0
+max_length_in = 22.0
+price_per_lb = 1.0
+release_credit = 1.0
+depth_min_m = 1.0
+depth_max_m = 4.0
+seasonal_depth_offset = PackedFloat32Array(-0.8, 0.0, 0.4, 1.0)
+cover_prefs = {"weeds": 0.4, "open": 0.7, "wood": 0.5, "lily": 0.2, "dock": 0.3, "rock": 0.8}
+temp_min_f = 45.0
+temp_max_f = 78.0
+school_size = Vector2i(2, 5)
+hourly_activity = PackedFloat32Array(0.4, 0.35, 0.35, 0.35, 0.4, 0.5, 0.55, 0.5, 0.45, 0.4, 0.35, 0.35, 0.35, 0.35, 0.35, 0.4, 0.45, 0.5, 0.55, 0.55, 0.5, 0.45, 0.45, 0.4)
+weather_mods = {"sunny": -0.05, "overcast": 0.05, "rain": 0.1, "cold_front": -0.15}
+wariness = 0.4
+sight_range = 40.0
+diet = {"worm": 1.0, "baitfish": 0.0, "insect": 0.7, "crawfish": 0.2, "frog": 0.0}
+size_prefs = {"tiny": 1.0, "small": 0.6, "medium": 0.1, "large": 0.0}
+color_prefs = {"natural": 1.0, "bright": 0.3, "dark": 0.5, "metallic": 0.2}
+pull_lb = 3.0
+stamina = 0.9
+jump_chance = 0.0
+headshake = 0.2
+run_chance = 0.3
+dive = 0.6
+soft_mouth = true
+sharp_teeth = false
+swim_speed = 22.0

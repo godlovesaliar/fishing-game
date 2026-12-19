@@ -1,4 +1,4 @@
-"""Builds the fish of Turner Pond and what they eat, and exports one .glb per fish to
+"""Builds the fish of Turner Pond and the 'Gwam and what they eat, and exports one .glb per fish to
 assets/models/items/<category>/<id>.glb (<id> = the .tres name in data/, plus "bampy").
 The menus (ItemView) and the side view (IsoSlice) both use these files.
 
@@ -1044,11 +1044,215 @@ SPECIES["lures/mumpers"] = dict(
 )
 
 
+# ------------------------------------------------------------------ the 'Gwam (map two)
+
+def white_perch_marks(c):
+	# faint broken lines along the upper side, silver below
+	for k, zt in enumerate((0.62, 0.70, 0.78)):
+		w = (c.fbm(0.02, 40 + k, 2) > 0.38) * c.body()
+		c.blend((0.36, 0.40, 0.38), sm(0.016, 0.004, np.abs(c.T - zt)) * w * 0.35)
+	c.blend((0.92, 0.94, 0.95), sm(0.2, 0.0, np.abs(c.T - 0.35)) * c.body() * 0.25)   # the silver flank
+	lateral_line(c, -0.04, 0.85, 0.66)
+
+
+def bluegill_marks(c):
+	dark = c.sp["dark"]
+	Xc, Zc = c.cells()
+	Tc = c.t_at(Xc, Zc)
+	wob = (fbm(Xc, Zc, 0.05, 7, 2) - 0.5) * 0.02
+	M = np.zeros_like(c.X)
+	for i in range(6):
+		xi = 0.32 + i * 0.075
+		M = np.maximum(M, (np.abs(Xc - xi + wob) < 0.018).astype(float))
+	c.blend(dark, M * sm(0.2, 0.35, Tc) * 0.35)              # faint bars down the side
+	c.blend((0.86, 0.56, 0.24), sm(0.3, 0.05, c.T) * sm(0.1, 0.24, c.X) * sm(0.5, 0.3, c.X) * 0.55)   # copper chest
+	c.blend((0.30, 0.38, 0.62), sm(0.03, 0.0, np.abs(c.Z - float(c.botc(0.1)) - 0.03)) * (1 - c.body()) * 0.5)   # blue chin
+	ez = c.sp["eye"][1]
+	d = c.disk(c.xg - 0.004, ez - 0.010, 0.032)                # the ear flap: all black
+	c.blend((0.03, 0.03, 0.04), sm(1.0, 0.85, d))
+	lateral_line(c, 0.0, 0.9, 0.6)
+
+
+def pumpkinseed_marks(c):
+	Xc, Zc = c.cells()
+	h = _hash(np.floor(Xc * 650).astype(np.int64), np.floor(Zc * 650).astype(np.int64), 13)
+	spot = sm(0.006, 0.003, np.hypot(c.X - Xc, c.Z - Zc)) * (h < 0.5) * c.body() * sm(0.15, 0.3, c.T) * sm(0.95, 0.8, c.T)
+	c.blend((0.88, 0.52, 0.18), spot * 0.8)                    # orange freckles
+	c.blend((0.96, 0.62, 0.20), sm(0.32, 0.06, c.T) * c.body() * 0.6)   # the orange belly
+	# wavy blue lines across the cheek
+	cheek = (1 - c.body()) * sm(0.2, 0.35, c.T) * sm(0.8, 0.6, c.T) * (c.X > 0.03)
+	for k in range(4):
+		zl = float(c.botc(0.1)) + 0.025 + k * 0.02 + 0.006 * np.sin(c.X * 120 + k)
+		c.blend((0.25, 0.50, 0.78), sm(0.004, 0.0015, np.abs(c.Z - zl)) * cheek * 0.85)
+	ez = c.sp["eye"][1]
+	d = c.disk(c.xg - 0.006, ez - 0.008, 0.026)                # ear flap, black with a red tip
+	c.blend((0.03, 0.03, 0.03), sm(1.0, 0.85, d))
+	c.blend((0.90, 0.12, 0.08), sm(1.0, 0.8, c.disk(c.xg + 0.012, ez - 0.008, 0.012)))
+	lateral_line(c, 0.0, 0.9, 0.6)
+
+
+def carp_marks(c):
+	# big scales, each with a dark rim at its back edge (a net over the side)
+	Xc, Zc = c.cells()
+	edge = sm(0.0, 0.006, np.abs(c.X - Xc + 0.009)) * 0.0 + sm(0.012, 0.004, c.X - Xc + 0.012)
+	c.blend((0.30, 0.22, 0.10), (1 - edge) * c.scaled() * sm(0.15, 0.35, c.T) * 0.45)
+	c.blend((0.88, 0.70, 0.36), sm(0.25, 0.45, c.T) * sm(0.75, 0.5, c.T) * c.body() * 0.25)   # brassy shine
+	lateral_line(c, 0.0, 0.88, 0.52)
+
+
+def bowfin_marks(c):
+	n = c.fbm(0.04, 51, 3)
+	up = sm(0.25, 0.5, c.T)
+	c.blend(c.sp["dark"], sm(0.48, 0.38, n) * up * 0.6)        # olive mottling
+	c.blend((0.70, 0.74, 0.42), sm(0.6, 0.7, n) * up * sm(0.95, 0.75, c.T) * 0.3)
+	# the eyespot at the base of the tail: black, ringed orange
+	xt = c.xpe - 0.02
+	zt = float(c.topc(xt)) - (float(c.topc(xt)) - float(c.botc(xt))) * 0.28
+	d = c.disk(xt, zt, 0.022)
+	c.blend((0.92, 0.58, 0.16), sm(1.35, 1.1, d) * 0.85)
+	c.blend((0.02, 0.02, 0.02), sm(1.0, 0.85, d))
+	c.blend((0.84, 0.86, 0.66), sm(0.2, 0.05, c.T) * c.body() * 0.3)   # pale cream belly
+
+
+def sucker_marks(c):
+	c.blend((0.30, 0.28, 0.22), sm(0.55, 0.85, c.T) * c.body() * 0.35)   # dusky back
+	c.mul(0.9, (c.fbm(0.008, 31, 1) < 0.32) * sm(0.4, 0.6, c.T) * c.body())
+	lateral_line(c, 0.0, 0.86, 0.5)
+
+
+# White perch, Morone americana: deep, silver, a striper's cousin; the two dorsals
+# just touch, and a forked tail.
+SPECIES["species/white_perch"] = dict(
+	top=[(0, 0.004), (0.04, 0.034), (0.12, 0.074), (0.22, 0.120), (0.34, 0.142), (0.48, 0.132), (0.62, 0.098), (0.75, 0.060), (0.85, 0.040)],
+	bot=[(0, -0.004), (0.03, -0.034), (0.10, -0.076), (0.22, -0.118), (0.36, -0.134), (0.50, -0.122), (0.64, -0.088), (0.76, -0.054), (0.85, -0.038)],
+	wid=[(0, 0.004), (0.03, 0.022), (0.10, 0.038), (0.25, 0.052), (0.40, 0.052), (0.60, 0.038), (0.76, 0.020), (0.85, 0.011)],
+	grad=[(0.0, (0.97, 0.97, 0.95)), (0.2, (0.92, 0.93, 0.92)), (0.45, (0.80, 0.82, 0.80)), (0.68, (0.60, 0.64, 0.60)),
+		(0.86, (0.40, 0.45, 0.42)), (1.0, (0.24, 0.28, 0.27))],
+	scale=(0.016, 0.16), gill=0.26, eye=(0.090, 0.034, 0.022), iris=(0.88, 0.86, 0.78), mouth=(0.07, -0.026),
+	dark=(0.20, 0.24, 0.22), marks=white_perch_marks, sect=0.9, shoulder=0.06,
+	fins=[
+		fin(1, 0.30, 0.50, [(0, 0.016), (0.15, 0.07), (0.35, 0.09), (0.7, 0.06), (1, 0.02)], plain((0.50, 0.54, 0.52), (0.36, 0.40, 0.38)), 0.32, (9, 1.0, 0.25)),
+		fin(1, 0.50, 0.68, [(0, 0.02), (0.2, 0.07), (0.5, 0.072), (0.8, 0.05), (1, 0.024)], plain((0.52, 0.56, 0.54), (0.38, 0.42, 0.40)), 0.45, rays=12),
+		fin(-1, 0.56, 0.69, [(0, 0.02), (0.25, 0.064), (0.55, 0.072), (0.85, 0.05), (1, 0.024)], plain((0.84, 0.84, 0.80), (0.66, 0.68, 0.64)), 0.5, (3, 0.25, 0.2), 9),
+	],
+	caudal=dict(h=0.115, fork=0.35, fp=1.05, rnd=0.06, col=plain((0.56, 0.60, 0.58), (0.36, 0.40, 0.38), 0.25)),
+	pectoral=fan((0.27, -0.03), 0.085, plain((0.86, 0.86, 0.82), (0.72, 0.74, 0.70)), rnd=0.35),
+	pelvic=fan(0.32, 0.08, plain((0.92, 0.92, 0.88), (0.76, 0.76, 0.72)), skew=0.25),
+)
+
+# Bluegill, Lepomis macrochirus: round as a dinner plate, an all-black ear flap, a
+# dark blotch at the back of the soft dorsal, coppery chest, slightly forked tail.
+def _bg_dorsal(u, v, X, Z):
+	c_ = plain((0.30, 0.36, 0.30), (0.22, 0.27, 0.22))(u, v, X, Z)
+	k = (sm(0.78, 0.92, u) * sm(0.85, 0.35, v))[..., None]
+	return c_ * (1 - k) + col((0.05, 0.06, 0.05)) * k
+
+
+SPECIES["species/bluegill"] = dict(
+	top=[(0, 0.004), (0.04, 0.050), (0.12, 0.118), (0.22, 0.184), (0.36, 0.226), (0.50, 0.220), (0.62, 0.176), (0.74, 0.100), (0.82, 0.062)],
+	bot=[(0, -0.004), (0.04, -0.054), (0.12, -0.118), (0.24, -0.188), (0.38, -0.224), (0.50, -0.212), (0.62, -0.160), (0.73, -0.092), (0.82, -0.058)],
+	wid=[(0, 0.005), (0.03, 0.028), (0.10, 0.046), (0.25, 0.060), (0.42, 0.060), (0.60, 0.042), (0.74, 0.024), (0.82, 0.014)],
+	grad=[(0.0, (0.94, 0.86, 0.62)), (0.14, (0.86, 0.78, 0.52)), (0.36, (0.56, 0.62, 0.50)), (0.6, (0.38, 0.46, 0.40)),
+		(0.84, (0.24, 0.30, 0.28)), (1.0, (0.12, 0.16, 0.16))],
+	scale=(0.022, 0.16), gill=0.30, eye=(0.115, 0.042, 0.028), iris=(0.52, 0.34, 0.20), mouth=(0.055, -0.03),
+	dark=(0.10, 0.12, 0.10), marks=bluegill_marks, sect=0.95, shoulder=0.06,
+	fins=[
+		fin(1, 0.33, 0.75, [(0, 0.016), (0.1, 0.05), (0.3, 0.066), (0.52, 0.07), (0.7, 0.11), (0.88, 0.10), (1, 0.05)], _bg_dorsal, 0.3, (10, 0.55, 0.2), 11),
+		fin(-1, 0.50, 0.75, [(0, 0.016), (0.15, 0.06), (0.45, 0.10), (0.78, 0.10), (1, 0.05)], plain((0.40, 0.44, 0.38), (0.26, 0.30, 0.26)), 0.35, (3, 0.28, 0.2), 10),
+	],
+	caudal=dict(h=0.14, fork=0.2, rnd=0.15, spread=0.75, col=plain((0.34, 0.40, 0.34), (0.22, 0.26, 0.22), 0.25)),
+	pectoral=fan((0.33, -0.040), 0.13, plain((0.70, 0.66, 0.46), (0.58, 0.54, 0.36)), rnd=0.25, wide=0.3),
+	pelvic=fan(0.345, 0.10, plain((0.36, 0.38, 0.30), (0.18, 0.20, 0.16), 0.3), skew=0.25),
+)
+
+# Pumpkinseed, Lepomis gibbosus: orange-bellied and freckled, blue lines on the
+# cheek, a black ear flap with a bright red tip.
+_ps = dict(SPECIES["species/bluegill"])
+_ps.update(
+	grad=[(0.0, (0.98, 0.72, 0.30)), (0.18, (0.94, 0.66, 0.28)), (0.38, (0.66, 0.68, 0.40)), (0.6, (0.48, 0.56, 0.32)),
+		(0.84, (0.30, 0.36, 0.22)), (1.0, (0.16, 0.20, 0.12))],
+	iris=(0.70, 0.30, 0.16), marks=pumpkinseed_marks, gill=0.29,
+	fins=[
+		fin(1, 0.33, 0.75, [(0, 0.016), (0.1, 0.05), (0.3, 0.066), (0.52, 0.07), (0.7, 0.10), (0.88, 0.09), (1, 0.05)], spotted((0.30, 0.34, 0.20), (0.62, 0.56, 0.30), 8, 3.0, 0.3), 0.3, (10, 0.55, 0.2), 11),
+		fin(-1, 0.50, 0.75, [(0, 0.016), (0.15, 0.06), (0.45, 0.09), (0.78, 0.09), (1, 0.05)], plain((0.66, 0.56, 0.30), (0.46, 0.42, 0.24)), 0.35, (3, 0.28, 0.2), 10),
+	],
+	caudal=dict(h=0.13, fork=0.15, rnd=0.18, spread=0.75, col=spotted((0.32, 0.36, 0.22), (0.62, 0.56, 0.30), 8, 3.0, 0.3)),
+	pelvic=fan(0.345, 0.10, plain((0.90, 0.62, 0.26), (0.66, 0.46, 0.20), 0.3), skew=0.25),
+)
+SPECIES["species/pumpkinseed"] = _ps
+
+# Common carp, Cyprinus carpio: heavy and bronze, big scales, a long dorsal with a
+# serrated first spine, two little barbels each side of a small sucking mouth.
+SPECIES["species/common_carp"] = dict(
+	top=[(0, 0.004), (0.03, 0.030), (0.10, 0.070), (0.22, 0.120), (0.34, 0.140), (0.50, 0.130), (0.66, 0.092), (0.78, 0.056), (0.86, 0.044)],
+	bot=[(0, -0.004), (0.03, -0.034), (0.10, -0.074), (0.22, -0.110), (0.38, -0.126), (0.52, -0.116), (0.66, -0.082), (0.78, -0.050), (0.86, -0.040)],
+	wid=[(0, 0.006), (0.03, 0.034), (0.10, 0.060), (0.25, 0.080), (0.42, 0.078), (0.60, 0.054), (0.76, 0.028), (0.86, 0.015)],
+	grad=[(0.0, (0.96, 0.90, 0.68)), (0.18, (0.90, 0.80, 0.52)), (0.4, (0.74, 0.60, 0.30)), (0.64, (0.58, 0.46, 0.22)),
+		(0.84, (0.40, 0.32, 0.15)), (1.0, (0.24, 0.20, 0.10))],
+	scale=(0.026, 0.24), gill=0.24, eye=(0.078, 0.036, 0.016), iris=(0.86, 0.70, 0.30), mouth=(0.02, -0.006), mouth_w=0.003,
+	dark=(0.24, 0.18, 0.08), marks=carp_marks, sect=0.9, shoulder=0.08, swatch=(0.42, 0.32, 0.16),
+	fins=[
+		fin(1, 0.36, 0.72, [(0, 0.03), (0.06, 0.10), (0.2, 0.08), (0.5, 0.05), (0.85, 0.04), (1, 0.02)], plain((0.42, 0.34, 0.18), (0.28, 0.22, 0.12)), 0.35, (1, 0.25, 0.0), 18),
+		fin(-1, 0.64, 0.74, [(0, 0.03), (0.15, 0.085), (0.5, 0.07), (0.85, 0.04), (1, 0.02)], plain((0.66, 0.44, 0.24), (0.48, 0.30, 0.16)), 0.4, (1, 0.25, 0.0), 6),
+	],
+	caudal=dict(h=0.13, fork=0.4, fp=1.05, rnd=0.06, col=plain((0.56, 0.40, 0.20), (0.36, 0.26, 0.12), 0.25), rays=19),
+	pectoral=fan((0.26, -0.07), 0.09, plain((0.70, 0.52, 0.30), (0.56, 0.40, 0.22)), rnd=0.35, down=24),
+	pelvic=fan(0.40, 0.08, plain((0.74, 0.50, 0.28), (0.56, 0.38, 0.20)), skew=0.2),
+	barbels=[
+		([(0.012, -0.004, 0.016), (0.026, -0.012, 0.024), (0.040, -0.016, 0.026)], [0.003, 0.0022, 0.001]),
+		([(0.024, 0.002, 0.020), (0.036, -0.004, 0.030), (0.046, -0.006, 0.032)], [0.0025, 0.0018, 0.0008]),
+	],
+)
+
+# Bowfin, Amia calva: a long olive cylinder, a ribbon dorsal from the shoulder nearly
+# to the tail, a rounded tail with a black eyespot ringed orange, a big toothy mouth.
+SPECIES["species/bowfin"] = dict(
+	tex=(1024, 384),
+	top=[(0, 0.006), (0.03, 0.030), (0.10, 0.058), (0.22, 0.082), (0.40, 0.088), (0.58, 0.082), (0.72, 0.068), (0.82, 0.056), (0.88, 0.050)],
+	bot=[(0, -0.006), (0.03, -0.030), (0.10, -0.060), (0.22, -0.084), (0.40, -0.088), (0.58, -0.078), (0.72, -0.064), (0.82, -0.054), (0.88, -0.048)],
+	wid=[(0, 0.008), (0.03, 0.038), (0.10, 0.058), (0.25, 0.066), (0.45, 0.062), (0.65, 0.046), (0.80, 0.030), (0.88, 0.018)],
+	grad=[(0.0, (0.90, 0.88, 0.70)), (0.18, (0.82, 0.82, 0.60)), (0.38, (0.56, 0.60, 0.34)), (0.6, (0.42, 0.48, 0.24)),
+		(0.84, (0.28, 0.34, 0.16)), (1.0, (0.16, 0.20, 0.09))],
+	scale=(0.012, 0.12), gill=0.22, eye=(0.085, 0.030, 0.014), iris=(0.70, 0.58, 0.28), mouth=(0.10, -0.022), mouth_w=0.005,
+	dark=(0.12, 0.16, 0.08), marks=bowfin_marks, sect=0.85, shoulder=0.02, swatch=(0.30, 0.32, 0.18),
+	fins=[
+		fin(1, 0.38, 0.86, [(0, 0.02), (0.06, 0.06), (0.3, 0.066), (0.7, 0.064), (0.95, 0.05), (1, 0.02)], spotted((0.24, 0.30, 0.14), (0.44, 0.52, 0.26), 22, 2.5, 0.3), 0.2, rays=48),
+		fin(-1, 0.70, 0.84, [(0, 0.02), (0.25, 0.06), (0.6, 0.066), (0.9, 0.05), (1, 0.02)], plain((0.40, 0.46, 0.24), (0.26, 0.30, 0.14)), 0.35, rays=10),
+	],
+	caudal=dict(h=0.11, fork=0.0, rnd=0.35, spread=0.7, col=spotted((0.24, 0.30, 0.14), (0.46, 0.52, 0.26), 8, 3.0, 0.3)),
+	pectoral=fan((0.23, -0.05), 0.08, plain((0.52, 0.58, 0.32), (0.40, 0.46, 0.24)), rnd=0.45),
+	pelvic=fan(0.46, 0.065, plain((0.56, 0.60, 0.34), (0.42, 0.46, 0.24)), rnd=0.4),
+	barbels=[
+		([(0.006, 0.010, 0.012), (0.010, 0.020, 0.016)], [0.003, 0.0012]),   # the little tube nostrils
+	],
+)
+
+# White sucker, Catostomus commersonii: a long round body, small scales, a soft
+# mouth turned down under the snout, short dorsal, forked tail.
+SPECIES["species/white_sucker"] = dict(
+	top=[(0, 0.004), (0.03, 0.026), (0.10, 0.056), (0.22, 0.086), (0.36, 0.098), (0.50, 0.092), (0.65, 0.070), (0.78, 0.046), (0.86, 0.036)],
+	bot=[(0, -0.008), (0.03, -0.032), (0.10, -0.060), (0.22, -0.084), (0.38, -0.092), (0.52, -0.086), (0.66, -0.064), (0.78, -0.042), (0.86, -0.034)],
+	wid=[(0, 0.006), (0.03, 0.030), (0.10, 0.052), (0.25, 0.064), (0.42, 0.062), (0.60, 0.046), (0.76, 0.024), (0.86, 0.013)],
+	grad=[(0.0, (0.96, 0.95, 0.90)), (0.22, (0.90, 0.89, 0.84)), (0.45, (0.66, 0.64, 0.56)), (0.68, (0.48, 0.46, 0.38)),
+		(0.86, (0.34, 0.32, 0.26)), (1.0, (0.22, 0.20, 0.16))],
+	scale=(0.011, 0.12), gill=0.23, eye=(0.090, 0.024, 0.014), iris=(0.84, 0.78, 0.56), mouth=(0.03, -0.036), mouth_w=0.0035,
+	dark=(0.20, 0.18, 0.14), marks=sucker_marks, sect=0.85, shoulder=0.04,
+	fins=[
+		fin(1, 0.38, 0.54, [(0, 0.03), (0.15, 0.09), (0.4, 0.08), (0.8, 0.04), (1, 0.02)], plain((0.40, 0.38, 0.30), (0.28, 0.26, 0.20)), 0.4, rays=12),
+		fin(-1, 0.68, 0.76, [(0, 0.03), (0.2, 0.075), (0.6, 0.06), (1, 0.02)], plain((0.66, 0.60, 0.50), (0.50, 0.44, 0.36)), 0.45, rays=7),
+	],
+	caudal=dict(h=0.11, fork=0.42, fp=1.05, rnd=0.05, col=plain((0.46, 0.44, 0.36), (0.30, 0.28, 0.22), 0.25), rays=18),
+	pectoral=fan((0.23, -0.06), 0.085, plain((0.70, 0.64, 0.52), (0.56, 0.50, 0.40)), rnd=0.35, down=28),
+	pelvic=fan(0.47, 0.07, plain((0.74, 0.66, 0.54), (0.58, 0.50, 0.40)), skew=0.2),
+)
+
 # How far each mouth hangs open, and how far the lower jaw sticks out past the snout.
 for _k, _gape, _jut in (("species/largemouth_bass", 0.014, 0.006), ("species/bampy", 0.018, 0.007), ("species/smallmouth_bass", 0.010, 0.004),
 		("species/black_crappie", 0.011, 0.006), ("species/chain_pickerel", 0.007, 0.004), ("species/yellow_perch", 0.007, 0.001),
 		("species/brown_bullhead", 0.008, -0.003), ("species/banded_sunfish", 0.006, 0.002), ("lures/shiners", 0.004, 0.001),
-		("lures/mumpers", 0.004, 0.002)):
+		("lures/mumpers", 0.004, 0.002), ("species/white_perch", 0.008, 0.003), ("species/bluegill", 0.004, 0.001),
+		("species/pumpkinseed", 0.004, 0.001), ("species/common_carp", 0.004, -0.002), ("species/bowfin", 0.012, 0.003),
+		("species/white_sucker", 0.003, -0.004)):
 	SPECIES[_k]["gape"], SPECIES[_k]["jut"] = _gape, _jut
 
 

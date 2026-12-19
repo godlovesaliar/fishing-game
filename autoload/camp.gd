@@ -17,6 +17,11 @@ const ENERGY_LOW := 35.0          # below this, casting and reeling start to wea
 const LOW_MULT := 0.7             # the weakest you ever get
 const WELL_FED_MULT := 1.1
 const WELL_FED_MIN := 240.0       # game minutes of "well fed" from a cooked fish
+## A proper night's sleep (WELL_RESTED_HOURS, most of it at night) makes you "well rested"
+## for the rest of that day: every energy cost is cut to WELL_RESTED_DRAIN.
+const WELL_RESTED_HOURS := 6.0
+const WELL_RESTED_NIGHT := 5.0    # of those hours, how many between 10 PM and 6 AM
+const WELL_RESTED_DRAIN := 0.6
 const SLEEP_TIMES := {"dawn": 5.5, "noon": 12.0, "dusk": 18.5, "night": 22.0}
 const MAX_TRAPS := 2
 const TRAP_PER_HOUR := 0.8        # baitfish a minnow trap catches per game hour
@@ -33,9 +38,12 @@ var enabled := true
 var energy := 100.0               # 0..100
 var fullness := 80.0              # 0..100
 var well_fed_until := -1.0        # absolute game minute
+var well_rested_day := -1         # the day you woke from a good night's sleep
 var food: Dictionary = {&"sandwich": 1}   # food id -> count, in your pack (story mode starts with one sandwich)
 const PACK_FOOD := 6               # meals your pack holds; a cooler holds six more
 var camp_tile := Vector2i(-1, -1) # where the tent is pitched (-1 = no camp)
+## Which lake the tent is on: you have one tent, so camping on another lake takes it there.
+var camp_map: StringName = &"turner_pond"
 ## Exactly where the tent stands (map tiles, INF = the old spot on its tile) and which
 ## way it's turned: placed with the ghost (main.gd).
 var camp_spot := Vector2.INF
@@ -58,11 +66,39 @@ func now_abs() -> float:
 
 
 func has_camp() -> bool:
-	return camp_tile.x >= 0
+	return camp_tile.x >= 0 and camp_map == GameState.map_id
+
+
+## The tent is up, but on another lake.
+func tent_elsewhere() -> bool:
+	return camp_tile.x >= 0 and camp_map != GameState.map_id
+
+
+## Minnow traps out on this lake (each trap remembers its lake).
+func traps_here() -> Array:
+	return traps.filter(func(t): return StringName(t.get("map", "turner_pond")) == GameState.map_id)
 
 
 func is_well_fed() -> bool:
 	return enabled and now_abs() < well_fed_until
+
+
+func is_well_rested() -> bool:
+	return enabled and WorldClock.day == well_rested_day
+
+
+## Minutes of a sleep from `start` (minute of the day) lasting `mins` that fall between
+## 10 PM and 6 AM.
+static func night_minutes(start: float, mins: float) -> float:
+	var n := 0.0
+	var t := 0.0
+	while t < mins:
+		var step := minf(5.0, mins - t)
+		var m := fmod(start + t + step * 0.5, 1440.0)
+		if m >= 1320.0 or m < 360.0:
+			n += step
+		t += step
+	return n
 
 
 # ------------------------------------------------------------ effects on fishing
@@ -91,6 +127,8 @@ func drain(amount: float) -> void:
 		return
 	if WorldClock.weather == &"rain" and GameState.wearing(&"rain_jacket"):
 		amount *= Wear.RAIN_DRAIN
+	if is_well_rested():
+		amount *= WELL_RESTED_DRAIN
 	energy = maxf(0.0, energy - amount)
 	changed.emit()
 
@@ -121,6 +159,7 @@ static func can_camp_on(map: LakeMap, t: Vector2i) -> bool:
 
 func pitch(t: Vector2i) -> void:
 	camp_tile = t
+	camp_map = GameState.map_id
 	camp_spot = Vector2.INF
 	camp_yaw = 0.4
 	camp_moved.emit()
@@ -130,6 +169,7 @@ func pitch(t: Vector2i) -> void:
 ## Pitches the tent at an exact spot (map tiles), turned by `yaw`.
 func pitch_at(spot: Vector2, yaw: float) -> void:
 	camp_tile = Vector2i(floori(spot.x), floori(spot.y))
+	camp_map = GameState.map_id
 	camp_spot = spot
 	camp_yaw = yaw
 	acted.emit("place")
@@ -159,8 +199,11 @@ func sleep_until(which: String, shelter := 1.0) -> float:
 	var bag := 1.4 if GameState.has_gear(&"sleeping_bag") else 1.0
 	if enabled:
 		energy = minf(100.0, energy + mins / 60.0 * 10.0 * fed_factor * bag * shelter)
+	var good_night := mins >= WELL_RESTED_HOURS * 60.0 and night_minutes(now, mins) >= WELL_RESTED_NIGHT * 60.0
 	WorldClock.advance(mins)
 	_last_abs = now_abs()
+	if good_night:
+		well_rested_day = WorldClock.day
 	if enabled:
 		fullness = maxf(0.0, fullness - mins * HUNGER_PER_GAME_MIN * 0.5)   # you burn less asleep
 	changed.emit()
@@ -215,9 +258,11 @@ func eat(id: StringName) -> String:
 	food[id] = int(food[id]) - 1
 	if food[id] <= 0:
 		food.erase(id)
-	fullness = minf(100.0, fullness + f.fullness)
+	fullness = clampf(fullness + f.fullness, 0.0, 100.0)   # (coffee: less full, more awake)
 	energy = minf(100.0, energy + f.energy)
 	changed.emit()
+	if f.drink:
+		return "You drink the %s. Energy +%d, hunger +%d." % [f.display_name.to_lower(), int(f.energy), int(-f.fullness)]
 	return "You eat the %s. %d meals left in your pack." % [f.display_name.to_lower(), food_count()]
 
 
@@ -269,7 +314,7 @@ func seine(map: LakeMap, t: Vector2i, bait: StringName) -> String:
 func set_trap(t: Vector2i) -> String:
 	if traps.size() >= MAX_TRAPS:
 		return "Both traps are out already. Check one to bring it back."
-	traps.append({"tile": t, "set_at": now_abs()})
+	traps.append({"tile": t, "set_at": now_abs(), "map": String(GameState.map_id)})
 	acted.emit("pull")
 	traps_changed.emit()
 	return "Trap set, baited with bread. Come back in a few hours."
@@ -277,6 +322,8 @@ func set_trap(t: Vector2i) -> String:
 
 func trap_near(t: Vector2i, r: int = 2) -> int:
 	for i in traps.size():
+		if StringName(traps[i].get("map", "turner_pond")) != GameState.map_id:
+			continue
 		var tt: Vector2i = traps[i].tile
 		if absi(tt.x - t.x) <= r and absi(tt.y - t.y) <= r:
 			return i
@@ -328,9 +375,10 @@ func check_trap(i: int, bait: StringName) -> String:
 func to_dict() -> Dictionary:
 	var tr: Array = []
 	for t in traps:
-		tr.append({"x": t.tile.x, "y": t.tile.y, "set_at": t.set_at})
+		tr.append({"x": t.tile.x, "y": t.tile.y, "set_at": t.set_at, "map": String(t.get("map", "turner_pond"))})
 	return {"enabled": enabled, "energy": energy, "fullness": fullness, "well_fed_until": well_fed_until,
-		"food": GameState._keys_to_str(food), "camp": [camp_tile.x, camp_tile.y], "traps": tr,
+		"well_rested_day": well_rested_day,
+		"food": GameState._keys_to_str(food), "camp": [camp_tile.x, camp_tile.y], "camp_map": String(camp_map), "traps": tr,
 		"spot": [camp_spot.x, camp_spot.y] if camp_spot != Vector2.INF else [], "yaw": camp_yaw}
 
 
@@ -339,17 +387,19 @@ func from_dict(d: Dictionary) -> void:
 	energy = float(d.get("energy", 100.0))
 	fullness = float(d.get("fullness", 80.0))
 	well_fed_until = float(d.get("well_fed_until", -1.0))
+	well_rested_day = int(d.get("well_rested_day", -1))
 	food = GameState._keys_to_sn(d.get("food", {"sandwich": 2, "trail_mix": 2}), false)
 	for k in food:
 		food[k] = int(food[k])
 	var c: Array = d.get("camp", [-1, -1])
 	camp_tile = Vector2i(int(c[0]), int(c[1]))
+	camp_map = StringName(d.get("camp_map", "turner_pond"))
 	var sp: Array = d.get("spot", [])
 	camp_spot = Vector2(float(sp[0]), float(sp[1])) if sp.size() == 2 else Vector2.INF
 	camp_yaw = float(d.get("yaw", 0.4))
 	traps.clear()
 	for t in d.get("traps", []):
-		traps.append({"tile": Vector2i(int(t.x), int(t.y)), "set_at": float(t.set_at)})
+		traps.append({"tile": Vector2i(int(t.x), int(t.y)), "set_at": float(t.set_at), "map": String(t.get("map", "turner_pond"))})
 	_last_abs = now_abs()
 	camp_moved.emit()
 	traps_changed.emit()

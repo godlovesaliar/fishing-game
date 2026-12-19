@@ -61,10 +61,12 @@ func _build(reel: ReelData, line: LineData) -> void:
 	capacity_m = capacity_for(reel, line)
 	spooled_m = capacity_m
 	_vp = SubViewport.new()
+	# (rendered at the size it shows on screen, not the 480x270 canvas size: see _fit_resolution)
 	_vp.size = Vector2i(custom_minimum_size * 3.0)
 	_vp.own_world_3d = true
 	_vp.transparent_bg = true
-	_vp.msaa_3d = Viewport.MSAA_4X
+	_vp.msaa_3d = Viewport.MSAA_8X
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(_vp)
 	texture = _vp.get_texture()
@@ -104,6 +106,7 @@ func _build(reel: ReelData, line: LineData) -> void:
 	if _spincast:
 		# from the crank side, a little in front and above: the line shows through the cover
 		_cam.look_at_from_position(Vector3(0.16, 0.13, -0.24), Vector3(0.008, 0.036, -0.006))
+		_cam.fov = 30.0   # (wide enough that the crank stays in frame as it turns)
 	elif _spinning:
 		# from the handle side, a little in front and below: the line's height shows
 		# against the spool's lip
@@ -116,9 +119,22 @@ func _build(reel: ReelData, line: LineData) -> void:
 
 
 func _process(dt: float) -> void:
+	_fit_resolution()
 	var before := _shown_out
 	_shown_out = move_toward(_shown_out, line_out_m, maxf(4.0, absf(line_out_m - _shown_out) * 6.0) * dt)
 	_apply(_shown_out - before)
+
+
+## The game canvas is 480x270 scaled up to the window (x5 on a 2K screen), and the
+## project draws textures with nearest filtering, so a small render blown up shows stair-
+## stepped edges. The reel renders 1:1 with the pixels it covers on screen instead
+## (re-checked every frame, so it follows window resizes and fullscreen).
+func _fit_resolution() -> void:
+	var k := get_global_transform_with_canvas().get_scale().x * get_viewport().get_final_transform().get_scale().x
+	var want := Vector2i((size * maxf(k, 1.0)).round())
+	want = want.clamp(Vector2i(64, 64), Vector2i(1024, 1024))
+	if want != _vp.size:
+		_vp.size = want
 
 
 ## `delta_m`: line that went out (+) or came in (-) since the last frame.

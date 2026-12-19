@@ -69,6 +69,7 @@ var content: PondContent
 var home: HomeProps
 var lines_mesh: MeshInstance3D   # the roads and paths
 var story_props: StoryProps
+var truck_props: TruckProps
 var landmarks: Landmarks
 ## The bait shop's box (x,z of the low corner, width, depth), front wall z and door x,
 ## and its wall / roof materials: story mode wears it down and fixes it up.
@@ -125,6 +126,9 @@ func build(overworld: Overworld) -> void:
 	story_props = StoryProps.new()   # story mode: the dam jam, the barrel, the shop's wear
 	add_child(story_props)
 	story_props.build(self)
+	truck_props = TruckProps.new()   # story mode: the old truck (in the woods, then wherever it's parked)
+	add_child(truck_props)
+	truck_props.build(self)
 	boat_model = _make_boat()
 	add_child(boat_model)
 	player_model = Angler.new()
@@ -763,7 +767,7 @@ func _mat(c: Color, rough := 1.0) -> StandardMaterial3D:
 
 ## Instanced props, split into 16 x 16 tile chunks so the camera only draws the
 ## chunks it can see (the whole lake in one batch is millions of triangles).
-func _multimesh(mesh: Mesh, xforms: Array, colors: Array) -> void:
+func _multimesh(mesh: Mesh, xforms: Array, colors: Array, mat: Material = null) -> void:
 	const CHUNK := 16.0
 	var groups := {}
 	for i in xforms.size():
@@ -772,7 +776,8 @@ func _multimesh(mesh: Mesh, xforms: Array, colors: Array) -> void:
 		if not groups.has(key):
 			groups[key] = []
 		groups[key].append(i)
-	var mat := _vc_material()
+	if mat == null:
+		mat = _vc_material()
 	for key in groups:
 		var idx: Array = groups[key]
 		var mm := MultiMesh.new()
@@ -856,10 +861,16 @@ func _build_cover() -> void:
 						cw.append((pal["weed"] as Color).lightened(_rng.randf_range(0.0, 0.15)))
 				"lily":
 					for i in 4:
-						var p := c + Vector3(_rng.randf_range(-0.38, 0.38), 0.015, _rng.randf_range(-0.38, 0.38))
+						# lily_pad.gdshader rides the pad on the swell, a hair above the water
+						var p := c + Vector3(_rng.randf_range(-0.38, 0.38), 0.02, _rng.randf_range(-0.38, 0.38))
 						var s := _rng.randf_range(0.7, 1.2)
+						var white := _rng.randf() >= 0.85
+						if white:
+							# lift the rarer white pads a hair so they sit on top of any green they
+							# overlap instead of sharing its height and flickering (stays under the mats)
+							p.y += 0.004
 						xp.append(Transform3D(Basis.IDENTITY.scaled(Vector3(s, 1, s)), p))
-						cp.append(pal["lily"] if _rng.randf() < 0.85 else pal["lily_flower"])
+						cp.append(pal["lily_flower"] if white else pal["lily"])
 				"wood":
 					if _rng.randf() < 0.6:
 						var ang := _rng.randf() * TAU
@@ -884,7 +895,9 @@ func _build_cover() -> void:
 				cr.append(Color(0.5, 0.5, 0.47))
 	_multimesh(rock, xr, cr)
 	_multimesh(blade, xw, cw)
-	_multimesh(pad, xp, cp)
+	var pad_mat := ShaderMaterial.new()
+	pad_mat.shader = load("res://assets/shaders/lily_pad.gdshader")
+	_multimesh(pad, xp, cp, pad_mat)
 	if not xl.is_empty():
 		_multimesh(log_mesh, xl, cl)
 
@@ -1086,6 +1099,24 @@ func boat_stand() -> Vector3:
 func boat_seat() -> Vector3:
 	return CanoePaddle.SEAT if is_canoe() else BOAT_SEAT
 var _wake: BoatWake            # prop wash, wake and bow spray
+
+
+## The boat changed kind (a rental at another lake's boatyard): a new model, paddle and wake.
+func rebuild_boat() -> void:
+	if boat_model:
+		boat_model.queue_free()
+	if _wake:
+		_wake.queue_free()
+		_wake = null
+	_boat_prop = null
+	_paddle = null
+	_boat_built = false
+	if player_model and player_model.pose:
+		player_model.pose.paddle = null
+		player_model.pose.paddle_target = 0.0
+	boat_model = _make_boat()
+	add_child(boat_model)
+	_boat_spot = boat_seat()
 
 
 func _make_boat() -> Node3D:
@@ -1518,6 +1549,7 @@ func _build_camp(at: Vector3, parent: Node3D, tent_and_fire: bool) -> void:
 
 const LINE_LOOK := {
 	"road": [Color(0.31, 0.31, 0.3), 0.06],    # old asphalt
+	"lot": [Color(0.34, 0.34, 0.33), 0.03],    # paved parking lot (the 'Gwam ramp)
 	"dirt": [Color(0.46, 0.39, 0.29), 0.05],   # fire lane
 	"trail": [Color(0.5, 0.43, 0.32), 0.04],   # worn foot path
 	"foot": [Color(0.47, 0.39, 0.28), 0.05],   # trails through the woods (Turner Pond)
@@ -1731,7 +1763,7 @@ func refresh_traps() -> void:
 		_trap_node.queue_free()
 	_trap_node = Node3D.new()
 	add_child(_trap_node)
-	for tr in Camp.traps:
+	for tr in Camp.traps_here():
 		var t: Vector2i = tr.tile
 		# the float marking the trap line, on the water just off the bank
 		var best := Vector3(t.x + 0.5, 0.0, t.y + 0.5)

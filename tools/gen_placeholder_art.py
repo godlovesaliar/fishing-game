@@ -212,6 +212,17 @@ def new_fish():
     fish("banded_sunfish", (12, 10), hexc("6e6a48"), hexc("b8b08a"), hexc("1e2018"), "bars", deep=True)
 
 
+
+def gwam_fish():
+    """The 'Gwam's species (map two; safe to run on its own)."""
+    fish("white_perch", (24, 11), hexc("9aa29a"), hexc("e4e6de"), hexc("4e5a52"), "stripe")
+    fish("bluegill", (14, 11), hexc("4e6a52"), hexc("e0b060"), hexc("1e2a24"), "earflap", deep=True)
+    fish("pumpkinseed", (13, 10), hexc("7a8a4a"), hexc("e89a40"), hexc("1e2418"), "earspot", deep=True)
+    fish("carp", (40, 14), hexc("8a7440"), hexc("d8c48a"), hexc("4a3a1c"), "speckle")
+    fish("bowfin", (40, 12), hexc("566a3c"), hexc("c8c49a"), hexc("2a3a1e"), "chain")
+    fish("sucker", (32, 10), hexc("6a6252"), hexc("dcd6c4"), hexc("3a342a"), "speckle")
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     tiles()

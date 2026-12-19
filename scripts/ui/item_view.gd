@@ -348,5 +348,9 @@ static func _food(n: Node3D, f: FoodData) -> void:
 		"canned_stew":
 			_add(n, _cyl(0.3, 0.3, 0.6), Vector3.ZERO, Color(0.7, 0.7, 0.72))
 			_add(n, _cyl(0.31, 0.31, 0.35), Vector3.ZERO, Color(0.7, 0.3, 0.2))
+		"coffee":   # a paper cup: tapered, a cardboard sleeve, a lid
+			_add(n, _cyl(0.26, 0.2, 0.7), Vector3.ZERO, Color(0.94, 0.92, 0.87))
+			_add(n, _cyl(0.255, 0.225, 0.26), Vector3(0, 0.02, 0), Color(0.62, 0.44, 0.28))
+			_add(n, _cyl(0.25, 0.28, 0.07), Vector3(0, 0.385, 0), Color(0.2, 0.18, 0.17))
 		_:
 			_add(n, _box(Vector3(0.6, 0.8, 0.2)), Vector3.ZERO, Color(0.85, 0.6, 0.3))

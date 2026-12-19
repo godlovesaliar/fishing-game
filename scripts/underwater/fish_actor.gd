@@ -14,6 +14,12 @@ const DIET := {
 	"yellow_perch": {"shiners": 0.6, "crayfish": 0.6},
 	"brown_bullhead": {"crayfish": 0.9},
 	"banded_sunfish": {"bugs": 1.0, "crayfish": 0.15},
+	"white_perch": {"shiners": 0.8, "bugs": 0.5},
+	"bluegill": {"bugs": 1.0},
+	"pumpkinseed": {"bugs": 0.9, "crayfish": 0.2},
+	"common_carp": {"bugs": 0.4, "crayfish": 0.3},
+	"bowfin": {"shiners": 0.9, "crayfish": 0.8, "bugs": 0.2},
+	"white_sucker": {"bugs": 0.6},
 }
 ## Which food a lure passes for (LureData.prey).
 const LURE_FORAGE := {"baitfish": "shiners", "crawfish": "crayfish", "insect": "bugs", "frog": "bugs"}

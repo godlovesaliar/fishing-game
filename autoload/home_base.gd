@@ -229,7 +229,31 @@ func _on_day(_d: int) -> void:
 
 ## How many of a thing fit in the pack, and how much junk you can haul (more with the big pack on).
 func carry(what: String) -> int:
+	var n := pack_carry(what)
+	if what == "logs" and GameState.has_gear(&"hand_cart") and Story.barrel != "carried" and Story.cart_part == "":
+		n += CART_LOGS
+	return n
+
+
+## What the pack alone holds (the hand cart takes more logs: CART_LOGS).
+func pack_carry(what: String) -> int:
 	return int((Wear.BIG_PACK if GameState.wearing(&"big_pack") else CARRY)[what])
+
+
+## Logs riding on the hand cart: whatever won't fit in the pack. While there are any,
+## you're pushing the cart (slower, no casting or boats) until you drop some off.
+const CART_LOGS := 9
+
+func cart_logs() -> int:
+	return maxi(0, int(pack.logs) - pack_carry("logs"))
+
+
+## Does the Shawmut culvert's log jam block a boat here (tiles)? Until it's cut out,
+## nothing floats through the pipe; you can still carry the canoe over the road.
+const JAM_BLOCK := 1.8
+
+func jam_blocks(at: Vector2) -> bool:
+	return not culvert_clear and culvert_pos != Vector2.INF and GameState.at_home() and at.distance_to(culvert_pos) < JAM_BLOCK
 
 
 func haul_max() -> int:
@@ -271,7 +295,7 @@ func has_home() -> bool:
 
 
 func near_home(t: Vector2i, r: int = 3) -> bool:
-	return has_home() and absi(t.x - home_tile.x) <= r and absi(t.y - home_tile.y) <= r
+	return has_home() and GameState.at_home() and absi(t.x - home_tile.x) <= r and absi(t.y - home_tile.y) <= r
 
 
 ## Making a camp your home starts a woodpile there. Allowed until you build on it. The
@@ -354,6 +378,8 @@ func all_rings() -> Array:
 
 
 func ring_near(t: Vector2i, r: int = 2) -> Vector2i:
+	if not GameState.at_home():
+		return Vector2i(-1, -1)   # (the home base loop is Turner Pond's)
 	for g in all_rings():
 		if absi(g.x - t.x) <= r and absi(g.y - t.y) <= r:
 			return g
@@ -436,7 +462,7 @@ func fire_lit() -> bool:
 
 
 func fire_near(t: Vector2i, r: int = 3) -> bool:
-	return fire_lit() and absi(t.x - fire_tile.x) <= r and absi(t.y - fire_tile.y) <= r
+	return fire_lit() and GameState.at_home() and absi(t.x - fire_tile.x) <= r and absi(t.y - fire_tile.y) <= r
 
 
 ## Lights a fire of sticks at the nearest ring, or adds to one that's going.
@@ -470,8 +496,8 @@ func fire_hours_left() -> float:
 ## The nearest thing to do at a point (tiles), for the Square prompt:
 ## {kind, id, label, pos} or {} when there's nothing.
 func nearest(at: Vector2) -> Dictionary:
-	if map == null:
-		return {}
+	if map == null or not GameState.at_home():
+		return {}   # (gathering, junk, chopping and building are Turner Pond's home base loop)
 	var best := {}
 	var best_d := INF
 	var consider := func(kind: String, id: String, label: String, pos: Vector2, reach: float) -> void:

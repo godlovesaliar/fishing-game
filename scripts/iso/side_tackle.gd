@@ -4,7 +4,7 @@ extends RefCounted
 const WORM_SHADER := preload("res://assets/shaders/worm.gdshader")
 const RED := Color(0.86, 0.07, 0.05)
 const WHITE := Color(0.84, 0.84, 0.85)
-const BOBBER_R := 0.072
+const BOBBER_R := 0.056    # (bigger than life, but no longer the size of the angler's head)
 
 
 ## A classic push-button bobber: white dome with the red button on top, red bottom half

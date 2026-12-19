@@ -40,8 +40,8 @@ func build(world: IsoWorld) -> void:
 
 
 func refresh() -> void:
-	if w == null:
-		return
+	if w == null or not GameState.at_home():
+		return   # (the home base loop is Turner Pond's)
 	_sync_items()
 	_refresh_fixed()
 	_refresh_built()

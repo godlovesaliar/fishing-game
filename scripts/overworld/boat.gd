@@ -188,6 +188,8 @@ func _hull_ok(p: Vector2, h: float = INF) -> bool:
 		var t := LakeMap.to_tile(p + off)
 		if not map.is_water(t) or map.depth_at_tile(t) < draft_m:
 			return false
+		if HomeBase.jam_blocks((p + off) / LakeMap.TILE):
+			return false   # (the culvert jam)
 	return true
 
 
@@ -206,13 +208,13 @@ func _slide(dir: Vector2, dt: float) -> bool:
 	if _hull_ok(position):
 		return false
 	var next := position + dir * speed * dt
-	if map.is_water(LakeMap.to_tile(next)):
+	if map.is_water(LakeMap.to_tile(next)) and not HomeBase.jam_blocks(next / LakeMap.TILE):
 		position = next
 		return true
 	# wedged with the middle of the hull hard against the bank: ease along it
 	var mv := dir * maxf(speed, 8.0) * dt
 	for along in [Vector2(mv.x, 0.0), Vector2(0.0, mv.y)]:
-		if along != Vector2.ZERO and map.is_water(LakeMap.to_tile(position + along)):
+		if along != Vector2.ZERO and map.is_water(LakeMap.to_tile(position + along)) and not HomeBase.jam_blocks((position + along) / LakeMap.TILE):
 			position += along
 			return true
 	return false

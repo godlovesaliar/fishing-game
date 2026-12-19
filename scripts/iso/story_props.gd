@@ -28,6 +28,8 @@ func refresh() -> void:
 		ch.queue_free()
 	_cart = null
 	_foam = null
+	if not GameState.at_home():
+		return   # (Bruce's shop, the dam, the barrel: all Turner Pond)
 	_shop(Story.shop_level())
 	if not Story.active():
 		return

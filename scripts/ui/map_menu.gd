@@ -29,6 +29,8 @@ var explore: ExploreMap
 var map: LakeMap
 var map_data: MapData
 var player: Player
+## The lake's boat (your canoe, or the boatyard's): drawn on the sheet while you're away from it.
+var boat: Boat
 
 var sheet: MapSheet
 var center := Vector2.ZERO      # tile at the middle of the view
@@ -467,6 +469,10 @@ func _draw_ink() -> void:
 				tp.x = at.x - 9 - w
 			c.draw_string_outline(f, tp, note, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, 3, Paper.PAPER)
 			c.draw_string(f, tp, note, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Paper.INK)
+	# your boat, when it's somewhere you aren't
+	if boat and player and boat.position.x > -1000.0 and not player.in_boat and not boat.carried:
+		draw_boat(c, to_view(boat.position / float(LakeMap.TILE)), boat.heading,
+				boat.display_name, VIEW.size.x)
 	# you are here
 	if player:
 		var me := to_view(player.position / float(LakeMap.TILE))
@@ -490,6 +496,32 @@ func _draw_ink() -> void:
 			var a := clampf(_warn_t / 0.4, 0.0, 1.0)
 			c.draw_string_outline(f, tp, s, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, 3, Color(Paper.PAPER, a))
 			c.draw_string(f, tp, s, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(Paper.RED, a))
+
+
+## The boat, drawn in ink: a little hull pointing the way it lies, ringed, and its name
+## beside it (kept on the sheet, `width` wide).
+static func draw_boat(c: CanvasItem, at: Vector2, heading: float, label: String, width: float) -> void:
+	var dir := Vector2.from_angle(heading)
+	var side := dir.orthogonal()
+	var hull := PackedVector2Array()
+	for k: int in 9:   # pointed bow, rounded stern
+		var t := -1.0 + k * 0.25
+		hull.append(at + dir * t * 5.0 + side * sqrt(maxf(0.0, 1.0 - t * t)) * 2.0)
+	for k: int in 9:
+		var t := 1.0 - k * 0.25
+		hull.append(at + dir * t * 5.0 - side * sqrt(maxf(0.0, 1.0 - t * t)) * 2.0)
+	c.draw_circle(at, 7.5, Color(PIN_COLORS[&"note"], 0.16))
+	c.draw_arc(at, 7.5, 0.0, TAU, 24, Color(PIN_COLORS[&"note"], 0.7), 0.8, true)
+	c.draw_colored_polygon(hull, Color("8a5a3c"))
+	hull.append(hull[0])
+	c.draw_polyline(hull, Paper.INK, 0.8, true)
+	var f := UiTheme.body_font()
+	var w := f.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 7).x
+	var tp := at + Vector2(10, 3)
+	if tp.x + w > width - 4:
+		tp.x = at.x - 10 - w
+	c.draw_string_outline(f, tp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, 3, Paper.PAPER)
+	c.draw_string(f, tp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Paper.INK)
 
 
 ## A map tack: a little shadow, the needle, and a colored head stamped with what it marks.

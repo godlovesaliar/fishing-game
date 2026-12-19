@@ -18,6 +18,8 @@ var opening: Opening
 var catch_popup: CatchPopup
 var help: HelpMenu
 var map_menu: MapMenu
+var bus_menu: BusMenu
+var truck_menu: TruckMenu
 ## What the paper map remembers: where you've been, your pins and pencil.
 var explore: ExploreMap
 var _menu_return: Mode = Mode.OVERWORLD
@@ -56,6 +58,13 @@ func _ready() -> void:
 	WorldClock.base_water_temp = map_data.base_water_temp_f
 	var loaded := GameState.load_game()
 	WorldClock.sync_season()   # (the world below is built in this season's colors)
+	if not GameState.at_home() and GameState.has_rental() and GameState.rental != map_data.boat_kind:
+		map_data = map_data.duplicate()   # (the boat you rented, not the lake's own)
+		map_data.boat_kind = GameState.rental
+	elif not GameState.at_home() and not GameState.has_rental() and Story.truck_here() \
+			and (Story.canoe_in_bed or _own_canoe_was_out()) and map_data.boat_kind != &"canoe":
+		map_data = map_data.duplicate()   # (your own canoe, in the truck bed)
+		map_data.boat_kind = &"canoe"
 
 	overworld = Overworld.new()
 	add_child(overworld)
@@ -69,11 +78,26 @@ func _ready() -> void:
 	Ambience.setup(overworld.map)
 	overworld.player.world_action = func() -> Dictionary:
 		var at: Vector2 = overworld.player.position / LakeMap.TILE
+		var bus := _bus_stop_near(at)
+		if not bus.is_empty():
+			return bus
+		var tr := _truck_near(at)
+		if not tr.is_empty():
+			return tr
 		var st := Story.nearest(at)   # (story mode's dam jam and barrel come first)
 		return st if not st.is_empty() else HomeBase.nearest(at)
 	overworld.player.set_down_barrel = Story.set_barrel_down
+	overworld.player.load_canoe = _load_canoe
 	Story.boat_ref = overworld.boat
 	_place_story_canoe()
+	if Story.active() and GameState.at_home():   # (a load on the hand cart when the game was saved)
+		if Story.barrel == "carried":
+			overworld.player.carrying = "barrel"
+		elif Story.cart_part != "":
+			overworld.player.carrying = "cart_part"
+	GameState.player_ref = overworld.player
+	if loaded and GameState.arrive_at == "" and not GameState.wake_at_camp:
+		_restore_spot()   # (back where you were, with the boat you were in)
 	overworld.player.world_do = _world_do
 	HomeBase.milestone.connect(func(t): hud.toast(t, 6.0))
 	HomeBase.stage_card.connect(func(k: int):
@@ -149,6 +173,7 @@ func _ready() -> void:
 	view_label.add_theme_color_override("font_color", UiTheme.MUTED)
 	ui_root.add_child(view_label)
 	shop = ShopMenu.new()
+	shop.rent_requested.connect(func(kind: StringName, price: int): rent_boat(kind, price))
 	tackle = TackleMenu.new()
 	pack_menu = PackMenu.new()
 	pack_menu.player = overworld.player
@@ -162,6 +187,7 @@ func _ready() -> void:
 	map_menu.map = overworld.map
 	map_menu.map_data = map_data
 	map_menu.player = overworld.player
+	map_menu.boat = overworld.boat
 	help.request.connect(_on_pause_request)
 	camp_menu = CampMenu.new()
 	camp_menu.map = overworld.map
@@ -169,6 +195,11 @@ func _ready() -> void:
 	camp_menu.message.connect(func(t): hud.toast(t, 5.0))
 	camp_menu.slept.connect(_on_slept)
 	camp_menu.place.connect(_start_placing)
+	bus_menu = BusMenu.new()
+	bus_menu.ride.connect(_ride_bus)
+	truck_menu = TruckMenu.new()
+	truck_menu.drive.connect(_drive)
+	truck_menu.unload.connect(_unload_canoe)
 	fade = ColorRect.new()
 	fade.color = Color(0.02, 0.02, 0.05, 0.0)
 	fade.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -176,7 +207,7 @@ func _ready() -> void:
 	var fps := preload("res://scripts/ui/fps_counter.gd").new()
 	fps.look_name = func() -> String: return LOOK_NAMES[look]
 	ui_layer.add_child(fps)
-	for m in [shop, tackle, pack_menu, journal, catch_popup, help, camp_menu, map_menu]:
+	for m in [shop, tackle, pack_menu, journal, catch_popup, help, camp_menu, map_menu, bus_menu, truck_menu]:
 		ui_root.add_child(m)
 		m.closed.connect(_on_menu_closed.bind(m))
 	ui_root.add_child(fade)
@@ -196,7 +227,9 @@ func _ready() -> void:
 		Story.begin()
 	Story.entry_added.connect(func(_tab, _id): hud.journal_cue())
 	Music.set_mode("menu" if GameState.show_title else "game")
-	if GameState.wake_at_camp:
+	if GameState.arrive_at != "":
+		_arrive()
+	elif GameState.wake_at_camp:
 		_wake_into_season()
 	elif GameState.show_title:
 		_show_title()
@@ -497,7 +530,7 @@ const CHORE_FOR := {"tree": "chop", "culvert": "chop", "dam_tree": "chop", "dam_
 const STAND_OFF := {"tree": 0.42, "dump": 0.8, "culvert": 0.0, "dam_tree": 0.42, "dam_log": 0.5, "barrel_dig": 0.5}   # tiles back from it
 const HAPPEN_AT := {"chop": 0.92, "pickup": 0.45, "dig": 0.8}
 const BAMPY_FREEZE := 5.0   # seconds the Bampy photo holds before the catch card
-const STORY_KINDS := ["look", "dam_junk", "dam_tree", "dam_log", "barrel_dig", "barrel_wrap", "barrel_load"]   # how far into the chore it happens
+const STORY_KINDS := ["look", "truck_look", "truck_part", "dam_junk", "dam_tree", "dam_log", "barrel_dig", "barrel_wrap", "barrel_load"]   # how far into the chore it happens
 var _quiet_act := false
 ## A chop under way (walking up, then swinging): Square must stay held until the tree
 ## comes down, or it's called off (_watch_chop). Bumped to cancel a pending one.
@@ -507,6 +540,12 @@ var _chopping := false
 
 func _world_do(t: Dictionary) -> void:
 	var p := overworld.player
+	if String(t.kind) == "bus":
+		_open_menu(bus_menu)   # (the timetable on the post: nothing to walk up and do)
+		return
+	if String(t.kind) == "truck":
+		_open_menu(truck_menu)
+		return
 	var chopping: bool = CHORE_FOR.get(String(t.kind), "") == "chop"
 	_chop_n += 1
 	var mine := _chop_n
@@ -555,6 +594,8 @@ func _world_happen(t: Dictionary, n := -1) -> void:
 		said = Story.act(t)
 		if Story.barrel == "carried":
 			overworld.player.carrying = "barrel"
+		elif Story.cart_part != "":
+			overworld.player.carrying = "cart_part"
 	else:
 		said = HomeBase.act(t)
 	_quiet_act = false
@@ -576,7 +617,8 @@ func _on_slept(hours: float) -> void:
 	var tw := create_tween()
 	tw.tween_interval(0.2)
 	tw.tween_property(fade, "color:a", 0.0, 0.6)   # quick, so you see yourself still lying there
-	hud.toast("You sleep %.0f hours. It's %s, day %d." % [hours, WorldClock.time_text(), WorldClock.day], 5.0)
+	hud.toast("You sleep %.0f hours. It's %s, day %d.%s" % [hours, WorldClock.time_text(), WorldClock.day,
+			" Well rested: you'll tire less today." if Camp.is_well_rested() else ""], 5.0)
 	if view_3d:
 		# wake by the tent: a moment lying there, then getting up
 		if Camp.has_camp():
@@ -595,7 +637,8 @@ func _wake_into_season() -> void:
 	if view_3d:
 		overworld.player.busy_t = minf(iso.player_model.wake_up(), 6.0)
 	create_tween().tween_property(fade, "color:a", 0.0, 0.8).set_delay(0.3)
-	hud.toast("%s. It's %s, day %d." % [WorldClock.season_text(), WorldClock.time_text(), WorldClock.day], 5.0)
+	hud.toast("%s. It's %s, day %d.%s" % [WorldClock.season_text(), WorldClock.time_text(), WorldClock.day,
+			" Well rested." if Camp.is_well_rested() else ""], 5.0)
 
 
 ## What you wear, on the angler out in the world and the one in the side view.
@@ -654,7 +697,7 @@ func _on_underwater_finished(r: Dictionary) -> void:
 		catch_popup.lure_name = lure.display_name
 		catch_popup.personal_best = pb and FishLog.caught_count(sp.id) > 1
 		catch_popup.legend = String(r.get("legend", ""))
-		if r.has("legend") and Story.active():
+		if r.has("legend") and Story.active() and GameState.at_home():
 			# the moment stops like a photo, with the angler's line under it, then the card
 			overworld.player.locked = true
 			get_tree().create_timer(0.7).timeout.connect(func():   # (as the fish comes up out of the water)
@@ -664,7 +707,7 @@ func _on_underwater_finished(r: Dictionary) -> void:
 			return
 		_open_menu(catch_popup)
 		if r.has("legend"):
-			hud.toast("You caught %s, the legend of the Swimming Hole!" % r.legend, 6.0)
+			hud.toast(("You caught %s, the legend of the Swimming Hole!" if GameState.at_home() else "You caught %s!") % r.legend, 6.0)
 	elif r.has("message"):
 		hud.toast(String(r.message))
 	if r.result == "snap" and r.has("weight"):
@@ -818,7 +861,13 @@ func _leave_title() -> void:
 ## stays wherever it was left (on the water, or set down ashore).
 func _place_story_canoe() -> void:
 	var b := overworld.boat
+	if not GameState.at_home():
+		_place_rental()   # (another lake: the boatyard's boat, if you've rented one)
+		return
 	if not Story.active():
+		return
+	if Story.canoe_in_bed:
+		_canoe_off_map()   # (strapped in the truck bed, wherever the truck is)
 		return
 	if not Story.flag("canoe_found"):
 		b.position = Story.CANOE_AT * LakeMap.TILE
@@ -831,13 +880,285 @@ func _place_story_canoe() -> void:
 	_rescue_canoe.call_deferred()   # (once the angler is where the load puts them)
 
 
+## A load puts you back where the save was made (GameState.saved_spot): on foot, in the
+## boat, or with the canoe up on your shoulders. The boat goes back where it was too:
+## a rental (still today's), or your own canoe taken out of the truck at another lake.
+func _restore_spot() -> void:
+	var s := GameState.saved_spot
+	if s.is_empty() or StringName(s.get("map", "")) != GameState.map_id:
+		return
+	var p := overworld.player
+	var b := overworld.boat
+	var m := overworld.map
+	var pos := Vector2(float(s.get("x", 0.0)), float(s.get("y", 0.0)))
+	if not m.in_bounds(LakeMap.to_tile(pos)):
+		return
+	var bs: Array = s.get("boat", [])
+	var boat_ok := bs.size() >= 5 and StringName(bs[4]) == b.kind
+	if boat_ok and not GameState.at_home():
+		if GameState.has_rental():
+			boat_ok = bool(s.get("rental", false)) and b.position.x > -1000.0
+		elif _own_canoe_was_out():
+			Story.canoe_in_bed = false   # (_place_rental put it back in the bed: it was out on the water)
+		else:
+			boat_ok = false
+	elif boat_ok and b.position.x <= -1000.0:
+		boat_ok = false   # (home: the canoe's in the truck bed)
+	if boat_ok:
+		b.position = Vector2(float(bs[0]), float(bs[1]))
+		b.heading = float(bs[2])
+		b.ashore = bool(bs[3])
+		b.carried = false
+		b.speed = 0.0
+	if bool(s.get("in_boat", false)) and boat_ok and not b.ashore:
+		p.in_boat = true
+		p.state = Player.State.BOAT
+		p.position = b.position
+	elif bool(s.get("carry_canoe", false)) and boat_ok and b.kind == &"canoe" and p.carrying == "":
+		p.position = pos
+		b.position = pos
+		b.carried = true
+		b.ashore = false
+		p.carrying = "canoe"
+		p.rod_stowed = true
+	else:
+		p.position = LakeMap.tile_center(_dry_tile(LakeMap.to_tile(pos))) if not m.is_walkable(LakeMap.to_tile(pos)) else pos
+
+
+## The save was made at this lake with your own canoe out of the truck (not a rental).
+func _own_canoe_was_out() -> bool:
+	var s := GameState.saved_spot
+	var bs: Array = s.get("boat", [])
+	return Story.active() and not GameState.at_home() and StringName(s.get("map", "")) == GameState.map_id \
+			and bs.size() >= 5 and StringName(bs[4]) == &"canoe" and not bool(s.get("rental", false))
+
+
+## The nearest walkable tile to `t` (itself if it is), within four tiles.
+func _dry_tile(t: Vector2i) -> Vector2i:
+	var m := overworld.map
+	if m.is_walkable(t):
+		return t
+	var best := t
+	var bd := INF
+	for dy in range(-4, 5):
+		for dx in range(-4, 5):
+			var n := t + Vector2i(dx, dy)
+			if m.in_bounds(n) and m.is_walkable(n) and Vector2(dx, dy).length() < bd:
+				bd = Vector2(dx, dy).length()
+				best = n
+	return best
+
+
+## Away from home the lake's boat is the boatyard's: it waits at the ramp only on the day
+## you've rented it, and is out of reach (off the map) otherwise.
+func _place_rental() -> void:
+	var b := overworld.boat
+	if GameState.has_rental():
+		b.position = LakeMap.tile_center(overworld.map.boat_start)
+		b.ashore = false
+	else:
+		b.position = Vector2(-4000, -4000)   # (or your own canoe, in the truck bed)
+		if Story.active() and Story.truck_here() and not Story.canoe_in_bed and b.kind == &"canoe":
+			Story.canoe_in_bed = true   # (taken out here, then the game reloaded: back in the bed)
+	b.speed = 0.0
+
+
+## Renting at the boatyard: the boat floats at the ramp straight away. Another kind than
+## the one on the water (a canoe, or back to the jon boat) is swapped in place, and you
+## can switch boats the same day (each rental is paid for).
+func rent_boat(kind: StringName, price: int) -> bool:
+	if GameState.has_rental() and GameState.rental == kind:
+		hud.toast("You've already got the %s" % ("canoe" if kind == &"canoe" else "jon boat"), 2.5)
+		return false
+	if overworld.player.in_boat or overworld.boat.carried:
+		hud.toast("Bring the boat back first", 2.5)
+		return false
+	var own_canoe := Story.active() and not GameState.has_rental() and Story.truck_here() \
+			and not Story.canoe_in_bed and overworld.boat.kind == &"canoe"
+	if not GameState.rent_boat(kind, price):
+		hud.toast("You need $%d" % price, 2.5)
+		return false
+	if own_canoe:
+		Story.canoe_in_bed = true   # (your own canoe goes back in the truck bed)
+	if kind != overworld.boat.kind:
+		_swap_boat(kind)
+	_place_rental()
+	hud.toast("%s waiting at the ramp" % ("Canoe" if kind == &"canoe" else "Jon boat"), 4.0)
+	GameState.save_game()
+	return true
+
+
+## The lake's boat becomes another kind, in place: the overworld boat and both 3D models.
+func _swap_boat(kind: StringName) -> void:
+	var b := overworld.boat
+	b.setup(kind)
+	b.carried = false
+	b.ashore = false
+	b.speed = 0.0
+	iso.rebuild_boat()
+	slice.rebuild_boat()
+
+
+func _reload_under_fade() -> void:
+	GameState.save_game()
+	explore.save_state()
+	fade.color.a = 0.0
+	var tw := create_tween()
+	tw.tween_property(fade, "color:a", 1.0, 0.4)
+	tw.tween_callback(func(): get_tree().reload_current_scene())
+
+
+# ------------------------------------------------------------ the truck
+
+## The truck's Square prompt, when you're on foot beside it (story mode, once it runs).
+func _truck_near(at: Vector2) -> Dictionary:
+	var p := overworld.player
+	if p.in_boat or p.carrying != "" or not Story.truck_here():
+		return {}
+	if at.distance_to(Story.truck_spot()) <= Story.TRUCK_REACH:
+		return {"kind": "truck", "label": "Truck", "pos": Story.truck_spot()}
+	return {}
+
+
+func _canoe_off_map() -> void:
+	var b := overworld.boat
+	b.position = Vector2(-4000, -4000)
+	b.ashore = true
+	b.carried = false
+	b.speed = 0.0
+
+
+## Square while carrying the canoe up to the truck: into the bed. (Not a boatyard canoe.)
+func _load_canoe() -> bool:
+	var p := overworld.player
+	if not Story.truck_here() or overworld.boat.kind != &"canoe":
+		return false
+	if p.position.distance_to(Story.truck_spot() * LakeMap.TILE) > (Story.TRUCK_REACH + 0.5) * LakeMap.TILE:
+		return false
+	if GameState.has_rental():
+		hud.toast("That's the boatyard's canoe", 2.5)
+		return false
+	Story.canoe_in_bed = true
+	_canoe_off_map()
+	Story.changed.emit()
+	hud.toast("Canoe in the truck", 2.5)
+	GameState.save_game()
+	return true
+
+
+## The truck menu's "Take the canoe out": up on your shoulders, ready to carry to the water.
+func _unload_canoe() -> void:
+	if not TruckMenu.can_unload() or overworld.boat.kind != &"canoe":
+		return
+	var p := overworld.player
+	Story.canoe_in_bed = false
+	overworld.boat.position = p.position
+	p._lift_canoe()
+	Story.changed.emit()
+
+
+## Driving to another lake: a short drive on the drawn card, and out by the truck there.
+## Away from home the canoe can't stay behind, so it goes back in the bed.
+func _drive(dest: StringName) -> void:
+	if not Story.truck_here() or not DB.maps.has(dest):
+		return
+	var b := overworld.boat
+	if not GameState.at_home() and not Story.canoe_in_bed and b.kind == &"canoe" and not GameState.has_rental():
+		Story.canoe_in_bed = true
+		overworld.player.carrying = ""
+		overworld.player.in_boat = false
+	mode = Mode.MENU
+	overworld.player.locked = true
+	var depart := WorldClock.minutes
+	var card := BusRide.new()
+	card.by_truck = true
+	card.trip_text = "About half an hour in the truck"
+	card.from_end = BusMenu.END_OF.get(GameState.map_id, "New Bedford")
+	card.to_name = DB.maps[dest].display_name
+	ui_root.add_child(card)
+	ui_root.move_child(fade, -1)
+	card.done.connect(func():
+		WorldClock.minutes = depart   # (the drive takes DRIVE_MIN, however long the card ran)
+		WorldClock.advance(TruckMenu.DRIVE_MIN)
+		explore.save_state()
+		GameState.save_game()   # (the home canoe's spot, while this is still home)
+		GameState.travel_by_truck(dest)
+		Story.drove_to(dest)
+		GameState.save_game()
+		get_tree().reload_current_scene())
+
+
+# ------------------------------------------------------------ the bus
+
+const BUS_REACH := 1.6   # tiles from the stop's post
+
+## The bus stop's timetable, when you're standing by one ("# spot bus_stop" in the map).
+func _bus_stop_near(at: Vector2) -> Dictionary:
+	if overworld.player.in_boat or overworld.player.carrying != "":
+		return {}
+	for sp in overworld.map.spots:
+		if sp.kind == "bus_stop" and at.distance_to(sp.pos) <= BUS_REACH:
+			return {"kind": "bus", "label": "Bus stop", "pos": sp.pos}
+	return {}
+
+
+## Where a lake's bus stop is (tiles), or the start tile when it has none.
+func _bus_stop_at() -> Vector2:
+	for sp in overworld.map.spots:
+		if sp.kind == "bus_stop":
+			return sp.pos
+	return Vector2(overworld.map.player_start) + Vector2(0.5, 0.5)
+
+
+## Catching the bus: wait for it, pay, an hour's ride on the drawn card, and off at the
+## other lake's stop (a reload, since it's another map).
+func _ride_bus(dest: StringName, depart: float) -> void:
+	if depart < 0.0 or not GameState.spend(GameState.BUS_FARE):
+		hud.toast("No bus for you right now", 2.5)
+		return
+	mode = Mode.MENU
+	overworld.player.locked = true
+	var card := BusRide.new()
+	card.from_end = BusMenu.END_OF.get(GameState.map_id, "New Bedford")
+	card.to_name = DB.maps[dest].display_name
+	ui_root.add_child(card)
+	ui_root.move_child(fade, -1)
+	card.done.connect(func():
+		WorldClock.minutes = depart + BusMenu.RIDE_MIN
+		explore.save_state()
+		GameState.travel_to(dest)
+		GameState.save_game()
+		get_tree().reload_current_scene())
+
+
+## Just off the bus (or back from renting a boat that needed the world rebuilt).
+func _arrive() -> void:
+	var how := GameState.arrive_at
+	GameState.arrive_at = ""
+	var m := overworld.map
+	var at := _bus_stop_at() if how == "bus" else Vector2(m.boat_start) + Vector2(0.5, 0.5)
+	if how == "truck" and Story.truck_here():   # (out the driver's door)
+		at = Story.truck_spot() + Vector2(0.0, -0.75).rotated(-Story.truck_yaw())
+	var t := _dry_tile(LakeMap.to_tile(at * LakeMap.TILE))   # (nearest dry ground)
+	overworld.player.position = LakeMap.tile_center(t)
+	fade.color.a = 1.0
+	create_tween().tween_property(fade, "color:a", 0.0, 0.8).set_delay(0.2)
+	if how == "bus" or how == "truck":
+		hud.toast("%s. It's %s." % [map_data.display_name, WorldClock.time_text()], 5.0)
+		if Story.active():
+			Story.on_arrived(GameState.map_id)
+	else:
+		hud.toast("Your %s is at the ramp" % ("canoe" if overworld.boat.kind == &"canoe" else "jon boat"), 4.0)
+	GameState.save_game()
+
+
 ## Story mode: a canoe you can't walk to (left on the water off an island, say, and the
 ## game reloaded with you back on shore) comes back to the dock, or to the water nearest
 ## you if the dock is out of reach too. Otherwise the save would be stuck.
 func _rescue_canoe() -> void:
 	var b := overworld.boat
 	var p := overworld.player
-	if not Story.active() or not Story.flag("canoe_found") or p.in_boat or b.carried:
+	if not Story.active() or not Story.flag("canoe_found") or Story.canoe_in_bed or p.in_boat or b.carried or not GameState.at_home():
 		return
 	var m := overworld.map
 	var start := LakeMap.to_tile(p.position)
@@ -883,9 +1204,22 @@ func _story_tick() -> void:
 	if not Story.active():
 		return
 	Story.player_tile = overworld.player.position / LakeMap.TILE
+	_cart_logs_tick()
 	var thought := Story.poll()
 	if thought != "":
 		hud.thought(thought)
+
+
+## More logs than the pack holds ride on the hand cart: you're pushing it (slow, no
+## casting, no boats) until you drop some at the pile or build with them.
+func _cart_logs_tick() -> void:
+	var p := overworld.player
+	var over := HomeBase.cart_logs() > 0
+	if over and p.carrying == "" and not p.in_boat:
+		p.carrying = "logs"
+		p.rod_stowed = true
+	elif not over and p.carrying == "logs":
+		p.carrying = ""
 
 
 ## The opening (a new story): the note on the kitchen table, the newspapers, the deeds

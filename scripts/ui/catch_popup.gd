@@ -63,7 +63,7 @@ func build() -> void:
 
 ## Bampy, caught in story mode: a trophy, not a fish for the creel.
 func _trophy() -> bool:
-	return legend != "" and Story.active()
+	return legend != "" and Story.active() and GameState.at_home()   # (Bampy's keep-or-replica card)
 
 
 func _keep() -> void:

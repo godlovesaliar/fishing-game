@@ -242,7 +242,7 @@ var _pile_top := Vector3.ZERO      # where the last pile's loose one goes, from 
 ## Food is small next to the camp gear, so it's put out in piles: cans in a pyramid, bags
 ## and sandwiches in threes. Builds all but the one you'd take, and returns that one.
 func _food_pile(b: Node3D, res: Resource, at: Vector3) -> Node3D:
-	var one := {&"canned_stew": Vector3(0.084, 0.10, 0.084), &"trail_mix": Vector3(0.125, 0.15, 0.08)}.get(res.id, Vector3(0.125, 0.07, 0.125)) as Vector3
+	var one := {&"canned_stew": Vector3(0.084, 0.10, 0.084), &"trail_mix": Vector3(0.125, 0.15, 0.08), &"coffee": Vector3(0.07, 0.11, 0.07)}.get(res.id, Vector3(0.125, 0.07, 0.125)) as Vector3
 	var sz := ItemView._bounds(ShopPacks.make(res, one)).size
 	var spots := []
 	match res.id:
@@ -252,6 +252,8 @@ func _food_pile(b: Node3D, res: Resource, at: Vector3) -> Node3D:
 					spots.append(Vector3((k - (2 - row) * 0.5) * (sz.x + 0.003), row * sz.y, 0.004 * sin(row * 2.0 + k)))
 		&"trail_mix":
 			spots = [Vector3(-0.062, 0, -0.045), Vector3(0.064, 0, -0.040), Vector3(0.004, 0, 0.035)]
+		&"coffee":   # cups in a row (they don't stack)
+			spots = [Vector3(-0.06, 0, -0.02), Vector3(0.06, 0, -0.025), Vector3(0.0, 0, 0.03)]
 		_:
 			spots = [Vector3(-0.068, 0, -0.01), Vector3(0.068, 0, 0.0), Vector3(0.0, sz.y, -0.004)]
 	_pile_top = spots.pop_back()

@@ -27,8 +27,25 @@ var free_season := 1
 ## Set when a sleep carried the calendar into a new season: the scene reloads to
 ## redraw the world, and the angler wakes by the tent (main.gd). Not saved.
 var wake_at_camp := false
-## Lakes the player can pick in Free Fish.
+## Lakes the player can pick in Free Fish (and ride the bus to in the story).
 var unlocked_maps: Array[StringName] = [&"turner_pond"]
+## The story's lake: where the game opens (Free Fish borrows map_id for its own pick).
+var story_map: StringName = &"turner_pond"
+## A boat rented from a lake's boatyard: good for the day it was rented, on that lake.
+var rental: StringName = &""
+var rental_day := -1
+## Bus rides taken (the truck comes later, once you're tired of the bus).
+var bus_trips := 0
+## Where you appear after a reload that moved you: "bus" (off the bus, at the stop),
+## "truck" (out of the truck where it parks), "ramp" (a rented boat brought round). Not saved.
+var arrive_at := ""
+## Where you were when the game was saved, so a load puts you (and the boat you were in or
+## carrying) back there: {map, x, y, in_boat, carry_canoe, boat: [x, y, heading, ashore, kind]}.
+## The story's spot only: Free Fish keeps the one it loaded. main.gd sets player_ref.
+var saved_spot: Dictionary = {}
+var player_ref: Node2D
+const HOME_MAP := &"turner_pond"
+const BUS_FARE := 5
 const CREEL_LIMIT := 8
 
 ## Free Fish hands you these instead of story-only rods (the princess rod), on top of
@@ -88,6 +105,57 @@ func _process(delta: float) -> void:
 func _ready() -> void:
 	if _is_test:
 		give_rod(START_ROD)   # (the tests fish from the start)
+	else:
+		_peek_story_map()
+
+
+## Turner Pond: home (the home base, the story's props, the canoe).
+func at_home() -> bool:
+	return map_id == HOME_MAP
+
+
+func has_rental() -> bool:
+	return rental != &"" and rental_day == WorldClock.day and not at_home()
+
+
+func rent_boat(kind: StringName, price: int) -> bool:
+	if not spend(price):
+		return false
+	rental = kind
+	rental_day = WorldClock.day
+	return true
+
+
+## The lake the save was on, so the game opens there (before the world is built).
+func _peek_story_map() -> void:
+	if not FileAccess.file_exists(save_path):
+		return
+	var data = JSON.parse_string(FileAccess.get_file_as_string(save_path))
+	if typeof(data) == TYPE_DICTIONARY:
+		var m := StringName(data.get("story_map", "turner_pond"))
+		if ResourceLoader.exists("res://data/maps/%s.tres" % m):
+			story_map = m
+			map_id = m
+
+
+## The bus: pay, ride, and reload on the other lake (you step off at its bus stop).
+func travel_to(id: StringName) -> void:
+	bus_trips += 1
+	rental = &""
+	map_id = id
+	if not free_fish:
+		story_map = id
+	arrive_at = "bus"
+
+
+## Driving the truck to another lake (story mode, once Joe's fixed it): no fare, no
+## bus count; you get out by the truck where it parks there (main.gd).
+func travel_by_truck(id: StringName) -> void:
+	rental = &""
+	map_id = id
+	if not free_fish:
+		story_map = id
+	arrive_at = "truck"
 
 
 func rod() -> RodData:
@@ -136,6 +204,8 @@ func rod_choices() -> Array[StringName]:
 ## Into Free Fish: if the rod in hand is story-only, a default rod goes in your hand.
 func enter_free_fish() -> void:
 	career_rod = equipped_rod
+	if not free_fish:
+		story_map = map_id   # (Free Fish borrows map_id for the lake it picks)
 	free_fish = true
 	if not equipped_rod in rod_choices():
 		equipped_rod = rod_choices()[0]
@@ -145,6 +215,7 @@ func enter_free_fish() -> void:
 ## Back out of Free Fish: the story's rod comes back.
 func leave_free_fish() -> void:
 	free_fish = false
+	map_id = story_map
 	if career_rod in owned_rods:
 		equipped_rod = career_rod
 	elif not equipped_rod in owned_rods:
@@ -474,12 +545,33 @@ func save_game() -> void:
 		"junk_cleaned": junk_cleaned,
 		"finds": finds,
 		"story": Story.to_dict(),
+		"maps": unlocked_maps.map(func(x): return String(x)),
+		"story_map": String(story_map if free_fish else map_id),
+		"rental": String(rental),
+		"rental_day": rental_day,
+		"bus_trips": bus_trips,
+		"spot": _spot_now(),
 	}
 	if free_fish:
 		data.camp["enabled"] = career_camp_enabled
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(data, "  "))
+
+
+## Where the angler is right now, for the save (see saved_spot). Mid-travel (the map has
+## changed but you're still on the old one) and in Free Fish it keeps the last one.
+func _spot_now() -> Dictionary:
+	if free_fish or arrive_at != "" or player_ref == null or not is_instance_valid(player_ref):
+		return saved_spot
+	var p = player_ref
+	var d := {"map": String(map_id), "x": p.position.x, "y": p.position.y,
+		"in_boat": bool(p.in_boat), "carry_canoe": p.carrying == "canoe", "rental": has_rental()}
+	var b = p.boat
+	if b and is_instance_valid(b) and b.position.x > -1000.0:   # (off the map: the truck bed, or no boat today)
+		d["boat"] = [b.position.x, b.position.y, b.heading, bool(b.ashore or b.carried), String(b.kind)]
+	saved_spot = d
+	return d
 
 
 func load_game() -> bool:
@@ -536,6 +628,15 @@ func load_game() -> bool:
 	HomeBase.from_dict(data.get("home", {}))
 	junk_cleaned = Array(data.get("junk_cleaned", []))
 	finds = Array(data.get("finds", []))
+	unlocked_maps.clear()
+	for m in data.get("maps", ["turner_pond"]):
+		if not StringName(m) in unlocked_maps:
+			unlocked_maps.append(StringName(m))
+	story_map = StringName(data.get("story_map", "turner_pond"))
+	rental = StringName(data.get("rental", ""))
+	rental_day = int(data.get("rental_day", -1))
+	bus_trips = int(data.get("bus_trips", 0))
+	saved_spot = (data.get("spot", {}) as Dictionary).duplicate(true)
 	if data.has("story"):
 		Story.from_dict(data.story)
 	else:

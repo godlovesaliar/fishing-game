@@ -423,7 +423,7 @@ func _spawn_from_population(landing: Vector2) -> void:
 	var near := population.in_corridor(_origin, _line_dir, 1.5 / LakeMap.TILE_METERS * LakeMap.TILE, len_px, corridor, MAX_FISH)
 	for n in near:
 		var r: Dictionary = n.rec
-		if r.has("legend") and not Story.bampy_can_bite():
+		if r.has("legend") and GameState.at_home() and not Story.bampy_can_bite():
 			continue   # (story mode: Bampy waits for the dam and the Jeep rumor)
 		var sp: FishSpecies = r.species
 		var along_m := float(n.along) / LakeMap.TILE * LakeMap.TILE_METERS
@@ -558,6 +558,9 @@ var rod_tip_3d := Vector2.INF
 ## painterly filter wipes it out, so it's drawn again here, as the line is.
 var rod_line := PackedVector2Array()
 var rod_color := Color.BLACK
+var rod_wrap := Color.BLACK
+var rod_guides := PackedVector2Array()   # guide ring centres on screen (IsoSlice)
+var rod_wraps := PackedVector2Array()    # where the thread wraps hold the guides on
 
 
 func rod_tip() -> Vector2:
@@ -1378,13 +1381,46 @@ func _draw_front() -> void:
 
 
 func _draw_blank(tint: Color) -> void:
+	# A rod, not a wedge: a slim taper with a light edge along it, the thread wraps and
+	# steel guide rings where the 3D rod has them, and the tip top. (Widths in canvas px,
+	# x5 on a 2K screen.)
 	var n := rod_line.size()
+	if n < 2:
+		return
+	var col := rod_color * tint
 	for i in n - 1:
-		var w := lerpf(1.7, 0.8, float(i) / (n - 1))
-		front.draw_line(rod_line[i], rod_line[i + 1], Color(0.05, 0.04, 0.03, 0.45), w + 0.9)
+		var w := lerpf(1.15, 0.5, float(i) / (n - 1))
+		front.draw_line(rod_line[i], rod_line[i + 1], Color(0.05, 0.04, 0.03, 0.35), w + 0.5)
 	for i in n - 1:
-		var w := lerpf(1.7, 0.8, float(i) / (n - 1))
-		front.draw_line(rod_line[i], rod_line[i + 1], rod_color * tint, w)
+		var w := lerpf(1.15, 0.5, float(i) / (n - 1))
+		front.draw_line(rod_line[i], rod_line[i + 1], col, w)
+	for i in n - 1:   # the shine along the top of the blank
+		var d := (rod_line[i + 1] - rod_line[i]).normalized()
+		var up := Vector2(d.y, -d.x) * (0.25 * lerpf(1.0, 0.4, float(i) / (n - 1)))
+		if up.y > 0.0:
+			up = -up
+		front.draw_line(rod_line[i] + up, rod_line[i + 1] + up, col.lightened(0.45), 0.35)
+	var steel := Color(0.78, 0.78, 0.76) * tint
+	for g in rod_guides:
+		front.draw_circle(g, 0.62, Color(0.1, 0.1, 0.1, 0.5) * tint, false, 0.35)
+		front.draw_circle(g, 0.55, steel, false, 0.3)
+	for wr in rod_wraps:
+		var i := _nearest_seg(wr)
+		var d := (rod_line[i + 1] - rod_line[i]).normalized()
+		front.draw_line(wr - d * 0.6, wr + d * 0.6, rod_wrap * tint, 1.3)
+	front.draw_circle(rod_line[n - 1], 0.45, steel, false, 0.3)
+
+
+func _nearest_seg(p: Vector2) -> int:
+	var best := 0
+	var bd := INF
+	for i in rod_line.size() - 1:
+		var q := Geometry2D.get_closest_point_to_segment(p, rod_line[i], rod_line[i + 1])
+		var dd := q.distance_squared_to(p)
+		if dd < bd:
+			bd = dd
+			best = i
+	return best
 
 
 ## The line from the rod tip: straight, or bellied while it's flying out or settling.

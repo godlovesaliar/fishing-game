@@ -1,0 +1,39 @@
+[gd_resource type="Resource" script_class="MapData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/map_data.gd" id="1_s"]
+[ext_resource type="Resource" path="res://data/species/largemouth_bass.tres" id="2_lm"]
+[ext_resource type="Resource" path="res://data/species/smallmouth_bass.tres" id="3_sm"]
+[ext_resource type="Resource" path="res://data/species/chain_pickerel.tres" id="4_cp"]
+[ext_resource type="Resource" path="res://data/species/black_crappie.tres" id="5_bc"]
+[ext_resource type="Resource" path="res://data/species/yellow_perch.tres" id="6_yp"]
+[ext_resource type="Resource" path="res://data/species/brown_bullhead.tres" id="7_bb"]
+[ext_resource type="Resource" path="res://data/species/banded_sunfish.tres" id="8_bs"]
+[ext_resource type="Script" path="res://data/scripts/fish_species.gd" id="9_s"]
+[ext_resource type="Resource" path="res://data/species/white_perch.tres" id="10_wp"]
+[ext_resource type="Resource" path="res://data/species/bluegill.tres" id="11_bg"]
+[ext_resource type="Resource" path="res://data/species/pumpkinseed.tres" id="12_ps"]
+[ext_resource type="Resource" path="res://data/species/common_carp.tres" id="13_cc"]
+[ext_resource type="Resource" path="res://data/species/bowfin.tres" id="14_bf"]
+[ext_resource type="Resource" path="res://data/species/white_sucker.tres" id="15_ws"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"agawam_mill_pond"
+display_name = "Agawam Mill Pond"
+layout_path = "res://data/maps/agawam_mill_pond.txt"
+species = Array[ExtResource("9_s")]([ExtResource("2_lm"), ExtResource("3_sm"), ExtResource("4_cp"), ExtResource("5_bc"), ExtResource("6_yp"), ExtResource("7_bb"), ExtResource("8_bs"), ExtResource("10_wp"), ExtResource("11_bg"), ExtResource("12_ps"), ExtResource("13_cc"), ExtResource("14_bf"), ExtResource("15_ws")])
+spawn_weights = PackedFloat32Array(0.9, 0.05, 0.4, 0.35, 0.45, 0.25, 0.2, 0.5, 0.6, 0.5, 0.12, 0.12, 0.2)
+weather_table = {"sunny": 3.0, "overcast": 2.0, "rain": 1.0, "cold_front": 0.7, "foggy": 0.8}
+clarity = 0.45
+base_water_temp_f = PackedFloat32Array(56.0, 75.0, 60.0, 38.0)
+boat_kind = &"jon"
+trap_bait = &"shiners"
+seine_bait = &"shiners"
+water_shallow = Color(0.4, 0.4, 0.3, 1)
+surface_opacity = 0.9
+water_deep = Color(0.15, 0.14, 0.1, 1)
+legend_species = ExtResource("14_bf")
+legend_name = "The Grinnel"
+legend_weight_lb = 14.2
+legend_tile = Vector2i(74, 20)
+legend_depth_m = 1.2

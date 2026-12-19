@@ -65,6 +65,9 @@ const CARRY_MULT := 0.6
 var carrying := ""
 ## Story mode's hand cart: Square while carrying the barrel (set by main).
 var set_down_barrel: Callable
+## Story mode's truck: Square while carrying the canoe by the truck puts it in the bed.
+## Returns true when it did (set by main).
+var load_canoe: Callable
 var _hold_t := -1.0
 var _hold_target := {}
 
@@ -329,8 +332,13 @@ func flight_point() -> Vector2:
 
 func _interact() -> void:
 	if carrying == "canoe":
-		_put_down_canoe()
-	elif carrying == "barrel":
+		if load_canoe.is_valid() and load_canoe.call():
+			boat.carried = false
+			carrying = ""
+			Sfx.play("rod_bail_close_01", 0.4)
+		else:
+			_put_down_canoe()
+	elif carrying == "barrel" or carrying == "cart_part":   # (the hand cart: the barrel or a truck part)
 		if set_down_barrel.is_valid():
 			toast.emit(set_down_barrel.call(position / LakeMap.TILE))
 		carrying = ""

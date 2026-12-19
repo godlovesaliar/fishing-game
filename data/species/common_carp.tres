@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="FishSpecies" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/fish_species.gd" id="1_s"]
+[ext_resource type="Texture2D" path="res://assets/art/fish_carp.png" id="2_e"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"common_carp"
+display_name = "Common Carp"
+scientific_name = "Cyprinus carpio"
+log_notes = "Big, bronze and wary. Roots along soft bottom for worms and anything else it can vacuum up, then runs like a freight train when it feels the hook."
+sprite = ExtResource("2_e")
+min_weight_lb = 2.0
+max_weight_lb = 28.0
+size_skew = 3.0
+min_length_in = 14.0
+max_length_in = 36.0
+price_per_lb = 0.8
+release_credit = 2.0
+depth_min_m = 0.5
+depth_max_m = 3.5
+seasonal_depth_offset = PackedFloat32Array(-0.5, 0.0, 0.5, 1.5)
+cover_prefs = {"weeds": 0.6, "open": 0.6, "wood": 0.5, "lily": 0.5, "dock": 0.3, "rock": 0.2}
+temp_min_f = 60.0
+temp_max_f = 88.0
+school_size = Vector2i(1, 3)
+hourly_activity = PackedFloat32Array(0.35, 0.3, 0.3, 0.3, 0.35, 0.45, 0.55, 0.55, 0.5, 0.45, 0.4, 0.4, 0.4, 0.4, 0.4, 0.45, 0.5, 0.55, 0.6, 0.6, 0.5, 0.45, 0.4, 0.35)
+weather_mods = {"sunny": 0.0, "overcast": 0.05, "rain": 0.1, "cold_front": -0.3}
+wariness = 0.75
+sight_range = 50.0
+diet = {"worm": 1.0, "baitfish": 0.05, "insect": 0.5, "crawfish": 0.4, "frog": 0.0}
+size_prefs = {"tiny": 0.6, "small": 0.8, "medium": 0.4, "large": 0.1}
+color_prefs = {"natural": 1.0, "bright": 0.3, "dark": 0.5, "metallic": 0.1}
+pull_lb = 10.0
+stamina = 1.6
+jump_chance = 0.0
+headshake = 0.3
+run_chance = 0.7
+dive = 0.6
+soft_mouth = false
+sharp_teeth = false
+swim_speed = 24.0
