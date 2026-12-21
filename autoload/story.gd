@@ -489,6 +489,7 @@ var barrel_spot := Vector2.INF     # map tiles, once moved
 var _poll_t := 0.0
 var player_tile := Vector2.INF   # set by main.gd each frame (map tiles)
 var boat_ref: Node2D              # the canoe (main.gd), so a save knows where it was left
+var boat_map := &""             # the map that boat is on (mid-travel GameState.map_id is already the next one)
 var largemouth := 0                # largemouth caught in story mode (rumor 2)
 var trophies := {}                 # "bampy" -> "real" (kept and mounted) | "replica" (released)
 var taken: Array = []              # LOOKS ids picked up or searched (once)
@@ -1923,8 +1924,9 @@ func on_grindle() -> void:
 # ------------------------------------------------------------ save
 
 func to_dict() -> Dictionary:
-	# (only the home canoe: away, the boat is the boatyard's; in the truck bed it's off the map)
-	if boat_ref and is_instance_valid(boat_ref) and active() and GameState.at_home() and not canoe_in_bed:
+	# (only the home canoe: away, the boat is the boatyard's, also while a bus or truck back
+	# home saves on the way; in the truck bed it's off the map)
+	if boat_ref and is_instance_valid(boat_ref) and active() and boat_map == GameState.HOME_MAP and not canoe_in_bed:
 		canoe_spot = boat_ref.position
 		canoe_heading = boat_ref.heading
 		canoe_ashore = boat_ref.ashore or boat_ref.carried

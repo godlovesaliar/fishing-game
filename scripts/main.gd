@@ -135,6 +135,7 @@ func _ready() -> void:
 	overworld.cart_hint = _cart_label
 	overworld.player.load_canoe = _load_canoe
 	Story.boat_ref = overworld.boat
+	Story.boat_map = map_data.id
 	_place_story_canoe()
 	_sync_truck()
 	GameState.player_ref = overworld.player
@@ -313,6 +314,7 @@ func _ready() -> void:
 		play_opening()
 	else:
 		_open_menu(help)
+	_rescue_canoe()   # (last: the HUD is up and the angler is where the load or the arrival puts them)
 
 
 var _prefetch_t := 0.0
@@ -1090,7 +1092,6 @@ func _place_story_canoe() -> void:
 		b.position = Story.canoe_spot
 		b.heading = Story.canoe_heading
 		b.ashore = Story.canoe_ashore
-	_rescue_canoe.call_deferred()   # (once the angler is where the load puts them)
 
 
 ## A load puts you back where the save was made (GameState.saved_spot): on foot, in the
