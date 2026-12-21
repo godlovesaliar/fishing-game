@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="FoodData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/food_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"fish_sandwich"
+display_name = "Fish Sandwich"
+description = ""
+price = 0
+fullness = 70.0
+energy = 15.0
+sold = false
+well_fed_min = 360.0
+fish_meal = true

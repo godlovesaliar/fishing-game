@@ -54,6 +54,7 @@ var _corner_wet: PackedByteArray
 var _corner_p: PackedVector3Array   # where each corner of the ground mesh really is, margin included
 var pool_levels := {}        # vernal pool center -> height of its water (before paths are humped over it)
 var _tile_tri: PackedInt32Array     # the two triangles drawn for each tile, as six indices into _corner_p
+var _map_key := ""   # this lake's layout, for what Loading.cache keeps between reloads
 const PATH_LIFT := 0.01      # how far a path lies over the ground it's draped on
 const PATH_LIFT_STEP := 0.0008   # and each later path a hair more, so crossings don't flicker
 const PATH_MIN_H := 0.06     # the ground under a foot path stays this far out of the water
@@ -68,16 +69,23 @@ var trees: IsoTrees
 var content: PondContent
 var home: HomeProps
 var lines_mesh: MeshInstance3D   # the roads and paths
+## Bridge decks: where a road crosses a long stretch of water it runs level from bank to
+## bank (the 'Gwam's Route 25) instead of dropping to ROAD_MIN_H. [a, b, ha, hb, half] per
+## piece, heights without ROAD_LIFT. Short crossings (culverts) keep ROAD_MIN_H.
+var _decks: Array = []
+const DECK_MIN_SPAN := 2.5
 var story_props: StoryProps
 var truck_props: TruckProps
 var landmarks: Landmarks
 ## The bait shop's box (x,z of the low corner, width, depth), front wall z and door x,
 ## and its wall / roof materials: story mode wears it down and fixes it up.
 var shop_rect := Rect2()
+var anglers: OtherAnglers
 var shop_front_z := 0.0
 var shop_door_x := 0.0
 var shop_wall_mat: StandardMaterial3D
 var shop_roof_mat: StandardMaterial3D
+var shop_roof := Vector4.ZERO   # the shop's front slope: eave z, eave y, ridge z, ridge y (y above the ground)
 
 ## yaw 45°, pitch 30° (2:1 dimetric). Far enough back that, zoomed all the way out, the
 ## bottom edge of the orthographic view still starts above the ground and trees.
@@ -93,46 +101,73 @@ func build(overworld: Overworld) -> void:
 	_rng.seed = 4242
 	pal = SeasonLook.palette(WorldClock.season)
 	_build_env()
-	_compute_corners()
-	_build_terrain()
+	await _compute_corners()
+	await Loading.step(0.25)
+	await _build_terrain()
+	await Loading.step(0.34)
 	_build_water()
+	await Loading.step(0.36)
 	var n0 := get_child_count()
-	_build_trees()
+	await _build_trees()
 	_occlude_children(n0)
+	await Loading.step(0.50)
 	_build_cover()
 	_build_dock()
+	await Loading.step(0.53)
 	n0 = get_child_count()
 	_build_shop()
 	_occlude_children(n0)
 	_build_roadside()
+	await Loading.step(0.55)
 	n0 = get_child_count()
-	_build_props()
+	await _build_props()
 	_occlude_children(n0)
-	_build_lines()
+	await Loading.step(0.56)
+	await _build_lines()
+	await Loading.step(0.70)
 	content = PondContent.new()   # trails' props, jeeps, dam spillway, vernal pools, junk, shore plants
 	add_child(content)
-	content.build(self)
+	await content.build(self)
+	await Loading.step(0.80)
 	home = HomeProps.new()   # the home base loop: pickups, stumps, dumpster, fire rings, your camp and home
+	LookMask.tag(home)
 	add_child(home)
 	HomeBase.tree_near = func(at: Vector2, reach: float) -> Vector2: return trees.nearest_tree(at, reach)
 	HomeBase.tree_fell = func(at: Vector2) -> void: trees.fell([at])
 	home.build(self)
 	HomeBase.water_changed.connect(refresh_water)
+	await Loading.step(0.81)
 	n0 = get_child_count()
 	landmarks = Landmarks.new()   # east side: foundations, field trailer, survey stakes, rookery, boardwalk, wetland, plane
+	LookMask.tag(landmarks)   # (these stay crisp in the Hybrid look, see look_mask.gd)
 	add_child(landmarks)
 	landmarks.build(self)
+	anglers = OtherAnglers.new()   # other anglers (not at Turner): the local, the boats
+	LookMask.tag(anglers)
+	add_child(anglers)
+	anglers.build(self)
 	_occlude_children(n0)
 	story_props = StoryProps.new()   # story mode: the dam jam, the barrel, the shop's wear
+	LookMask.tag(story_props)
 	add_child(story_props)
 	story_props.build(self)
 	truck_props = TruckProps.new()   # story mode: the old truck (in the woods, then wherever it's parked)
+	LookMask.tag(truck_props)
 	add_child(truck_props)
 	truck_props.build(self)
+	var cart_props := CartProps.new()   # story mode: the hand cart, parked or pushed
+	add_child(cart_props)
+	cart_props.build(self)
+	var route_props := RouteProps.new()   # a drive between lakes: town signs and the trip's stands
+	LookMask.tag(route_props)
+	add_child(route_props)
+	route_props.build(self)
 	boat_model = _make_boat()
 	add_child(boat_model)
+	await Loading.step(0.83)
 	player_model = Angler.new()
 	add_child(player_model)
+	await Loading.step(0.92)
 	var lm := MeshInstance3D.new()
 	lines = ImmediateMesh.new()
 	lm.mesh = lines
@@ -232,12 +267,69 @@ func _tile_land_h(t: Vector2i) -> float:
 	return _land_h(c)
 
 
+func _map_id() -> String:
+	if _prefetch_data:
+		return String(_prefetch_data.id)
+	return String(ow.map_data.id) if ow and ow.map_data else ""
+
+
+var _prefetch_data: MapData = null
+
+## Works out another lake's ground, terrain, woods, houses, roads and shore plants ahead of time (while you
+## drive toward it), a little each frame, into Loading.cache, so its load finds them
+## ready. This IsoWorld is never in the tree; Loading frees it after.
+func prefetch(data: MapData) -> void:
+	_prefetch_data = data
+	map = LakeMap.new()
+	map.load_from(data.layout_path)
+	await HomeBase.prefetch(map)   # (its stones and island ring)
+	if Loading.prefetch_stopped():
+		return
+	_rng.seed = 4242
+	pal = SeasonLook.palette(WorldClock.season)
+	await _compute_corners()
+	if Loading.prefetch_stopped():
+		return
+	await _build_terrain()
+	if Loading.prefetch_stopped():
+		return
+	trees = IsoTrees.new()
+	add_child(trees)
+	await trees.prefetch(self)
+	if Loading.prefetch_stopped():
+		return
+	await _build_props()   # (the houses: kept as copies)
+	if Loading.prefetch_stopped():
+		return
+	await _build_lines()
+	if Loading.prefetch_stopped():
+		return
+	var plants := PondContent.new()
+	add_child(plants)
+	await plants.prefetch(self)
+
+
 func _compute_corners() -> void:
+	# the same lake again (a new season, the main menu, back off the bus): the ground's
+	# shape only depends on the map, so it's kept from last time (Loading.cache)
+	_map_key = "%s:%d" % [_map_id(), hash([map.chars, map.depth, map.lines, map.spots])]
+	var kept: Dictionary = Loading.cache.get("corners:" + _map_id(), {})
+	if kept.get("key", "") == _map_key:
+		_corner_h = kept.h.duplicate()
+		_corner_wet = kept.wet.duplicate()
+		_corner_p = kept.p.duplicate()
+		_tile_tri = kept.tri.duplicate()
+		pool_levels = kept.pools.duplicate()
+		return
 	var w := map.width + 1
 	_corner_h.resize(w * (map.height + 1))
 	_corner_wet.resize(w * (map.height + 1))
 	for cy in map.height + 1:
+		if cy % Loading.every(16) == 0:
+			await Loading.breathe()
 		for cx in map.width + 1:
+			if cx % Loading.every(1 << 20, 128) == 127:
+				await Loading.breathe()
 			var wet := 0
 			var depth_sum := 0.0
 			var land_sum := 0.0
@@ -258,9 +350,12 @@ func _compute_corners() -> void:
 				h = land_sum / land_n
 			_corner_h[cy * w + cx] = h
 			_corner_wet[cy * w + cx] = wet
-	_smooth_corners()
-	_place_corners()
-	_bank_paths()
+	await _smooth_corners()
+	await _place_corners()
+	await Loading.breathe()
+	await _bank_paths()
+	Loading.cache["corners:" + _map_id()] = {"key": _map_key, "h": _corner_h.duplicate(), "wet": _corner_wet.duplicate(),
+			"p": _corner_p.duplicate(), "tri": _tile_tri.duplicate(), "pools": pool_levels.duplicate()}
 
 
 ## Softens the tile steps into graded banks and gentle rises: a few blur passes, keeping
@@ -271,7 +366,11 @@ func _smooth_corners() -> void:
 	for pass_i in 4:
 		var src := _corner_h.duplicate()
 		for cy in hgt:
+			if cy % Loading.every(24) == 0:
+				await Loading.breathe()
 			for cx in w:
+				if cx % Loading.every(1 << 20, 192) == 191:
+					await Loading.breathe()
 				var sum := 0.0
 				var n := 0.0
 				for dy in range(-1, 2):
@@ -298,11 +397,15 @@ func _place_corners() -> void:
 	var w := map.width + MARGIN * 2 + 1
 	_corner_p.resize(w * (map.height + MARGIN * 2 + 1))
 	for cy in range(-MARGIN, map.height + MARGIN + 1):
+		if cy % Loading.every(32) == 0:
+			await Loading.breathe()
 		for cx in range(-MARGIN, map.width + MARGIN + 1):
 			_corner_p[_corner_i(cx, cy)] = _jittered(cx, cy)
 	_tile_tri.resize((w - 1) * (map.height + MARGIN * 2) * 6)
 	var k := 0
 	for y in range(-MARGIN, map.height + MARGIN):
+		if y % Loading.every(32) == 0:
+			await Loading.breathe()
 		for x in range(-MARGIN, map.width + MARGIN):
 			var a := _corner_i(x, y)
 			var b := a + 1
@@ -344,6 +447,8 @@ func _bank_paths() -> void:
 		var half: float = float(ln.width) * 0.5
 		var pts := LakeMap.curve(ln.points, 0.2)
 		for i in pts.size():
+			if i % Loading.every(1 << 20, 16) == 0:
+				await Loading.breathe()
 			var side := (pts[mini(i + 1, pts.size() - 1)] - pts[maxi(i - 1, 0)]).normalized().orthogonal()
 			for k in range(-2, 3):
 				var q := pts[i] + side * half * k * 0.5
@@ -429,7 +534,8 @@ func surface_h(x: float, z: float) -> float:
 	var h := ground_h(x, z)
 	var on := map.path_at(Vector2(x, z))
 	if on == LakeMap.ON_ROAD or map.char_at(Vector2i(floori(x), floori(z))) in ["U", "Z"]:
-		return maxf(h, ROAD_MIN_H) + ROAD_LIFT
+		var dk := _deck_h(Vector2(x, z))
+		return (dk if dk > -50.0 else maxf(h, ROAD_MIN_H)) + ROAD_LIFT
 	return h if on < 0 else h + _path_lift(on)
 
 
@@ -564,6 +670,18 @@ func _jittered(cx: int, cy: int) -> Vector3:
 
 
 func _build_terrain() -> void:
+	# the same lake in the same season as last time: the same ground (Loading.cache)
+	var tkey := "%s:%d" % [_map_key, hash(pal)]
+	var kept: Dictionary = Loading.cache.get("terrain:" + _map_id(), {})
+	if kept.get("key", "") == tkey:
+		var kmat := _ground_material()
+		for m in kept.meshes:
+			var kmi := MeshInstance3D.new()
+			kmi.mesh = m
+			kmi.material_override = kmat
+			add_child(kmi)
+		_rng.state = kept.rng   # (as if the colors had been rolled again)
+		return
 	var x0 := -MARGIN
 	var y0 := -MARGIN
 	var tw := map.width + MARGIN * 2
@@ -574,7 +692,11 @@ func _build_terrain() -> void:
 	var tile_k := PackedVector3Array()   # ground kind per tile (grass, sand, forest floor) for ground.gdshader
 	tile_k.resize(tw * th)
 	for y in th:
+		if y % Loading.every(16) == 0:
+			await Loading.breathe()
 		for x in tw:
+			if x % Loading.every(1 << 20, 128) == 127:
+				await Loading.breathe()
 			tile_c[y * tw + x] = _tile_color(Vector2i(x + x0, y + y0))
 			tile_k[y * tw + x] = _tile_kind(Vector2i(x + x0, y + y0))
 	var corner_c := PackedColorArray()
@@ -582,7 +704,11 @@ func _build_terrain() -> void:
 	var corner_k := PackedVector3Array()
 	corner_k.resize((tw + 1) * (th + 1))
 	for cy in th + 1:
+		if cy % Loading.every(16) == 0:
+			await Loading.breathe()
 		for cx in tw + 1:
+			if cx % Loading.every(1 << 20, 192) == 191:
+				await Loading.breathe()
 			var c := Color(0, 0, 0)
 			for dy in [-1, 0]:
 				for dx in [-1, 0]:
@@ -599,7 +725,11 @@ func _build_terrain() -> void:
 	const CHUNK := 16
 	var tools := {}
 	for y in th:
+		if y % Loading.every(8) == 0:
+			await Loading.breathe()
 		for x in tw:
+			if x % Loading.every(1 << 20, 128) == 127:
+				await Loading.breathe()
 			var key := Vector2i(x / CHUNK, y / CHUNK)
 			var st: SurfaceTool = tools.get(key)
 			if st == null:
@@ -617,13 +747,17 @@ func _build_terrain() -> void:
 				st.set_uv2(Vector2(corner_k[ci].z, 0.0))
 				st.add_vertex(_corner_p[ci])
 	var mat := _ground_material()
+	var meshes: Array = []
 	for key in tools:
+		await Loading.breathe()
 		var st: SurfaceTool = tools[key]
 		st.generate_normals()
 		var mi := MeshInstance3D.new()
 		mi.mesh = st.commit()
 		mi.material_override = mat
 		add_child(mi)
+		meshes.append(mi.mesh)
+	Loading.cache["terrain:" + _map_id()] = {"key": tkey, "meshes": meshes, "rng": _rng.state}
 
 
 ## Ground kind for the detail shader: x = grass, y = sand, z = forest floor (rest is dirt).
@@ -798,7 +932,7 @@ func _multimesh(mesh: Mesh, xforms: Array, colors: Array, mat: Material = null) 
 func _build_trees() -> void:
 	trees = IsoTrees.new()
 	add_child(trees)
-	trees.build(self)
+	await trees.build(self)
 
 
 func _build_cover() -> void:
@@ -993,6 +1127,13 @@ func _add_lamp(pos: Vector3, rng_dist: float, parent: Node3D = null) -> void:
 
 
 func _build_shop() -> void:
+	var n0 := get_child_count()
+	_build_shop_parts()
+	for i in range(n0, get_child_count()):   # the shop stays crisp in the Hybrid look
+		LookMask.tag(get_child(i))
+
+
+func _build_shop_parts() -> void:
 	var lo := Vector2i(9999, 9999)
 	var hi := Vector2i(-1, -1)
 	for y in map.height:
@@ -1005,56 +1146,46 @@ func _build_shop() -> void:
 	var w := float(hi.x - lo.x + 1)
 	var d := float(hi.y - lo.y + 1)
 	var center := Vector3(lo.x + w / 2.0, H_GRASS, lo.y + d / 2.0)
-	var walls := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(w - 0.1, 1.3, d - 0.2)
-	walls.mesh = bm
-	shop_wall_mat = _mat(Color(0.82, 0.78, 0.66))
-	walls.material_override = shop_wall_mat
-	walls.position = center + Vector3(0, 0.65, 0)
-	add_child(walls)
-	var roof := MeshInstance3D.new()
-	var rm := PrismMesh.new()
-	rm.size = Vector3(d + 0.3, 0.9, w + 0.3)
-	roof.mesh = rm
-	shop_roof_mat = _mat(Color(0.52, 0.24, 0.2))
-	roof.material_override = shop_roof_mat
-	roof.rotation.y = PI / 2
-	roof.position = center + Vector3(0, 1.3 + 0.45, 0)
-	add_child(roof)
 	var door_x := float(map.shop_door.x) + 0.5
 	var front_z := lo.y + d - 0.1
 	shop_rect = Rect2(lo.x, lo.y, w, d)
 	shop_front_z = front_z
 	shop_door_x = door_x
-	var door := MeshInstance3D.new()
-	var dm := BoxMesh.new()
-	dm.size = Vector3(0.5, 0.85, 0.05)
-	door.mesh = dm
-	door.material_override = _mat(Color(0.3, 0.2, 0.13))
-	door.position = Vector3(door_x, H_GRASS + 0.43, front_z)
-	add_child(door)
-	for wx in [lo.x + 0.8, hi.x + 0.2]:
-		var win := MeshInstance3D.new()
-		var wm := BoxMesh.new()
-		wm.size = Vector3(0.55, 0.4, 0.05)
-		win.mesh = wm
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color(0.35, 0.45, 0.5)
-		mat.emission_enabled = true
-		mat.emission = Color(1.0, 0.75, 0.4)
-		night_glows.append(mat)
-		win.material_override = mat
-		win.position = Vector3(wx, H_GRASS + 0.75, front_z)
-		add_child(win)
+	# the kit's shingled shop; its walls and roof take these two colours, which
+	# StoryProps fades and patches with Story.shop_level
+	shop_wall_mat = _mat(Color(0.82, 0.78, 0.66))
+	shop_wall_mat.vertex_color_use_as_albedo = true
+	shop_wall_mat.vertex_color_is_srgb = true
+	shop_roof_mat = _mat(Color(0.52, 0.24, 0.2))
+	shop_roof_mat.vertex_color_use_as_albedo = true
+	shop_roof_mat.vertex_color_is_srgb = true
+	var glow := StandardMaterial3D.new()
+	glow.albedo_color = Color(0.35, 0.45, 0.5)
+	glow.emission_enabled = true
+	glow.emission = Color(1.0, 0.75, 0.4)
+	night_glows.append(glow)
+	var shop := TownKit.bait_shop(w, d, door_x - center.x, shop_wall_mat, shop_roof_mat, glow)
+	shop.position = center
+	add_child(shop)
+	var rl: Vector4 = shop.get_meta("roof")
+	shop_roof = Vector4(center.z + rl.x, rl.y, center.z + rl.z, rl.w)
 	# sign board
 	var sign := MeshInstance3D.new()
 	var sm := BoxMesh.new()
 	sm.size = Vector3(1.4, 0.3, 0.06)
 	sign.mesh = sm
 	sign.material_override = _mat(Color(0.86, 0.8, 0.6))
-	sign.position = Vector3(center.x, H_GRASS + 1.15, front_z + 0.02)
+	sign.position = Vector3(center.x, H_GRASS + 1.1, front_z + 0.02)   # (just under the eaves)
 	add_child(sign)
+	if not GameState.at_home():   # (another lake's bait shop: its name on the board)
+		var name_l := Label3D.new()
+		name_l.text = String(Story.GLEN.shop).to_upper()
+		name_l.font_size = 30
+		name_l.pixel_size = 0.0036
+		name_l.modulate = Color(0.2, 0.32, 0.22)
+		name_l.outline_size = 0
+		name_l.position = Vector3(center.x, H_GRASS + 1.06, front_z + 0.05)
+		add_child(name_l)
 	_add_lamp(Vector3(door_x + 0.45, H_GRASS + 1.0, front_z + 0.2), 5.0)
 
 
@@ -1121,6 +1252,7 @@ func rebuild_boat() -> void:
 
 func _make_boat() -> Node3D:
 	var root := Node3D.new()
+	LookMask.tag(root)
 	var canoe := is_canoe()
 	var path := CANOE_MODEL if canoe else BOAT_MODEL
 	if ResourceLoader.exists(path):
@@ -1242,10 +1374,12 @@ func _process(dt: float) -> void:
 		ppos.y = DOCK_H + 0.04 if under == "D" else (BRIDGE_H + 0.04 if under == "F" else surface_h(ppos.x, ppos.z))
 	var pace := Vector2(ppos.x - player_model.position.x, ppos.z - player_model.position.z).length() / maxf(dt, 0.0001)
 	player_model.position = ppos
+	player_model.visible = not p.driving   # (in the cab, at the wheel)
 	var face: Vector2 = p.aim_dir if p.state == Player.State.AIM else p.facing
 	_beached_boat(b, ppos)
 	# in the canoe he stays on the seat, facing the bow, and turns at the waist to cast
 	player_model.seated = p.in_boat and _paddle != null
+	player_model.portage = b.carried and is_canoe()
 	player_model.rod_stowed = p.rod_stowed   # (Square; casting takes it out)
 	var twist := 0.0
 	if player_model.seated:
@@ -1563,6 +1697,11 @@ const LINE_LOOK := {
 ## on the ground triangle by triangle (surface_h is the same surface, for feet), lifted over the culvert and the dam; guardrails where a road runs
 ## by the water; stepping stones down the walk-down trail.
 func _build_lines() -> void:
+	_find_decks()
+	var kept: Dictionary = Loading.cache.get("lines:" + _map_id(), {})
+	if kept.get("key", "") == _map_key:   # (the same lake as last time: same roads)
+		_add_lines(kept.mesh, kept.paint, kept.mm)
+		return
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var paint := SurfaceTool.new()
@@ -1579,6 +1718,7 @@ func _build_lines() -> void:
 	var xs := []
 	var cs := []
 	for li in map.lines.size():
+		await Loading.breathe()
 		var ln: Dictionary = map.lines[li]
 		var look: Array = LINE_LOOK.get(ln.kind, LINE_LOOK["trail"])
 		var half: float = float(ln.width) * 0.5
@@ -1593,6 +1733,8 @@ func _build_lines() -> void:
 		var last_post := {-1: Vector3.INF, 1: Vector3.INF}
 		var dist_along := 0.0
 		for i in pts.size():
+			if i % Loading.every(48) == 0:
+				await Loading.breathe()
 			var p := pts[i]
 			var tdir := (pts[mini(i + 1, pts.size() - 1)] - pts[maxi(i - 1, 0)]).normalized()
 			var side := Vector2(-tdir.y, tdir.x)
@@ -1649,17 +1791,11 @@ func _build_lines() -> void:
 				var sp2 := p + side * randf_range(-0.15, 0.15)
 				xs.append(Transform3D(Basis(Vector3.UP, randf() * TAU), Vector3(sp2.x, surface_h(sp2.x, sp2.y) - 0.015, sp2.y)))
 				cs.append(Color(0.62, 0.6, 0.56))
-	lines_mesh = MeshInstance3D.new()
+	await Loading.breathe()
 	st.generate_normals()
-	lines_mesh.mesh = st.commit()
-	lines_mesh.material_override = _vc_material()
-	add_child(lines_mesh)
-	var pm := MeshInstance3D.new()
+	var road_mesh := st.commit()
 	paint.generate_normals()
-	pm.mesh = paint.commit()
-	pm.material_override = _vc_material()
-	pm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(pm)
+	var paint_mesh := paint.commit()
 	var rail := BoxMesh.new()
 	rail.size = Vector3(1.0, 0.07, 0.04)
 	var postm := BoxMesh.new()
@@ -1670,7 +1806,23 @@ func _build_lines() -> void:
 	stone.height = 0.05
 	stone.radial_segments = 6
 	stone.rings = 1
-	for pair in [[rail, xr, cr], [postm, xp, cp], [stone, xs, cs]]:
+	var mm := [[rail, xr, cr], [postm, xp, cp], [stone, xs, cs]]
+	Loading.cache["lines:" + _map_id()] = {"key": _map_key, "mesh": road_mesh, "paint": paint_mesh, "mm": mm}
+	_add_lines(road_mesh, paint_mesh, mm)
+
+
+## The roads and paths' meshes into the world, with the guardrails and stepping stones.
+func _add_lines(road_mesh: Mesh, paint_mesh: Mesh, mm: Array) -> void:
+	lines_mesh = MeshInstance3D.new()
+	lines_mesh.mesh = road_mesh
+	lines_mesh.material_override = _vc_material()
+	add_child(lines_mesh)
+	var pm := MeshInstance3D.new()
+	pm.mesh = paint_mesh
+	pm.material_override = _vc_material()
+	pm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(pm)
+	for pair in mm:
 		if not (pair[1] as Array).is_empty():
 			_multimesh(pair[0], pair[1], pair[2])
 
@@ -1686,7 +1838,63 @@ func _near_dam(t: Vector2i) -> bool:
 
 func _line_h(p: Vector2, road: bool) -> float:
 	var h := ground_h(p.x, p.y)
+	if road:
+		var dk := _deck_h(p)
+		if dk > -50.0:
+			return dk + ROAD_LIFT
 	return maxf(h, ROAD_MIN_H) + ROAD_LIFT if road else h + PATH_LIFT
+
+
+## The deck height at `p` if it is on a bridge (without ROAD_LIFT), else -100.
+func _deck_h(p: Vector2) -> float:
+	for d in _decks:
+		var a: Vector2 = d[0]
+		var ab: Vector2 = d[1] - a
+		var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 0.0001), 0.0, 1.0)
+		if (a + ab * t).distance_to(p) <= float(d[4]) + 0.35:
+			return maxf(lerpf(float(d[2]), float(d[3]), t), ground_h(p.x, p.y))
+	return -100.0
+
+
+## Finds the bridge decks (see _decks) along every road line.
+func _find_decks() -> void:
+	_decks.clear()
+	for ln in map.lines:
+		if ln.kind != "road":
+			continue
+		var pts := LakeMap.curve(ln.points, 0.5)
+		var half: float = float(ln.width) * 0.5
+		var i := 0
+		while i < pts.size():
+			if ground_h(pts[i].x, pts[i].y) >= ROAD_MIN_H:
+				i += 1
+				continue
+			var j := i
+			while j + 1 < pts.size() and ground_h(pts[j + 1].x, pts[j + 1].y) < ROAD_MIN_H:
+				j += 1
+			var a := i - 1
+			var b := j + 1
+			i = j + 1
+			if a < 0 or b >= pts.size():
+				continue
+			# out past the banks' slope, to where the road is back at its usual height
+			for n in 14:
+				if a > 0 and ground_h(pts[a - 1].x, pts[a - 1].y) > ground_h(pts[a].x, pts[a].y) - 0.02:
+					a -= 1
+				if b < pts.size() - 1 and ground_h(pts[b + 1].x, pts[b + 1].y) > ground_h(pts[b].x, pts[b].y) - 0.02:
+					b += 1
+			var span := 0.0
+			for k in range(a, b):
+				span += pts[k].distance_to(pts[k + 1])
+			if span < DECK_MIN_SPAN:
+				continue
+			var ha := maxf(ground_h(pts[a].x, pts[a].y), ROAD_MIN_H)
+			var hb := maxf(ground_h(pts[b].x, pts[b].y), ROAD_MIN_H)
+			var run := 0.0
+			for k in range(a, b):
+				var seg := pts[k].distance_to(pts[k + 1])
+				_decks.append([pts[k], pts[k + 1], lerpf(ha, hb, run / span), lerpf(ha, hb, (run + seg) / span), half])
+				run += seg
 
 
 static func to_v3(p: Vector2) -> Vector3:
@@ -1699,6 +1907,16 @@ func _drape(st: SurfaceTool, quad: Array, lift: float, road: bool, col: Color) -
 	var flat := PackedVector2Array()
 	for v: Vector3 in quad:
 		flat.append(Vector2(v.x, v.z))
+	if road and not _decks.is_empty():   # on a bridge: one level quad, not draped
+		var deck: Array[Vector3] = []
+		for f in flat:
+			var dk := _deck_h(f)
+			if dk < -50.0:
+				break
+			deck.append(Vector3(f.x, dk, f.y))
+		if deck.size() == 4:
+			_add_fan(st, deck, lift, col)
+			return
 	var lo := flat[0].min(flat[1]).min(flat[2]).min(flat[3])
 	var hi := flat[0].max(flat[1]).max(flat[2]).max(flat[3])
 	for ty in range(maxi(floori(lo.y) - 1, -MARGIN), mini(floori(hi.y) + 1, map.height + MARGIN - 1) + 1):
@@ -1793,40 +2011,309 @@ func refresh_traps() -> void:
 
 # ------------------------------------------------------------ buildings on the hill
 
-## The little white church and the houses on the hilltop, facing the road.
+## The little white church and the houses along the roads, facing the street.
 func _build_props() -> void:
+	# the same lake again: the houses, driveways and cars from last time, copied (the kit
+	# builds every house's mesh by hand, the slowest part of a town), with the lots they
+	# took and the tiles they moved (Loading.cache)
+	var key := "%s:%d" % [_map_key, WorldClock.season]
+	var kept: Dictionary = Loading.cache.get("props:" + _map_id(), {})
+	if kept.get("key", "") == key:
+		for n: Node in kept.nodes:
+			add_child(n.duplicate())
+		_lots.append_array(kept.lots.duplicate(true))
+		for y: int in kept.rows:
+			map.chars[y] = kept.rows[y]
+		return
+	var n0 := get_child_count()
+	var lots0 := _lots.size()
+	var chars0: PackedStringArray = PackedStringArray(map.chars)
+	await _place_props()
+	var nodes: Array = []
+	for i in range(n0, get_child_count()):
+		var c := get_child(i)
+		if not c.is_queued_for_deletion():
+			nodes.append(c.duplicate())
+	var rows := {}
+	for y in map.chars.size():
+		if y >= chars0.size() or map.chars[y] != chars0[y]:
+			rows[y] = map.chars[y]
+	Loading.cache["props:" + _map_id()] = {"key": key, "nodes": nodes,
+			"lots": _lots.slice(lots0).duplicate(true), "rows": rows}
+
+
+func _place_props() -> void:
 	for pr in map.props:
+		await Loading.breathe()
 		var pos: Vector2 = pr.pos
 		var root := Node3D.new()
 		root.position = Vector3(pos.x, ground_h(pos.x, pos.y), pos.y)
 		root.rotation.y = float(pr.angle)
 		add_child(root)
 		if pr.kind == "church":
-			_building(root, Vector3(2.0, 1.3, 3.0), Color(0.93, 0.92, 0.88), Color(0.3, 0.3, 0.32), 1.1)
-			# steeple over the front door: a square tower and a spire
-			_box(root, Vector3(0.7, 1.2, 0.7), Vector3(0, 1.9, 1.2), Color(0.93, 0.92, 0.88))
-			var spire := MeshInstance3D.new()
-			var cm := CylinderMesh.new()
-			cm.top_radius = 0.0
-			cm.bottom_radius = 0.5
-			cm.height = 1.3
-			cm.radial_segments = 4
-			cm.rings = 1
-			spire.mesh = cm
-			spire.material_override = _mat(Color(0.3, 0.3, 0.32))
-			spire.position = Vector3(0, 3.15, 1.2)
-			spire.rotation.y = PI / 4
-			root.add_child(spire)
-			_box(root, Vector3(0.5, 0.8, 0.05), Vector3(0, 0.4, 1.52), Color(0.35, 0.25, 0.18))   # door
-			for z in [-0.8, 0.0, 0.8]:
-				for side in [-1.0, 1.0]:
-					_box(root, Vector3(0.05, 0.6, 0.35), Vector3(1.01 * side, 0.75, z), Color(0.25, 0.3, 0.38))   # tall windows
+			_church(pos, root)
 		else:
-			var hues := [Color(0.85, 0.8, 0.62), Color(0.62, 0.7, 0.78), Color(0.8, 0.8, 0.76)]
-			_building(root, Vector3(1.6, 1.0, 1.4), hues[absi(hash(pos)) % hues.size()], Color(0.36, 0.3, 0.28), 0.7)
-			_box(root, Vector3(0.4, 0.7, 0.05), Vector3(0, 0.35, 0.72), Color(0.4, 0.3, 0.22))
-			_box(root, Vector3(0.45, 0.35, 0.05), Vector3(-0.5, 0.6, 0.72), Color(0.25, 0.3, 0.38))
-			_box(root, Vector3(0.45, 0.35, 0.05), Vector3(0.5, 0.6, 0.72), Color(0.25, 0.3, 0.38))
+			_house(pos, root)
+
+
+## Houses come from the kit (scripts/iso/town_kit.gd: cape, saltbox, ranch, colonial, each
+## house its own colours and details), turned so the front door and the driveway face the
+## nearest street whatever angle the map gave (Booker: most faced away from their road).
+## Some have a car in the drive.
+const TownKit := preload("res://scripts/iso/town_kit.gd")
+const HOUSE_STYLES := ["cape", "cape", "cape", "colonial", "colonial", "ranch", "ranch", "saltbox"]
+const HOUSE_SCALE := 1.35       # (Booker: they read small beside the angler; door about 0.9 vs his 0.78)
+const STREET_MAX_WIDTH := 4.0   # (houses don't front onto a divided highway like Route 25)
+var _streets: Array = []        # [curve points, half width] per street a house can face
+
+
+## The white church (TownKit.church), its door and steps turned to the nearest street
+## (Booker: it stood sideways), set back behind a front walk and clear of the houses.
+func _church(pos: Vector2, root: Node3D) -> void:
+	var c := TownKit.church(WorldClock.season == 3)
+	c.scale = Vector3.ONE * HOUSE_SCALE
+	c.set_meta("scale", HOUSE_SCALE)
+	root.add_child(c)
+	LookMask.tag(c)
+	var pos0 := pos
+	var road := nearest_street(pos)
+	if not road.is_empty():
+		var to: Vector2 = road.point - pos
+		root.rotation.y = atan2(to.x, to.y)
+		var fwd := Vector2(sin(root.rotation.y), cos(root.rotation.y))
+		var right := Vector2(fwd.y, -fwd.x)
+		var e: Rect2 = c.get_meta("extent")
+		var gap := to.length() - float(road.half) - e.end.y * HOUSE_SCALE
+		if gap < 0.5:
+			pos -= fwd * (0.5 - gap)
+		var first := pos
+		var placed := false
+		for back in [0.0, 0.5, 1.0, 1.5]:
+			for slide in [0.0, 0.6, -0.6, 1.2, -1.2]:
+				var p2: Vector2 = first - fwd * float(back) + right * float(slide)
+				if _lot_free(_lot_rect(p2, root.rotation.y, c)):
+					pos = p2
+					placed = true
+					break
+			if placed:
+				break
+		if not placed:
+			pos = first
+	_lots.append(_lot_rect(pos, root.rotation.y, c))
+	root.position = Vector3(pos.x, ground_h(pos.x, pos.y), pos.y)
+	var ec: Rect2 = c.get_meta("extent_core")
+	ec = Rect2(ec.position * HOUSE_SCALE, ec.size * HOUSE_SCALE)
+	var ax := Vector2(cos(root.rotation.y), -sin(root.rotation.y))
+	var az := Vector2(sin(root.rotation.y), cos(root.rotation.y))
+	var cc := ec.get_center()
+	_move_lot_tiles(pos0, [pos + ax * cc.x + az * cc.y, ax, az, ec.size * 0.5], 2.6)
+
+
+func _house(pos: Vector2, root: Node3D, attempt := 0) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = absi(hash(Vector2i(roundi(pos.x * 10.0), roundi(pos.y * 10.0)))) + attempt * 7919
+	var style: String = HOUSE_STYLES[rng.randi() % HOUSE_STYLES.size()]
+	if attempt > 0:
+		style = ["colonial", "saltbox", "cape"][attempt % 3]   # (narrower ones for a tight lot)
+	var h := TownKit.house(style, rng, WorldClock.season == 3)
+	LookMask.tag(h)
+	# a tight lot (the map spaces some houses 4 tiles apart): no driveway, then a size smaller
+	var compact := attempt >= 2
+	var hs := HOUSE_SCALE * (0.85 if attempt >= 3 else 1.0)
+	h.scale = Vector3.ONE * hs
+	h.set_meta("scale", hs)
+	if compact:
+		h.set_meta("extent", h.get_meta("extent_core"))
+	root.add_child(h)
+	var road := nearest_street(pos)
+	if road.is_empty():
+		_lots.append(_lot_rect(pos, root.rotation.y, h))
+		return
+	var pos0 := pos
+	var to: Vector2 = road.point - pos
+	root.rotation.y = atan2(to.x, to.y)
+	var size: Vector2 = h.get_meta("size") * hs
+	var fwd := Vector2(sin(root.rotation.y), cos(root.rotation.y))
+	var right := Vector2(fwd.y, -fwd.x)
+	# a front yard: set back from the street if its steps would be on the road
+	var gap := to.length() - float(road.half) - size.y * 0.5
+	if gap < 0.8:
+		pos -= fwd * (0.8 - gap)
+	# room of its own (Booker: no overlapping): slide along the street or back a little
+	# until it clears the houses already built and every road; still no room: a narrower
+	# house, then no driveway, then a size smaller, and at last an empty lot
+	var placed := false
+	for back in [0.0, 0.6, 1.2]:
+		for slide in [0.0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8, 2.4, -2.4]:
+			var p2: Vector2 = pos - fwd * float(back) + right * float(slide)
+			var lot := _lot_rect(p2, root.rotation.y, h)
+			if _lot_free(lot):
+				pos = p2
+				_lots.append(lot)
+				placed = true
+				break
+		if placed:
+			break
+	if not placed:
+		if attempt < 4:
+			h.free()
+			_house(pos0, root, attempt + 1)
+		else:
+			_move_lot_tiles(pos0, [])   # (no room at all: an empty lot you can walk across)
+			root.queue_free()
+		return
+	root.position = Vector3(pos.x, ground_h(pos.x, pos.y), pos.y)
+	_move_lot_tiles(pos0, [pos, right, fwd, size * 0.5])
+	if compact:
+		return
+	# the driveway: from beside the house straight out to the street's edge
+	var start := pos + right * float(h.get_meta("drive_x")) * hs + fwd * (size.y * 0.5 - 0.35)
+	# (straight out the front until it meets a street's edge)
+	var dir := fwd
+	var length := 0.0
+	while length < 9.0:
+		var r2 := nearest_street(start + dir * length)
+		if (r2.point as Vector2).distance_to(start + dir * length) <= float(r2.half):
+			break
+		length += 0.25
+	if length < 0.4 or length >= 9.0:
+		return
+	var m := TownKit.MB.new()
+	var col := Color(0.34, 0.34, 0.35) if rng.randf() < 0.6 else Color(0.6, 0.56, 0.47)
+	var step := 0.5
+	var k := 0.0
+	while k < length:
+		var seg := minf(step, length - k)
+		var mid := start + dir * (k + seg * 0.5)
+		m.box(Vector3(mid.x, ground_h(mid.x, mid.y) + 0.01, mid.y), Vector3(0.62, 0.05, seg + 0.04), col, Basis(Vector3.UP, atan2(dir.x, dir.y)))
+		k += step
+	TownKit._mi(m, self)
+	if length > 2.4 and rng.randf() < 0.5:
+		var kinds := ["sedan", "sedan", "wagon", "pickup", "pickup"]
+		var car := TownKit.car(kinds[rng.randi() % kinds.size()], rng)
+		LookMask.tag(car)
+		car.scale = Vector3.ONE * BOAT_SCALE
+		var at := start + dir * 1.25
+		car.position = Vector3(at.x, ground_h(at.x, at.y), at.y)
+		car.rotation.y = atan2(-dir.x, -dir.y)   # nosed in toward the house
+		add_child(car)
+
+
+## The map blocks walking on a house's "X" tiles; a house moved off them (turned to its
+## street, set back, slid over for room) takes its blocking with it: the old tiles go back
+## to yard, the tiles under the house itself become "X". `body` = [centre, x, z, half size].
+func _move_lot_tiles(orig: Vector2, body: Array, clear_r := 1.4) -> void:
+	var c := Vector2i(orig.floor())
+	var cr := int(ceil(clear_r))
+	for dy in range(-cr, cr + 1):
+		for dx in range(-cr, cr + 1):
+			var t := c + Vector2i(dx, dy)
+			if (Vector2(t) + Vector2(0.5, 0.5)).distance_to(orig) < clear_r and map.char_at(t) == "X":
+				_set_char(t, ".")
+	if body.is_empty():
+		return
+	var reach := int(ceil(body[3].length())) + 1
+	var bc := Vector2i((body[0] as Vector2).floor())
+	for dy in range(-reach, reach + 1):
+		for dx in range(-reach, reach + 1):
+			var t := bc + Vector2i(dx, dy)
+			var d: Vector2 = Vector2(t) + Vector2(0.5, 0.5) - body[0]
+			if absf(d.dot(body[1])) < body[3].x - 0.2 and absf(d.dot(body[2])) < body[3].y - 0.2 and map.char_at(t) == ".":
+				_set_char(t, "X")
+
+
+func _set_char(t: Vector2i, c: String) -> void:
+	if t.y < 0 or t.y >= map.chars.size() or t.x < 0 or t.x >= map.chars[t.y].length():
+		return
+	var row: String = map.chars[t.y]
+	map.chars[t.y] = row.substr(0, t.x) + c + row.substr(t.x + 1)
+
+
+## A house's ground plan in the world: [centre, x axis, z axis, half extents] (tiles).
+func _lot_rect(p: Vector2, yaw: float, h: Node3D) -> Array:
+	var e: Rect2 = h.get_meta("extent")
+	var k: float = h.get_meta("scale", HOUSE_SCALE)
+	e = Rect2(e.position * k, e.size * k)
+	var ax := Vector2(cos(yaw), -sin(yaw))
+	var az := Vector2(sin(yaw), cos(yaw))
+	var c := e.get_center()
+	return [p + ax * c.x + az * c.y, ax, az, e.size * 0.5]
+
+
+## Clear of the other lots (separating axes) and of every road (corners, edge midpoints).
+func _lot_free(lot: Array) -> bool:
+	for o in _lots:
+		var apart := false
+		for axis in [lot[1], lot[2], o[1], o[2]]:
+			var d := absf((lot[0] - o[0]).dot(axis))
+			var ra: float = absf((lot[1] as Vector2).dot(axis)) * lot[3].x + absf((lot[2] as Vector2).dot(axis)) * lot[3].y
+			var rb: float = absf((o[1] as Vector2).dot(axis)) * o[3].x + absf((o[2] as Vector2).dot(axis)) * o[3].y
+			if d > ra + rb + 0.15:
+				apart = true
+				break
+		if not apart:
+			return false
+	for sx in [-1.0, 0.0, 1.0]:
+		for sz in [-1.0, 0.0, 1.0]:
+			var q: Vector2 = lot[0] + lot[1] * lot[3].x * sx + lot[2] * lot[3].y * sz
+			if _on_road(q):
+				return false
+	return true
+
+
+## Whether p is on any road (the highway too), from the same spatial index as the streets.
+func _on_road(p: Vector2) -> bool:
+	for seg in _road_segs_near(p):
+		if Geometry2D.get_closest_point_to_segment(p, seg[0], seg[1]).distance_to(p) < float(seg[2]) + 0.1:
+			return true
+	return false
+
+
+const ROAD_CELL := 8.0
+var _road_grid := {}           # Vector2i cell -> [[a, b, half, is street], ...]
+var _lots: Array = []          # ground plans of the houses (and church) built so far
+
+
+func _road_segs_near(p: Vector2) -> Array:
+	if _road_grid.is_empty():
+		for ln in map.lines:
+			if not (ln.kind in ["road", "dirt"]):
+				continue
+			var half := float(ln.width) * 0.5
+			var street := float(ln.width) < STREET_MAX_WIDTH
+			var pts := LakeMap.curve(ln.points, 0.5)
+			for i in pts.size() - 1:
+				var seg := [pts[i], pts[i + 1], half, street]
+				var lo := Vector2i(((pts[i].min(pts[i + 1]) - Vector2.ONE * (half + 0.5)) / ROAD_CELL).floor())
+				var hi := Vector2i(((pts[i].max(pts[i + 1]) + Vector2.ONE * (half + 0.5)) / ROAD_CELL).floor())
+				for cy in range(lo.y, hi.y + 1):
+					for cx in range(lo.x, hi.x + 1):
+						var key := Vector2i(cx, cy)
+						if not _road_grid.has(key):
+							_road_grid[key] = []
+						_road_grid[key].append(seg)
+		_road_grid[Vector2i(-99999, -99999)] = []   # (built, even on a map with no roads)
+	return _road_grid.get(Vector2i((p / ROAD_CELL).floor()), [])
+
+
+## The nearest point on a street (a road or dirt road a house could front onto) to p:
+## {"point", "half"} or {} if the map has none.
+func nearest_street(p: Vector2) -> Dictionary:
+	if _streets.is_empty():
+		for ln in map.lines:
+			if ln.kind in ["road", "dirt"] and float(ln.width) < STREET_MAX_WIDTH:
+				_streets.append([LakeMap.curve(ln.points, 0.5), float(ln.width) * 0.5])
+	var best := {}
+	var best_d := INF
+	for s in _streets:
+		var pts: PackedVector2Array = s[0]
+		for i in pts.size() - 1:
+			var q := Geometry2D.get_closest_point_to_segment(p, pts[i], pts[i + 1])
+			var d := p.distance_squared_to(q)
+			if d < best_d:
+				best_d = d
+				best = {"point": q, "half": s[1]}
+	return best
 
 
 ## Walls and a gable roof.
@@ -1844,16 +2331,32 @@ func _building(root: Node3D, size: Vector3, wall: Color, roof_c: Color, roof_h: 
 
 ## The canoe out of the water: turned over on the ground where it was left, or up over
 ## the angler's head on a portage.
+## Carrying the canoe (tools/blender/build_canoe.py), in canoe metres: he walks under its
+## middle (Booker, 2026-12-21: centered, not toward one end), on his shoulders this far
+## under the hull's rim line (the yoke's height once turned over).
+const YOKE_AT := 0.0
+const YOKE_UNDER := 0.381
+
+
 func _beached_boat(b: Boat, ppos: Vector3) -> void:
 	if not (b.ashore or b.carried):
 		return
 	var at := to3(b.position)
 	var rim := 0.56 * BOAT_SCALE   # (the gunwales, under the hull once it's turned over)
-	if b.carried:
-		at = ppos + Vector3(0, Angler.HEIGHT * 0.8 + rim, 0)   # rims on the shoulders, hull over the head
+	if b.carried and is_canoe():
+		# the yoke on his shoulders (AnglerPose works out where they are each frame), the
+		# canoe turned with him so his hands stay on the gunwales
+		var yaw: float = player_model.rotation.y - PI / 2.0
+		boat_model.rotation = Vector3(PI, yaw, 0.0)   # keel up, bow ahead of him
+		var fwd := Basis.from_euler(boat_model.rotation) * Vector3.RIGHT
+		var yoke: Vector3 = player_model.skeleton.global_transform * player_model.pose.yoke
+		boat_model.position = yoke + Vector3(0, YOKE_UNDER * BOAT_SCALE, 0) - fwd * (YOKE_AT * BOAT_SCALE)
 	else:
-		at.y = ground_h(at.x, at.z) + rim
-	boat_model.position = at
-	boat_model.rotation = Vector3(PI, -b.heading, 0.0)   # keel up
+		if b.carried:
+			at = ppos + Vector3(0, Angler.HEIGHT * 0.8 + rim, 0)   # rims on the shoulders, hull over the head
+		else:
+			at.y = ground_h(at.x, at.z) + rim
+		boat_model.position = at
+		boat_model.rotation = Vector3(PI, -b.heading, 0.0)   # keel up
 	if _wake:
 		_wake.drive(0.0, 0.016)

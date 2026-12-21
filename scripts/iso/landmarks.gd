@@ -52,18 +52,21 @@ func build(world: IsoWorld) -> void:
 			"kiosk": _kiosk(p, a[0] if a.size() > 0 else 0.0)
 			"launch": _launch_sign(p, a[0] if a.size() > 0 else 0.0)
 			"boatyard": _boatyard(p, Vector2(a[0], a[1]) if a.size() > 1 else Vector2(8, 5))
+			"yard_office": _yard_office(p, a[0] if a.size() > 0 else 0.0)
 			"ramp": _ramp(p, a[0] if a.size() > 0 else 0.0, a[1] if a.size() > 1 else 5.0, a[2] if a.size() > 2 else 2.5)
 			"lot": _lot_lines(p, Vector2(a[0], a[1]) if a.size() > 1 else Vector2(6, 5))
 	_plane = _plane_model()
 	_plane.visible = false
 	add_child(_plane)
+	if not GameState.at_home():
+		_setup_traffic()
 	_plane_wait = _rng.randf_range(30.0, 90.0)
 
 
 ## Where IsoTrees leaves the woods open for a landmark: [center, radius] (tiles).
 const CLEAR := {"foundation": 2.9, "trailer": 3.8, "hideout": 1.9, "survey": 2.2,
 		"mailbox": 0.7, "eviction": 0.6, "landing": 1.4, "rookery": 0.9,
-		"bus_stop": 1.3, "jonboat": 2.6, "truck_wreck": 1.9, "kiosk": 1.6, "mw_sign": 0.8, "launch": 0.8, "ramp": 2.0}
+		"bus_stop": 1.3, "jonboat": 2.6, "truck_wreck": 1.9, "kiosk": 1.6, "mw_sign": 0.8, "launch": 0.8, "ramp": 2.0, "yard_office": 2.6, "angler_local": 1.5, "angler_shore": 1.5}
 
 static func clearings(map) -> Array:
 	var out: Array = []
@@ -83,6 +86,9 @@ static func clearings(map) -> Array:
 			for i in n:
 				out.append([sp.pos.lerp(to, float(i) / float(n - 1)), 1.1])
 			out.append([sp.pos + (sp.pos - to).normalized() * 1.2, 1.4])   # (where it starts in the woods)
+	for pr in map.props:
+		if pr.kind == "house":
+			out.append([pr.pos, 2.9])   # (the kit's houses are bigger than their X tiles)
 	return out
 
 
@@ -398,6 +404,8 @@ func _plane_model() -> Node3D:
 func _process(dt: float) -> void:
 	if not w or not w.player_model:
 		return
+	if not _cars.is_empty():
+		_drive_cars(dt)
 	if _plane_t < 0.0:
 		_plane_wait -= dt
 		if _plane_wait > 0.0 or WorldClock.daylight() < 0.5 or not GameState.at_home():   # (Turner only, Booker)
@@ -658,6 +666,145 @@ func _lot_lines(p: Vector2, size: Vector2) -> void:
 		_box(n, Vector3(0.05, 0.01, 0.6), Vector3(size.x * 0.5 - 0.4, 0, size.y * 0.5 - 0.5 - j * 0.25), white, Vector3(0, 0.7, 0))
 
 
+## The boatyard office (the 'Gwam): a low gray shed by the highway with a BOATYARD board
+## and a counter window facing the road, where you rent a boat (YardMenu, main.gd).
+func _yard_office(p: Vector2, yaw: float) -> void:
+	var n := _root(p, yaw, true)
+	var siding := Color(0.62, 0.64, 0.62)
+	_box(n, Vector3(4.4, 1.1, 2.6), Vector3(0, 0.55, 0), siding)
+	_box(n, Vector3(4.7, 0.08, 2.9), Vector3(0, 1.14, 0), Color(0.32, 0.33, 0.34))      # flat roof
+	_box(n, Vector3(1.0, 0.45, 0.04), Vector3(0.6, 0.62, 1.31), Color(0.35, 0.45, 0.5))   # counter window
+	_box(n, Vector3(1.1, 0.06, 0.2), Vector3(0.6, 0.38, 1.38), OLD_WOOD)                # its sill
+	_box(n, Vector3(0.45, 0.85, 0.04), Vector3(-1.2, 0.43, 1.31), Color(0.25, 0.3, 0.38))   # door
+	_box(n, Vector3(1.9, 0.34, 0.05), Vector3(0, 1.4, 1.2), Color(0.92, 0.9, 0.84))     # the board
+	var t := Label3D.new()
+	t.text = "BOATYARD"
+	t.font_size = 40
+	t.pixel_size = 0.004
+	t.modulate = Color(0.2, 0.3, 0.45)
+	t.outline_size = 0
+	t.position = Vector3(0, 1.4, 1.23)
+	n.add_child(t)
+	_box(n, Vector3(0.9, 0.5, 0.5), Vector3(1.6, 0.25, 1.6), Color(0.85, 0.85, 0.82))   # a stack of hull wraps
+
+
+# ------------------------------------------------------------ highway traffic (not Turner)
+
+## Cars and trucks along the widest road on the map (the 'Gwam: Route 25 over its bridge),
+## both ways, all day; fewer at night, with headlights. Instead of the plane (Booker).
+const CAR_SPEED := 5.0       # tiles a second
+const CAR_COUNT := 14
+var _road := PackedVector2Array()
+var _road_len := PackedFloat32Array()
+var _road_half := 1.0
+var _cars: Array = []        # {node, s (tiles along), dir (+1/-1), speed}
+
+
+func _setup_traffic() -> void:
+	var best := {}
+	for ln in w.map.lines:
+		if ln.kind == "road" and (best.is_empty() or float(ln.width) > float(best.width)):
+			best = ln
+	if best.is_empty() or float(best.width) < 3.0:
+		return   # (no highway here)
+	_road = LakeMap.curve(best.points, 0.5)
+	_road_half = float(best.width) * 0.5
+	_road_len.resize(_road.size())
+	var acc := 0.0
+	for i in _road.size():
+		if i > 0:
+			acc += _road[i].distance_to(_road[i - 1])
+		_road_len[i] = acc
+	# spread out along each lane so nobody starts on top of anybody
+	var per_lane := CAR_COUNT / 2
+	for i in CAR_COUNT:
+		var dir := 1 if i % 2 == 0 else -1
+		var k := i / 2
+		var node := _car_model()
+		var want := CAR_SPEED * _rng.randf_range(0.85, 1.15)
+		_cars.append({"node": node, "s": acc * (float(k) + _rng.randf() * 0.4) / float(per_lane), "dir": dir,
+			"want": want, "speed": want, "len": float(node.get_meta("length")), "day_only": i % 3 == 0})
+
+
+## Cars and trucks from the kit (scripts/iso/town_kit.gd), in real metres like the boats.
+const CAR_KINDS := ["sedan", "sedan", "sedan", "wagon", "wagon", "pickup", "pickup", "box"]
+
+
+const CAR_LENGTH := {"sedan": 4.7, "wagon": 4.6, "pickup": 5.1, "box": 6.8}   # metres
+const CAR_GAP := 1.0          # tiles kept clear behind the car ahead, stopped
+const CAR_HEADWAY := 0.7      # and this many seconds more at speed
+const CAR_ACCEL := 2.5        # tiles/s/s speeding up
+const CAR_BRAKE := 8.0        # tiles/s/s slowing down
+
+
+func _car_model() -> Node3D:
+	var kind: String = CAR_KINDS[_rng.randi() % CAR_KINDS.size()]
+	var n := TownKit.car(kind, _rng)
+	n.scale = Vector3.ONE * IsoWorld.BOAT_SCALE
+	n.set_meta("length", float(CAR_LENGTH[kind]) * IsoWorld.BOAT_SCALE)
+	add_child(n)
+	return n
+
+
+## Each car keeps its distance behind the next one in its lane (Booker: faster ones drove
+## straight through slower ones): it eases off toward the leader's speed as the gap closes,
+## and can never move up past the leader's tail.
+func _follow_traffic(dt: float, total: float) -> void:
+	for dir in [1, -1]:
+		var lane: Array = []
+		for c in _cars:
+			if int(c.dir) == dir:
+				lane.append(c)
+		if lane.size() < 2:
+			continue
+		# front to back along the direction of travel
+		lane.sort_custom(func(a, b): return float(a.s) * dir > float(b.s) * dir)
+		for i in lane.size():
+			var c: Dictionary = lane[i]
+			var ahead: Dictionary = lane[(i - 1 + lane.size()) % lane.size()]
+			var gap := fposmod((float(ahead.s) - float(c.s)) * dir, total) - (float(ahead.len) + float(c.len)) * 0.5
+			var safe := CAR_GAP + float(c.speed) * CAR_HEADWAY
+			var target := clampf(float(ahead.speed) + (gap - safe) * 1.5, 0.0, float(c.want))
+			var v := float(c.speed)
+			v = minf(v + CAR_ACCEL * dt, target) if target > v else maxf(v - CAR_BRAKE * dt, target)
+			var step := minf(v * dt, maxf(gap - CAR_GAP * 0.5, 0.0))   # (never into the car ahead)
+			c.speed = v
+			c.s = fposmod(float(c.s) + step * dir, total)
+
+
+## Where on the road a car is: position and heading, `s` tiles from the start.
+func _road_at(s: float) -> Array:
+	var i := _road_len.bsearch(s)
+	i = clampi(i, 1, _road.size() - 1)
+	var a := _road[i - 1]
+	var b := _road[i]
+	var seg := maxf(_road_len[i] - _road_len[i - 1], 0.001)
+	var t := clampf((s - _road_len[i - 1]) / seg, 0.0, 1.0)
+	return [a.lerp(b, t), (b - a).normalized()]
+
+
+func _drive_cars(dt: float) -> void:
+	var total := _road_len[_road_len.size() - 1]
+	var night := WorldClock.daylight() < 0.3
+	_follow_traffic(dt, total)
+	for c in _cars:
+		var at: Array = _road_at(c.s)
+		var p: Vector2 = at[0]
+		var d: Vector2 = at[1] * float(c.dir)
+		var side := Vector2(-d.y, d.x)
+		var q := p - side * _road_half * 0.45   # (drive on the right)
+		var n: Node3D = c.node
+		n.position = Vector3(q.x, w.surface_h(q.x, q.y), q.y)
+		n.rotation.y = atan2(d.x, d.y)
+		n.visible = not (night and c.day_only)   # (fewer at night)
+		var l := n.get_node_or_null("Lights") as MeshInstance3D
+		if l:
+			var m := l.material_override as StandardMaterial3D
+			m.emission_enabled = night
+			m.emission = Color(1.0, 0.9, 0.7)
+			m.emission_energy_multiplier = 2.0
+
+
 ## Room for a stored boat at a map point: dry open ground, clear of houses and the shack.
 func _yard_free(at: Vector2) -> bool:
 	for d in [Vector2(-0.5, -0.6), Vector2(0.5, -0.6), Vector2(-0.5, 0.6), Vector2(0.5, 0.6)]:
@@ -670,30 +817,99 @@ func _yard_free(at: Vector2) -> bool:
 	return true
 
 
-## The boatyard by the ramp: rows of boats up on stands and trailers, shrink-wrap on some.
+## The boatyard by the ramp, after Booker's street view of the real one: mostly bigger boats
+## than this pond could float (saltwater cruisers, center consoles, small sailboats) on
+## trailers or jack stands, plenty of empty trailers, chain-link round it. Shrink-wrap comes
+## on in the fall and stays through winter. Models: scripts/iso/town_kit.gd.
+const TownKit := preload("res://scripts/iso/town_kit.gd")
+const YARD_COL := 1.55       # tiles between boats side by side
+const YARD_ROW := 4.6        # tiles per row of boats (a 10 m cruiser is about 4.3)
+
+
 func _boatyard(p: Vector2, size: Vector2) -> void:
 	var n := _root(p, 0.0)
-	var cols := int(size.x / 1.6)
-	var rows := int(size.y / 1.4)
-	var wraps := [Color(0.92, 0.93, 0.95), Color(0.92, 0.93, 0.95), Color(0.3, 0.45, 0.7), Color(0.85, 0.85, 0.82)]
-	var hulls := [Color(0.9, 0.9, 0.88), Color(0.9, 0.9, 0.88), Color(0.86, 0.86, 0.83), Color(0.6, 0.22, 0.2), Color(0.25, 0.32, 0.45), Color(0.85, 0.82, 0.7)]
+	var S := IsoWorld.BOAT_SCALE
+	var wrap_p: float = [0.25, 0.0, 0.3, 0.75][clampi(WorldClock.season, 0, 3)]
+	var cols := maxi(1, int(size.x / YARD_COL))
+	var rows := maxi(1, int(size.y / YARD_ROW))
+	var aisle := (size.y - rows * YARD_ROW) / float(rows)
 	for r in rows:
+		var front := r == rows - 1   # (the row along the fence by the road: mostly empty trailers)
 		for c in cols:
-			if _rng.randf() < 0.18:
-				continue   # an empty stand
-			var at := Vector3(-size.x * 0.5 + 0.8 + c * 1.6, 0, -size.y * 0.5 + 0.7 + r * 1.4)
-			if not _yard_free(p + Vector2(at.x, at.z)):
-				continue   # (a house, the shack or the water there)
+			var at := Vector2(-size.x * 0.5 + YARD_COL * (c + 0.5), -size.y * 0.5 + (YARD_ROW + aisle) * (r + 0.5))
+			var roll := _rng.randf()
+			if roll < 0.06:
+				continue   # an empty spot
+			var kind := "trailer"
+			if roll < (0.45 if front else 0.2):
+				kind = "trailer"
+			elif roll < 0.52:
+				kind = "console"
+			elif roll < 0.7:
+				kind = "cruiser"
+			elif roll < 0.78:
+				kind = "flybridge"
+			else:
+				kind = "sail"
+			if kind in ["console", "cruiser", "flybridge"] and _rng.randf() < wrap_p:
+				kind = "wrap"
+			var trailer_p: float = {"console": 0.7, "sail": 0.55, "cruiser": 0.25, "flybridge": 0.05, "wrap": 0.3, "trailer": 1.0}[kind]
+			var built: Array = TownKit.yard_boat(kind, _rng, _rng.randf() < trailer_p)
+			if float(built[1]) * S > YARD_ROW - 0.15 and kind != "trailer":
+				(built[0] as Node).free()
+				built = TownKit.yard_boat(kind, _rng, false)   # (too long on its trailer: up on stands)
+			var long_t := float(built[1]) * S
+			var ok := true
+			for k in 5:
+				if not _yard_free(p + at + Vector2(0, (float(k) / 4.0 - 0.5) * long_t * 0.9)):
+					ok = false
+					break
+			if not ok:
+				(built[0] as Node).free()
+				continue   # (the shop, the ramp or the water there)
 			var b := Node3D.new()
-			b.position = at
-			b.rotation.y = 0.05 * _rng.randf_range(-1, 1)
+			var g := w.ground_h(p.x + at.x, p.y + at.y) - n.position.y
+			b.position = Vector3(at.x + _rng.randf_range(-0.08, 0.08), g, at.y)
+			b.rotation.y = (0.0 if kind == "trailer" or _rng.randf() < 0.75 else PI) + _rng.randf_range(-0.05, 0.05)
 			n.add_child(b)
-			var hl := _rng.randf_range(0.9, 1.3)
-			var wrapped := _rng.randf() < 0.4
-			var col: Color = wraps[_rng.randi() % wraps.size()] if wrapped else hulls[_rng.randi() % hulls.size()]
-			_box(b, Vector3(0.36, 0.26, hl), Vector3(0, 0.38, 0), col)                     # hull
-			_box(b, Vector3(0.22, 0.12, hl * 0.7), Vector3(0, 0.22, 0), col.darkened(0.25))   # keel
-			if not wrapped and _rng.randf() < 0.5:
-				_box(b, Vector3(0.24, 0.18, 0.3), Vector3(0, 0.6, -0.05), Color(0.85, 0.87, 0.88))   # console
-			for z in [-hl * 0.35, hl * 0.35]:
-				_box(b, Vector3(0.44, 0.16, 0.05), Vector3(0, 0.08, z), Color(0.25, 0.2, 0.15))   # stands
+			var mi: MeshInstance3D = built[0]
+			mi.scale = Vector3.ONE * S
+			b.add_child(mi)
+	_yard_fence(p, size, n)
+
+
+## Chain-link round a boatyard, open on the side toward the nearest road (the gate) and
+## broken where it would cross a building, the ramp or water.
+func _yard_fence(p: Vector2, size: Vector2, n: Node3D) -> void:
+	var h := size * 0.5 + Vector2(0.3, 0.3)
+	var corners := [Vector2(-h.x, -h.y), Vector2(h.x, -h.y), Vector2(h.x, h.y), Vector2(-h.x, h.y)]
+	var gate := -1
+	var best := INF
+	for ln in w.map.lines:
+		if not (ln.kind in ["road", "dirt"]):
+			continue
+		for q in LakeMap.curve(ln.points, 1.0):
+			var d: Vector2 = q - p
+			if d.length() < best:
+				best = d.length()
+				var ax := absf(d.x) / h.x
+				var ay := absf(d.y) / h.y
+				gate = (1 if d.x > 0 else 3) if ax > ay else (2 if d.y > 0 else 0)
+	var ground := func(q: Vector2) -> float: return w.ground_h(p.x + q.x, p.y + q.y) - n.position.y
+	for side in 4:
+		if side == gate:
+			continue
+		var a: Vector2 = corners[side]
+		var b: Vector2 = corners[(side + 1) % 4]
+		var steps := maxi(1, int(ceil(a.distance_to(b))))
+		var run: Array = []
+		for k in steps + 1:
+			var q := a.lerp(b, float(k) / float(steps))
+			var t := Vector2i((p + q).floor())
+			var free := w.map.in_bounds(t) and w.map.is_walkable(t) and not (w.map.char_at(t) in ["H", "W", "O", "R", "D"])
+			if free:
+				run.append(q)
+			if (not free or k == steps) and run.size() > 1:
+				TownKit.fence(n, run, ground)
+			if not free:
+				run = []

@@ -255,6 +255,12 @@ static func _lure(n: Node3D, l: LureData) -> void:
 		for k in 9:
 			_add(n, _sph(0.06), Vector3(k * 0.09 - 0.36, sin(k * 0.8) * 0.06, 0), a)
 		return
+	if id == "bread":   # a sliced loaf: a domed brown crust, white at the cut end, a bag tie
+		_add(n, _box(Vector3(0.9, 0.3, 0.44)), Vector3(0, -0.06, 0), Color(0.55, 0.35, 0.18))
+		_add(n, _sph(0.5), Vector3(0, 0.08, 0), Color(0.6, 0.39, 0.2), Vector3(0.9, 0.36, 0.44))
+		_add(n, _box(Vector3(0.02, 0.32, 0.4)), Vector3(0.455, -0.03, 0), a)
+		_add(n, _box(Vector3(0.05, 0.1, 0.1)), Vector3(-0.5, 0.0, 0), Color(0.85, 0.25, 0.2))
+		return
 	if id == "shiners" or id == "mumpers":
 		_add(n, _sph(0.2), Vector3.ZERO, a, Vector3(1.8, 0.6, 0.45))
 		_add(n, _cyl(0.0, 0.12, 0.18), Vector3(-0.38, 0, 0), b, Vector3(1, 1, 0.3), Vector3(0, 0, PI / 2))
@@ -300,6 +306,9 @@ static func _fish(n: Node3D, sp: FishSpecies) -> void:
 
 static func _gear(n: Node3D, g: GearData) -> void:
 	match String(g.id):
+		"firestarter":   # a paper-wrapped log, its label band round the middle
+			_add(n, _cyl(0.16, 0.16, 0.8), Vector3.ZERO, Color(0.55, 0.38, 0.22), Vector3.ONE, Vector3(0, 0, PI / 2))
+			_add(n, _cyl(0.165, 0.165, 0.34), Vector3.ZERO, Color(0.85, 0.3, 0.15), Vector3.ONE, Vector3(0, 0, PI / 2))
 		"tent":
 			var pm := PrismMesh.new()
 			pm.size = Vector3(1.0, 0.7, 1.2)
@@ -341,6 +350,15 @@ static func _gear(n: Node3D, g: GearData) -> void:
 
 static func _food(n: Node3D, f: FoodData) -> void:
 	match String(f.id):
+		"fish_sandwich":   # a bun round a fried fillet
+			_add(n, _sph(0.42), Vector3(0, -0.1, 0), Color(0.82, 0.6, 0.32), Vector3(1.0, 0.35, 1.0))
+			_add(n, _box(Vector3(0.9, 0.1, 0.6)), Vector3(0, 0.02, 0), Color(0.8, 0.55, 0.25))
+			_add(n, _sph(0.42), Vector3(0, 0.14, 0), Color(0.85, 0.62, 0.34), Vector3(1.0, 0.45, 1.0))
+		"cooked_fish":   # a whole fish, browned over the fire, grill marks across it
+			_add(n, _sph(0.4), Vector3(0, 0, 0), Color(0.62, 0.42, 0.2), Vector3(1.4, 0.32, 0.6))
+			_add(n, _box(Vector3(0.34, 0.06, 0.4)), Vector3(0.62, 0, 0), Color(0.5, 0.33, 0.16))
+			for k in 3:
+				_add(n, _box(Vector3(0.05, 0.03, 0.42)), Vector3(-0.3 + k * 0.28, 0.12, 0), Color(0.22, 0.14, 0.08))
 		"sandwich":
 			_add(n, _box(Vector3(0.8, 0.12, 0.8)), Vector3(0, -0.12, 0), Color(0.9, 0.8, 0.6))
 			_add(n, _box(Vector3(0.84, 0.08, 0.84)), Vector3(0, 0, 0), Color(0.5, 0.7, 0.3))

@@ -110,6 +110,28 @@ var _sit_drop := 0.0            # how far the hips sit below the clip's (negativ
 var _sit_w := 0.0
 var _twist := 0.0
 const SIT_RAISE := 0.20         # seated, the rod is held this much higher on the body, clear of the knees
+## Seated, fitted to each body (the skeleton follows the body, so a fixed hips height
+## sank some anglers into the seat): the hip joints this high over the feet's level
+## (the canoe's seat top is 0.22 over its floor, and the hip joint sits about 0.10
+## over what you sit on), the ankles this high, and the feet this far out to the side,
+## planted ahead so the legs reach SIT_REACH of their full length.
+const SIT_HIP := 0.31
+const SIT_ANKLE := 0.08
+const SIT_FEET_OUT := 0.15
+const SIT_REACH := 0.76
+## Portaging the canoe (Booker, 2026-12-21): the yoke rests on the shoulders behind the
+## neck, both hands up on the gunwales a little ahead of it, elbows bent out to the
+## sides, knees a little bent on the walk. Canoe metres (see build_canoe.py): the yoke's
+## underside sits 0.02 above the gunwales once the canoe is turned over, and the half
+## beam there is about 0.42. `yoke` is where the yoke's underside is this frame, in
+## skeleton space, so IsoWorld can hang the canoe on the shoulders.
+var portage_target := 0.0
+var portage_weight := 0.0
+var yoke := Vector3(0, 1.5, -0.03)
+const YOKE_FROM_NECK := Vector3(0, 0.03, -0.03)
+const PORTAGE_GRIP := Vector3(0.44, -0.005, 0.20)   # each hand's grip on the gunwale, from the yoke (mirrored)
+const PORTAGE_ELBOW := Vector3(0.6, -0.35, -0.12)   # elbows out to the sides and a little down, from the shoulder
+const PORTAGE_KNEES := 0.12                         # radians at the thigh
 ## paddling the canoe: both hands on the paddle, wherever it is (scripts/iso/canoe_paddle.gd)
 var paddle: CanoePaddle
 var paddle_target := 0.0
@@ -210,10 +232,17 @@ func _process_modification_with_delta(dt: float) -> void:
 			sk.set_bone_pose_rotation(i, sk.get_bone_pose_rotation(i).slerp(_sit_rot[i], _sit_w))
 		var hips := _bone("Hips")
 		var at := sk.get_bone_pose_position(hips)
-		_sit_drop = (_sit_hips.y - at.y) * _sit_w
 		sk.set_bone_pose_position(hips, at.lerp(_sit_hips, _sit_w))
+		_fit_seat(sk, _sit_w)
+		_sit_drop = sk.get_bone_pose_position(hips).y - at.y
 		for b in ["Spine", "Spine1", "Spine2"]:
 			_add_rot(sk, b, Vector3.UP, _twist * _sit_w / 3.0)
+	# portaging: knees soft under the canoe's weight
+	portage_weight = move_toward(portage_weight, portage_target, dt / 0.35)
+	var pw := smoothstep(0.0, 1.0, portage_weight)
+	if pw > 0.0:
+		_squat(sk, PORTAGE_KNEES * pw)
+	yoke = sk.get_bone_global_pose(_bone("Neck")).origin + YOKE_FROM_NECK
 	var turn := Transform3D(Basis(Vector3.UP, _twist * _sit_w), Vector3.ZERO)
 	var pole_shift := Vector3(0, _sit_drop, 0)
 
@@ -293,6 +322,8 @@ func _process_modification_with_delta(dt: float) -> void:
 	paddle_weight = move_toward(paddle_weight, paddle_target if has_paddle else 0.0, dt / 0.3)
 	if has_paddle and paddle_weight > 0.0:
 		_paddle_arms(sk, dt)
+	if pw > 0.0:
+		_portage_arms(sk, pw)
 	if axe:
 		axe.visible = chore == "chop"
 	if chore != "":
@@ -303,6 +334,48 @@ func _process_modification_with_delta(dt: float) -> void:
 			_chop(sk)
 		else:
 			_pickup(sk)
+
+
+## Both hands up on the gunwales of the turned-over canoe, thumbs forward along them,
+## palms in against the hull, fingers over the top; elbows bent out to the sides.
+func _portage_arms(sk: Skeleton3D, w: float) -> void:
+	for hand in ["Left", "Right"]:
+		var out := 1.0 if hand == "Left" else -1.0      # the angler faces +Z, his left is +X
+		var grip := yoke + PORTAGE_GRIP * Vector3(out, 1, 1)
+		var x := Vector3(0, 0, -out)      # thumb side forward (the left hand's thumb side is -X)
+		var z := Vector3(out, 0, 0)       # back of the hand out, palm in against the hull
+		var y := z.cross(x)               # fingers up over the gunwale
+		var target := Transform3D(Basis(x, y, z), grip - y * 0.085 - z * 0.03)
+		var sh := sk.get_bone_global_pose(_bone(hand + "Arm")).origin
+		var cur := sk.get_bone_global_pose(_bone(hand + "Hand"))
+		_reach(sk, hand + "Arm", hand + "ForeArm", hand + "Hand", cur.interpolate_with(target, w), sh + PORTAGE_ELBOW * Vector3(out, 1, 1))
+		_curl(sk, hand, w)
+
+
+## Seated: lifts or drops the hips so the hip joints sit at SIT_HIP (on the seat), then
+## plants both feet flat on the floor ahead, hip width apart, knees forward.
+func _fit_seat(sk: Skeleton3D, w: float) -> void:
+	var hips := _bone("Hips")
+	var lu := sk.get_bone_global_pose(_bone("LeftUpLeg")).origin
+	var ru := sk.get_bone_global_pose(_bone("RightUpLeg")).origin
+	var lift := SIT_HIP - (lu.y + ru.y) * 0.5
+	sk.set_bone_pose_position(hips, sk.get_bone_pose_position(hips) + Vector3(0, lift * w, 0))
+	for side in ["Left", "Right"]:
+		var out := 1.0 if side == "Left" else -1.0      # the angler faces +Z, his left is +X
+		var up := sk.get_bone_global_pose(_bone(side + "UpLeg")).origin
+		var knee := sk.get_bone_global_pose(_bone(side + "Leg")).origin
+		var foot := sk.get_bone_global_pose(_bone(side + "Foot"))
+		var reach := (up.distance_to(knee) + knee.distance_to(foot.origin)) * SIT_REACH
+		var drop := up.y - SIT_ANKLE
+		var ahead := sqrt(maxf(reach * reach - drop * drop, 0.0))
+		var ankle := Vector3(out * SIT_FEET_OUT, SIT_ANKLE, up.z + ahead)
+		# the foot keeps the seated pose's tilt, turned to point down the canoe
+		var toe := foot.basis.y
+		var flat := Vector2(toe.x, toe.z)
+		var yaw := 0.0 if flat.length() < 0.001 else angle_difference(atan2(flat.x, flat.y), out * 0.12)
+		var fb := Basis(Vector3.UP, yaw) * foot.basis
+		var target := Transform3D(foot.basis.slerp(fb.orthonormalized(), w), foot.origin.lerp(ankle, w))
+		_reach(sk, side + "UpLeg", side + "Leg", side + "Foot", target, up + Vector3(out * 0.12, 0.8, 0.5))
 
 
 ## Moves the hips by `brace` and bends the legs to keep both feet where the clip has them.

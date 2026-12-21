@@ -3,19 +3,44 @@ extends Node3D
 ## The old truck in the 3D world (Story has the state): rusting in the Turner woods off
 ## the old dirt road until Joe tows it, the parts it's missing lying around the pond once
 ## you've seen it, then running again wherever you last parked it (the bait shop lot, the
-## yard by the 'Gwam ramp), with the canoe in the bed when it's loaded. Rebuilt whenever
+## yard by the 'Gwam ramp), with the canoe or the SynergyCo barrel in the bed when it's
+## loaded, and the hand cart in its own slot at the front of the bed. Rebuilt whenever
 ## the story moves. Models: tools/blender/build_truck.py.
 
 const WRECK := "res://assets/models/props/truck_wreck.glb"
 const TRUCK := "res://assets/models/props/truck.glb"
+const WHEEL := "res://assets/models/props/truck_wheel.glb"
+## Where the wheels go (truck-local: front is +X, left is -Z) and how big they are.
+const LIFT := 0.01   # (on the drawn road's surface, a hair up so the tires don't sink in)
+const WHEELS := [Vector3(0.60, 0.165 + LIFT, -0.335), Vector3(0.60, 0.165 + LIFT, 0.335), Vector3(-0.56, 0.165 + LIFT, -0.335), Vector3(-0.56, 0.165 + LIFT, 0.335)]
+const WHEEL_R := 0.165
+const STEER_ANGLE := 0.5      # front wheels at full lock (rad)
+## Headlights: two beams down the road ahead, after dark while you're driving (like the
+## headlamp, a bit stronger and longer).
+const LIGHT_COLOR := Color(1.0, 0.93, 0.78)
+const LIGHT_ENERGY := 16.0
+const LIGHT_RANGE := 16.0
+const LIGHT_ANGLE := 34.0
 const WRECK_YAW := 0.4
 ## The canoe upside down in the bed: its bow up against the cab, the stern out past the
 ## tailgate (truck-local, map units).
-const CANOE_IN_BED := Vector3(-0.84, 0.815, 0.0)
+const CANOE_IN_BED := Vector3(-0.98, 0.83, 0.0)   # (its upswept bow clears the back of the cab)
+## The bed (truck-local): floor height, and the two slots. The hand cart's slot is up
+## against the cab, the cart standing on its wheels crosswise (handle to the right
+## side); the barrel stands at the back by the tailgate (it can't share with the canoe).
+const BED_FLOOR := 0.41
+const CART_IN_BED := Vector3(-0.37, 0.41, -0.09)
+const BARREL_IN_BED := Vector3(-0.80, 0.41, 0.0)
 
 var w: IsoWorld
-var _cart: Node3D          # the hand cart ahead of the angler, with a truck part or logs on it
-var _cart_key := ""        # what's on it (rebuilt when that changes)
+var _truck: Node3D         # the running truck (follows the one you drive on the map)
+var _body: Node3D          # its model, leaning on the springs
+var _lean := Vector2.ZERO  # (pitch, roll), eased
+var _wheels: Array = []    # [steer pivot, spinning wheel] per wheel (front two first)
+var _spin := 0.0           # wheel turn so far (rad)
+var _lights: Array = []    # the headlight beams and their glow
+var _lens_mat: StandardMaterial3D
+var _light := 0.0          # headlights now, 0 to 1
 
 
 func build(world: IsoWorld) -> void:
@@ -35,45 +60,128 @@ func refresh() -> void:
 			for id in Story.TRUCK_PARTS:
 				if not id in Story.truck_parts and id != Story.cart_part:
 					_put(part_model(id), Story.part_pos(id), float(hash(id) % 628) / 100.0)
-	_cart = null
-	_cart_key = ""
+	_truck = null
+	_body = null
+	_wheels = []
+	_lights = []
 	if Story.truck_here():
 		var t := _model(TRUCK)
-		_put(t, Story.truck_spot(), Story.truck_yaw())
-		if Story.canoe_in_bed and t:
-			t.add_child(canoe_model())
+		if t:
+			_truck = Node3D.new()
+			_body = t
+			t.position.y = LIFT
+			_truck.add_child(t)
+			_put(_truck, Story.truck_spot(), Story.truck_yaw())
+			_truck.position.y = w.surface_h(_truck.position.x, _truck.position.z)
+			if Story.canoe_in_bed:
+				t.add_child(canoe_model())
+			if Story.cart_in_truck:
+				var c := HandCart.new()
+				c.position = CART_IN_BED
+				c.rotation.y = PI / 2.0
+				t.add_child(c)
+			if Story.barrel == "bed":
+				var b := StoryProps.make_barrel(true)
+				b.position = BARREL_IN_BED
+				b.rotation.y = 0.6
+				t.add_child(b)
+			_add_wheels()
+			_add_lights()
 
 
-## The hand cart pushed ahead of the angler: a heavy truck part, or the logs that won't
-## fit in the pack (StoryProps does the barrel's).
-func _process(_dt: float) -> void:
+## (The hand cart, parked or pushed, is CartProps'.)
+func _process(dt: float) -> void:
 	if w == null or w.player_model == null or w.ow == null:
 		return
-	var p = w.ow.player
-	var key := ""
-	if p.carrying == "cart_part" and Story.cart_part != "":
-		key = "part:" + Story.cart_part
-	elif p.carrying == "logs":
-		key = "logs:%d" % mini(HomeBase.cart_logs(), 9)
-	if key != _cart_key:
-		_cart_key = key
-		if _cart and is_instance_valid(_cart):
-			_cart.queue_free()
-		_cart = null
-		if key != "":
-			_cart = hand_cart()
-			if key.begins_with("part:"):
-				var pm := part_model(Story.cart_part)
-				pm.position = Vector3(0, 0.14, 0)
-				_cart.add_child(pm)
-			else:
-				_cart.add_child(log_load(HomeBase.cart_logs()))
-			add_child(_cart)
-	if _cart:
-		var ahead := Vector3(p.facing.x, 0, p.facing.y) * 0.45
-		var at: Vector3 = w.player_model.position + ahead
-		_cart.position = Vector3(at.x, w.ground_h(at.x, at.z), at.z)
-		_cart.rotation.y = -p.facing.angle()
+	_follow_truck(w.ow.player.truck, dt)
+
+
+## Four wheels under the body (they stay on the ground while the body leans on its
+## springs); the front pair steer.
+func _add_wheels() -> void:
+	if not ResourceLoader.exists(WHEEL):
+		return
+	var scene := load(WHEEL) as PackedScene
+	for at in WHEELS:
+		var pivot := Node3D.new()
+		pivot.position = at
+		var wheel := scene.instantiate() as Node3D
+		pivot.add_child(wheel)
+		_truck.add_child(pivot)
+		_wheels.append([pivot, wheel])
+
+
+func _add_lights() -> void:
+	_lens_mat = StandardMaterial3D.new()
+	_lens_mat.albedo_color = Color(0.95, 0.93, 0.85)
+	_lens_mat.emission_enabled = true
+	_lens_mat.emission = LIGHT_COLOR
+	_lens_mat.emission_energy_multiplier = 0.0
+	for z in [-0.265, 0.265]:
+		var lens := MeshInstance3D.new()   # a glow over each square headlight
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.006, 0.06, 0.097)
+		lens.mesh = bm
+		lens.material_override = _lens_mat
+		lens.position = Vector3(1.02, 0.465, z)
+		_body.add_child(lens)
+		var beam := SpotLight3D.new()
+		beam.light_color = LIGHT_COLOR
+		beam.spot_range = LIGHT_RANGE
+		beam.spot_angle = LIGHT_ANGLE
+		beam.spot_attenuation = 0.6
+		beam.spot_angle_attenuation = 0.7
+		beam.shadow_enabled = false
+		beam.position = Vector3(1.03, 0.465, z)
+		_body.add_child(beam)
+		beam.look_at_from_position(beam.position, Vector3(7.0, -0.15, z * 4.0), Vector3.UP)
+		beam.visible = false
+		_lights.append(beam)
+	var fill := OmniLight3D.new()   # (a soft pool just ahead, so the bumper isn't in the dark)
+	fill.light_color = LIGHT_COLOR
+	fill.omni_range = 3.0
+	fill.position = Vector3(1.6, 0.6, 0.0)
+	fill.visible = false
+	_body.add_child(fill)
+	_lights.append(fill)
+
+
+## The truck on the map moves; the model goes with it, nosing down under the brakes,
+## squatting when it pulls away, leaning out of turns, and jolting when it hits something.
+func _follow_truck(t: Truck, dt: float) -> void:
+	if t == null or _truck == null or not is_instance_valid(_truck):
+		return
+	var at := t.position / LakeMap.TILE
+	var gy := w.surface_h(at.x, at.y)   # (the road's drawn on top of the ground)
+	_truck.position = Vector3(at.x, lerpf(_truck.position.y, gy, clampf(dt * 12.0, 0.0, 1.0)), at.y)
+	_truck.rotation.y = -t.heading
+	var k := clampf(absf(t.speed) / Truck.MAX_SPEED, 0.0, 1.0)
+	var want := Vector2(clampf(t.accel_now / 900.0, -0.05, 0.05), clampf(-t.steer * k * 0.07, -0.07, 0.07))
+	if t.flat:
+		want.y += 0.045   # (down on the blown corner)
+	_lean = _lean.lerp(want, clampf(dt * 5.0, 0.0, 1.0))
+	var shake := 0.0
+	if t.ground != "road" and k > 0.05:
+		shake = sin(Time.get_ticks_msec() * 0.031) * 0.012 * k   # (rough going off the road)
+	_body.rotation = Vector3(_lean.y + shake + t.bump * 0.05 * sin(Time.get_ticks_msec() * 0.05), 0.0, _lean.x + t.bump * 0.06)
+	# wheels roll with the ground covered, the front pair turn with the wheel
+	_spin = wrapf(_spin - t.speed / LakeMap.TILE * dt / WHEEL_R, -TAU, TAU)
+	for i in _wheels.size():
+		var pv: Node3D = _wheels[i][0]
+		var wh: Node3D = _wheels[i][1]
+		wh.rotation.z = _spin
+		if i < 2:
+			pv.rotation.y = -t.steer * STEER_ANGLE
+	# headlights after dark while someone's at the wheel
+	var lit := 0.0
+	if w.ow.player.driving:
+		lit = clampf((0.4 - WorldClock.daylight()) / 0.25, 0.0, 1.0)
+	_light = move_toward(_light, lit, dt * 3.0)
+	for l in _lights:
+		l.visible = _light > 0.01
+		l.light_energy = (LIGHT_ENERGY if l is SpotLight3D else 1.4) * _light
+	if _lens_mat:
+		_lens_mat.emission_energy_multiplier = 2.5 * _light
 
 
 static func _box_mesh(parent: Node3D, size: Vector3, at: Vector3, rot: Vector3, col: Color) -> void:
@@ -107,14 +215,9 @@ static func _cyl_mesh(parent: Node3D, r: float, h: float, at: Vector3, rot: Vect
 	parent.add_child(mi)
 
 
-## The same green two-wheeled hand cart StoryProps draws under the barrel.
+## The hand cart (scripts/iso/hand_cart.gd).
 static func hand_cart() -> Node3D:
-	var c := Node3D.new()
-	_box_mesh(c, Vector3(0.42, 0.04, 0.42), Vector3(0, 0.12, 0), Vector3.ZERO, Color(0.3, 0.45, 0.3))
-	for side in [-1.0, 1.0]:
-		_cyl_mesh(c, 0.09, 0.04, Vector3(0, 0.09, side * 0.24), Vector3(PI / 2, 0, 0), Color(0.12, 0.12, 0.12), 10)
-	_cyl_mesh(c, 0.015, 0.5, Vector3(-0.32, 0.3, 0), Vector3(0, 0, -0.9), Color(0.3, 0.3, 0.3), 5)
-	return c
+	return HandCart.new()
 
 
 ## Logs stacked crosswise on the cart (up to nine).

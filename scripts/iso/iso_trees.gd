@@ -73,8 +73,19 @@ func build(w: IsoWorld) -> void:
 	material.set_shader_parameter("snow", float(w.pal["snow"]))
 	for l in CHUNKS.size():
 		_mats.append(material.duplicate())
-	_plant()
+	# the same lake in the same season as last time: the same woods (Loading.cache)
+	var key_now := "%s:%d" % [w._map_key, hash(w.pal)]
+	var kept: Dictionary = Loading.cache.get("trees:" + w._map_id(), {})
+	if kept.get("key", "") == key_now:
+		_batches = kept.batches.duplicate(true)
+		tree_spots = kept.spots.duplicate(true)
+		_rng.state = kept.rng
+	else:
+		await _plant()
+		Loading.cache["trees:" + w._map_id()] = {"key": key_now, "batches": _batches.duplicate(true),
+				"spots": tree_spots.duplicate(true), "rng": _rng.state}
 	for key in _batches:
+		await Loading.breathe()
 		for l in 2:
 			_spawn(_meshes[key][l], _batches[key]["x"], _batches[key]["c"], CHUNKS[l], l)
 	var far := {}
@@ -91,6 +102,22 @@ func build(w: IsoWorld) -> void:
 	# far more woods than the camera does. Added a beat later so the world doesn't give
 	# these shadow-only meshes a see-through twin for the angler (IsoWorld._occlude).
 	_add_shadows.call_deferred()
+
+
+## Plants another lake's woods ahead of time into Loading.cache (IsoWorld.prefetch).
+func prefetch(w: IsoWorld) -> void:
+	world = w
+	_rng.seed = 90210
+	_stands.seed = 7
+	_stands.frequency = 0.045
+	_load_meshes()
+	_clears = Landmarks.clearings(w.map)
+	var key_now := "%s:%d" % [w._map_key, hash(w.pal)]
+	if Loading.cache.get("trees:" + w._map_id(), {}).get("key", "") == key_now:
+		return
+	await _plant()
+	Loading.cache["trees:" + w._map_id()] = {"key": key_now, "batches": _batches.duplicate(true),
+			"spots": tree_spots.duplicate(true), "rng": _rng.state}
 
 
 func _add_shadows() -> void:
@@ -178,7 +205,12 @@ func _load_meshes() -> void:
 func _plant() -> void:
 	var winter := float(world.pal["snow"]) > 0.5
 	for y in range(-IsoWorld.MARGIN, world.map.height + IsoWorld.MARGIN):
+		if y % Loading.every(4) == 0:
+			await Loading.breathe()
+		var each := Loading.every(1 << 20, 32)   # (getting it ready ahead: a few tiles at a time)
 		for x in range(-IsoWorld.MARGIN, world.map.width + IsoWorld.MARGIN):
+			if x % each == each - 1:
+				await Loading.breathe()
 			_plant_tile(x, y, winter)
 
 

@@ -78,6 +78,18 @@ func set_active(on: bool) -> void:
 	player.locked = not on
 
 
+## The hand cart's Square prompt while you push it (set by main: "Take log  ·  hold: park cart").
+var cart_hint: Callable
+
+
+## Loading the barrel into the canoe beside it comes before boarding (Player._story_first).
+func _barrel_canoe_label() -> String:
+	if not player.world_action.is_valid() or player.in_boat or player.carrying != "":
+		return ""
+	var t: Dictionary = player.world_action.call()
+	return String(t.label) if String(t.get("kind", "")) == "barrel_canoe" else ""
+
+
 ## Context prompts for the HUD.
 func prompts() -> Array:
 	if player.locked:
@@ -87,6 +99,8 @@ func prompts() -> Array:
 			return [["aim", "Aim"], ["cast", "Release to cast"], ["cancel", "Cancel"]]
 		Player.State.FLIGHT:
 			return []
+		Player.State.DRIVE:
+			return [["steer", "Steer"], ["throttle", "Gas / brake"], ["interact", "Get out"], ["pack", "Pack"]]
 		Player.State.BOAT:
 			var p := [["steer", "Steer"], ["throttle", "Throttle" if boat.motor else "Paddle"], ["cast", "Cast"]]
 			if player.near_shore_from_boat():
@@ -99,16 +113,18 @@ func prompts() -> Array:
 		p2.append(["cast", "Cast"])
 	if player.carrying == "canoe":
 		p2.append(["interact", "Put in" if player._launch_spot() != Vector2.INF else "Set down"])
-	elif player.carrying == "barrel":
-		p2.append(["interact", "Set down"])
+	elif player.pushing_cart():
+		p2.append(["interact", String(cart_hint.call()) if cart_hint.is_valid() else "Hold: park cart"])
+	elif _barrel_canoe_label() != "":
+		p2.append(["interact", _barrel_canoe_label()])
 	elif player.near_boat() and boat.kind == &"canoe":
-		p2.append(["interact", "Board  ·  hold: carry"])
+		p2.append(["interact", "Board  ·  hold: barrel out" if Story.barrel == "canoe" else "Board  ·  hold: carry"])
 	elif player.near_boat():
 		p2.append(["interact", "Board boat"])
 	elif player.near_beached():
-		p2.append(["interact", "Carry canoe"])
+		p2.append(["interact", "Barrel out" if Story.barrel == "canoe" else "Carry canoe"])
 	elif player.near_shop():
-		p2.append(["interact", "Bait shop" if GameState.at_home() else "Boatyard"])
+		p2.append(["interact", "Bait shop"])
 	else:
 		var t: Dictionary = player.world_action.call() if player.world_action.is_valid() else {}
 		if Player.HOLD_KINDS.has(String(t.get("kind", ""))):

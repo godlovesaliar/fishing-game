@@ -26,6 +26,16 @@ const ROD_Z := 0.075
 const KEEP_LOOK := {"body": "m", "build": "heavy", "skin": "Fair", "hair": "Short", "hair_color": "Gray",
 	"beard": "Full", "hat": "Cap", "hat_color": "Khaki", "top": "Flannel", "top_color": "Green",
 	"vest": "", "jacket": "", "bottom": "Overalls", "bottom_color": "Duck"}
+## Harry, who runs Glen Charlie Baits in the 'Gwam's boathouse (Booker 2026-12-20): skinny,
+## glasses (added in _glasses), shaggy gray-white hair, a goatee, camo tee and a ball cap.
+const HARRY_LOOK := {"body": "m", "build": "thin", "skin": "Fair", "hair": "Medium", "hair_color": "Gray",
+	"beard": "Goatee", "hat": "Cap", "hat_color": "Khaki", "top": "Tee", "top_color": "Camo",
+	"vest": "", "jacket": "", "bottom": "Pants", "bottom_color": "Jeans"}
+const GLASSES_Y := 0.075        # above the head bone, in the rig's metres
+const GLASSES_Z := 0.143        # in front of it
+## The boathouse is a different room: whitewashed boards, a blue-gray counter, cooler light.
+const BOATHOUSE_WALL := Color(0.70, 0.82, 0.86)
+const BOATHOUSE_COUNTER := Color(0.55, 0.66, 0.78)
 
 var bay := 0
 var selected := ""             # key of the thing picked out, on the wall or the counter
@@ -47,6 +57,7 @@ var _drawer_out := 0.0
 var _t := 0.0
 var _p := 0.0                  # 0 the wall .. 1 the register, eased toward `paying`
 var _slide := 0.0              # the bay in front, eased toward `bay`
+var boathouse := false         # away from home: Harry's shop at the 'Gwam
 
 
 func _init() -> void:
@@ -59,6 +70,7 @@ func _init() -> void:
 func setup(px: Vector2) -> void:
 	custom_minimum_size = px
 	size = px
+	boathouse = not GameState.at_home()
 	_vp = SubViewport.new()
 	_vp.size = Vector2i(px * 3.0)
 	_vp.own_world_3d = true
@@ -69,15 +81,15 @@ func setup(px: Vector2) -> void:
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
 	env.environment.background_mode = Environment.BG_COLOR
-	env.environment.background_color = Color("2a241c")
+	env.environment.background_color = Color("1f2a30") if boathouse else Color("2a241c")
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.environment.ambient_light_color = Color(0.84, 0.83, 0.80)
+	env.environment.ambient_light_color = Color(0.80, 0.85, 0.90) if boathouse else Color(0.84, 0.83, 0.80)
 	env.environment.ambient_light_energy = 0.25
 	_vp.add_child(env)
 	var sun := DirectionalLight3D.new()       # the shop's lights, over your shoulder
 	sun.rotation_degrees = Vector3(-48, -24, 0)
 	sun.light_energy = 0.36
-	sun.light_color = Color(1.0, 0.95, 0.87)
+	sun.light_color = Color(0.93, 0.96, 1.0) if boathouse else Color(1.0, 0.95, 0.87)
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 5.0
 	_vp.add_child(sun)
@@ -99,10 +111,16 @@ func setup(px: Vector2) -> void:
 		var c := ShopPacks.part("SH_Counter")
 		c.position = Vector3((i - 1) * BAY, 0, 0)
 		_vp.add_child(c)
+		if boathouse:
+			_tint(c, BOATHOUSE_COUNTER)
 	for x in [-1, -2, 1, 2]:      # plain wall either side of the bays
 		var blank := ShopPacks.part("SH_Board")
 		blank.position.x = x * BAY
 		_wall.add_child(blank)
+		if boathouse:
+			_tint(blank, BOATHOUSE_WALL)
+			if x == -1:
+				_boat_gear(blank)
 		if x > 0:
 			_ends.append(blank)
 	var till := ShopPacks.part("SH_Register")
@@ -123,12 +141,109 @@ func setup(px: Vector2) -> void:
 	keep.position = KEEP_AT
 	_vp.add_child(keep)
 	keep.remove_from_group("angler")     # (your own new clothes don't go on the shopkeep)
-	keep.restyle(AnglerLook.complete(KEEP_LOOK))
+	keep.restyle(AnglerLook.complete(HARRY_LOOK if boathouse else KEEP_LOOK))
+	if boathouse:
+		_glasses(keep)
+		_rental_sign()
 	keep.play("idle", 0.0)
 	if keep.rod:
 		for m in keep.rod.find_children("*", "VisualInstance3D", true, false):
 			(m as VisualInstance3D).layers = 0
 	_apply(0.0)
+
+
+## Multiplies a shop part's colours by `col` (its own copy of each material).
+func _tint(mi: MeshInstance3D, col: Color) -> void:
+	if mi.material_override is BaseMaterial3D:
+		var o := (mi.material_override as BaseMaterial3D).duplicate() as BaseMaterial3D
+		o.albedo_color *= col
+		mi.material_override = o
+		return
+	for i in mi.get_surface_override_material_count():
+		var m := mi.get_active_material(i)
+		if m is BaseMaterial3D:
+			var c := (m as BaseMaterial3D).duplicate() as BaseMaterial3D
+			c.albedo_color *= col
+			mi.set_surface_override_material(i, c)
+
+
+func _solid(parent: Node3D, mesh: Mesh, at: Vector3, col: Color, rough := 0.8) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.roughness = rough
+	mi.material_override = m
+	mi.position = at
+	parent.add_child(mi)
+	return mi
+
+
+## Wire glasses on the keeper's head (the rig has no face, so they sit where the eyes would).
+func _glasses(who: Node3D) -> void:
+	var sk: Skeleton3D = who.skeleton
+	var head := BoneAttachment3D.new()
+	head.bone_name = "mixamorig_Head"
+	sk.add_child(head)
+	var frame := Color(0.12, 0.11, 0.10)
+	for side in [-1, 1]:
+		var ring := TorusMesh.new()
+		ring.inner_radius = 0.020
+		ring.outer_radius = 0.026
+		ring.rings = 16
+		ring.ring_segments = 6
+		var r := _solid(head, ring, Vector3(side * 0.036, GLASSES_Y, GLASSES_Z), frame, 0.4)
+		r.rotation.x = PI / 2
+		var arm := BoxMesh.new()
+		arm.size = Vector3(0.007, 0.007, 0.13)
+		_solid(head, arm, Vector3(side * 0.064, GLASSES_Y + 0.004, GLASSES_Z - 0.065), frame, 0.4)
+	var bridge := BoxMesh.new()
+	bridge.size = Vector3(0.020, 0.007, 0.007)
+	_solid(head, bridge, Vector3(0, GLASSES_Y + 0.006, GLASSES_Z), frame, 0.4)
+
+
+## Boathouse things on the plain wall left of the first bay: a life ring and crossed oars.
+func _boat_gear(board: Node3D) -> void:
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.10
+	ring.outer_radius = 0.15
+	var lr := _solid(board, ring, Vector3(0.25, 0.62, 0.06), Color(0.95, 0.40, 0.14))
+	lr.rotation.x = PI / 2
+	for i in 4:                     # white bands
+		var band := BoxMesh.new()
+		band.size = Vector3(0.06, 0.054, 0.054)
+		var b := _solid(lr, band, Vector3(cos(i * PI / 2 + PI / 4) * 0.125, 0, sin(i * PI / 2 + PI / 4) * 0.125), Color(0.95, 0.95, 0.93))
+		b.rotation.y = -(i * PI / 2 + PI / 4)
+	for side in [-1, 1]:
+		var oar := Node3D.new()
+		oar.position = Vector3(-0.25, 0.55, 0.05)
+		oar.rotation.z = side * 0.5
+		board.add_child(oar)
+		var shaft := CylinderMesh.new()
+		shaft.top_radius = 0.012
+		shaft.bottom_radius = 0.012
+		shaft.height = 0.80
+		_solid(oar, shaft, Vector3.ZERO, Color(0.72, 0.56, 0.36))
+		var blade := BoxMesh.new()
+		blade.size = Vector3(0.07, 0.20, 0.012)
+		_solid(oar, blade, Vector3(0, -0.46, 0), Color(0.72, 0.56, 0.36))
+
+
+## A small chalkboard on the counter, left end: the boat rental prices.
+func _rental_sign() -> void:
+	var sign := Node3D.new()
+	sign.position = Vector3(-1.10, 0.0, 0.10)
+	sign.rotation.y = 0.25
+	_vp.add_child(sign)
+	var board := BoxMesh.new()
+	board.size = Vector3(0.36, 0.24, 0.015)
+	var b := _solid(sign, board, Vector3(0, 0.15, 0), Color(0.16, 0.19, 0.17))
+	b.rotation.x = -0.18
+	var words := _print("BOAT RENTALS\nJON BOAT $%d\nCANOE $%d" % [Story.RENT_PRICE[&"jon"], Story.RENT_PRICE[&"canoe"]], 0.034, Color(0.94, 0.94, 0.90))
+	words.shaded = false
+	words.position = Vector3(0, 0.15, 0.010)
+	words.rotation.x = -0.18
+	sign.add_child(words)
 
 
 ## Printed text standing in the scene, `h` metres tall.
@@ -156,7 +271,10 @@ func stock(entries: Array, style: String) -> void:
 	b.position.x = _bays.size() * BAY
 	_wall.add_child(b)
 	_bays.append(b)
-	b.add_child(ShopPacks.part("SH_Board"))
+	var board := ShopPacks.part("SH_Board")
+	b.add_child(board)
+	if boathouse:
+		_tint(board, BOATHOUSE_WALL)
 	for i in _ends.size():        # plain wall carries on past the last bay
 		(_ends[i] as Node3D).position.x = (_bays.size() + i) * BAY
 	match style:

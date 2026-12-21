@@ -209,6 +209,17 @@ def build_truck(wreck):
         box(P, paint, (0.03, 0.03, 0.24), (CAB_F - 0.06, y, (GTOP + BELT) / 2), rot=(0, ws_tilt, 0), name="a_pillar")
         box(P, paint, (0.06, 0.03, GTOP - BELT), (CAB_B + 0.05, y, (GTOP + BELT) / 2), name="b_pillar")
         box(P, paint, (0.30, 0.03, 0.02), (CAB_B + 0.20, y, GTOP - 0.005), name="drip_rail")
+        # the little front corner of the side window, up to the raked windshield (glass too)
+        gy = s * (HALF_W - 0.025)
+        quad = [(CAB_B + 0.38, BELT), (CAB_B + 0.38, GTOP), (0.347, GTOP), (0.473, BELT)]
+        bm = bmesh.new()
+        vs = [bm.verts.new((x, gy + d, z)) for d in (-0.003, 0.003) for (x, z) in quad]
+        bm.faces.new(vs[:4])
+        bm.faces.new(vs[4:][::-1])
+        for k in range(4):
+            bm.faces.new((vs[k], vs[(k + 1) % 4], vs[4 + (k + 1) % 4], vs[4 + k]))
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        _obj("vent_glass", bm, glass, P)
         box(P, trimb, (0.30, 0.006, 0.012), (CAB_B + 0.20, s * (HALF_W - 0.004), BELT + 0.005), name="belt_trim")
         sy = s * (HALF_W + 0.003)
         box(P, dark, (0.004, 0.006, BELT - LOW - 0.02), (CAB_B + 0.02, sy, (BELT + LOW) / 2), name="door_gap")
@@ -260,6 +271,8 @@ def build_truck(wreck):
         flat = 0.72 if wreck else 1.0
         r = WHEEL_R
         cz = r * flat
+        if not wreck:
+            continue   # (the running truck's wheels are their own model, truck_wheel.glb, so they can turn)
         t = cyl(P, rubber, r, 0.12, (x, y, cz), rot=(math.pi / 2, 0, 0), seg=16, name="tire")
         t.scale = (1, flat, 1)
         if not wreck:   # tread blocks round the tire
@@ -297,6 +310,26 @@ def build_truck(wreck):
             dy = 1.0 if o.location.y > -0.05 else 0.35
             o.location.z -= 0.05 * dx * dy
     finish("truck_wreck" if wreck else "truck", P)
+    if not wreck:
+        build_wheel(rubber, wheel_m, chrome, dark)
+
+
+def build_wheel(rubber, wheel_m, chrome, dark):
+    """One wheel of the running truck, centred on its hub, axle along Y (Z in Godot): the
+    game puts four on the truck (TruckProps.WHEELS), spins them as it rolls and steers the
+    front pair."""
+    W = []
+    r = WHEEL_R
+    cyl(W, rubber, r, 0.12, (0, 0, 0), rot=(math.pi / 2, 0, 0), seg=16, name="tire")
+    for k in range(14):   # tread blocks
+        a = math.tau * k / 14
+        box(W, rubber, (0.03, 0.11, 0.012), (math.cos(a) * (r + 0.003), 0, math.sin(a) * (r + 0.003)), rot=(0, -a, 0), name="lug")
+    cyl(W, wheel_m, r * 0.58, 0.125, (0, 0, 0), rot=(math.pi / 2, 0, 0), seg=14, name="wheel")
+    cyl(W, chrome, r * 0.18, 0.13, (0, 0, 0), rot=(math.pi / 2, 0, 0), seg=8, name="hub")
+    for k in range(6):   # the slots between the spokes
+        a = math.tau * k / 6 + 0.3
+        box(W, dark, (0.022, 0.128, 0.022), (math.cos(a) * r * 0.38, 0, math.sin(a) * r * 0.38), rot=(0, -a, 0), name="spoke_slot")
+    finish("truck_wheel", W)
 
 
 if __name__ == "__main__" or globals().get("RUN", True):

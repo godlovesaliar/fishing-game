@@ -10,11 +10,11 @@
 #         K campsite (sand pit, island fire ring)   J sunken jeep (5 m, Bampy's lair)
 # Spots:  "# spot <kind> x,y a b": clearings, vernal pools, jeeps, dam spillway, signs, junk (pond_content.gd)
 # Legendary fish home (Swimming Hole deep end): tile 60,182
-# line road 2.2 51.43,117.14 64.29,132.86 118.57,184.29 138.57,215.71
-# line road 2.2 1.43,-1.43 51.43,117.14
-# line road 2.2 181.71,151.43 147.14,162.86 115.71,184.29 77.14,212.86
-# line road 2.2 -21.43,211.43 35.71,222.86 72.86,217.14 118.57,208.57 181.71,198.57
-# line dirt 1.3 -21.43,107.14 50.00,115.71
+# line road 3.0 51.43,117.14 64.29,132.86 118.57,184.29 138.57,215.71
+# line road 3.0 1.43,-1.43 51.43,117.14
+# line road 3.0 181.71,151.43 147.14,162.86 115.71,184.29 77.14,212.86
+# line road 3.0 -21.43,211.43 35.71,222.86 72.86,217.14 118.57,208.57 181.71,198.57
+# line dirt 1.9 -21.43,107.14 50.00,115.71
 # line trail 0.9 67.50,138.50 67.02,138.50
 # prop church 86.50,201.00 -0.60
 # prop house 99.00,194.00 -0.60

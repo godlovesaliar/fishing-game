@@ -216,6 +216,7 @@ func start(lake: LakeMap, data: MapData, origin: Vector2, landing: Vector2, boat
 	_line_sag = 0.0
 	_spawn_fish(landing, lake)
 	prey.spawn()
+	_spawn_bait_fish()
 	if render_3d and fly_in:
 		phase = Phase.CAST
 		_cast_t = 0.0
@@ -415,6 +416,54 @@ func _spawn_fish(landing: Vector2, lake: LakeMap) -> void:
 				total += 1
 
 
+const BAIT_FISH_MAX := 8
+
+
+## Bread on a light rod's small hook (RodData.catches_bait): the baitfish along the line
+## will take it. The lake's bait decides which: golden shiners where it's shiners,
+## mummichogs where it's mumpers. They're the shiner schools from the prey (taken out of
+## PreyField, put in as fish), or a few strays in the shallows when no school is near.
+## Landed, they go in the bait bucket (main.gd), not the creel.
+func _spawn_bait_fish() -> void:
+	if lure == null or lure.prey != "bread" or rod == null or not rod.catches_bait:
+		return
+	var sp: FishSpecies = null
+	for s in DB.species.values():
+		if s.bait_lure != &"" and s.bait_lure == map_data.trap_bait:
+			sp = s
+	if sp == null:
+		return
+	var act := sp.activity_at(WorldClock.hour(), WorldClock.weather, WorldClock.water_temp_f())
+	var n := 0
+	var keep: Array = []
+	for it in prey.items:
+		if n < BAIT_FISH_MAX and it.kind == "shiners" and not it.get("herring", false) and rng.randf() < 0.6:   # (herring never take bait)
+			_add_bait_fish(sp, it.pos, float(it.lat), act)
+			n += 1
+		else:
+			keep.append(it)
+	prey.items = keep
+	if n == 0 and rng.randf() < 0.5:
+		for k in rng.randi_range(2, 4):
+			var x := lerpf(angler_x, land_x, rng.randf_range(0.25, 1.0))
+			var d := depth_at_x(x)
+			if d < 0.4:
+				continue
+			var y := SURF_Y + rng.randf_range(0.3, minf(1.5, d - 0.2)) * vppm
+			_add_bait_fish(sp, clamp_to_water(Vector2(x, y)), rng.randf_range(-1.5, 1.5), act)
+
+
+func _add_bait_fish(sp: FishSpecies, pos: Vector2, lat: float, act: float) -> void:
+	var f := FishActor.new()
+	f.view = self
+	f.setup(sp, sp.roll_weight(rng), pos, act, 0.0)
+	f.lateral_m = lat
+	f.home_lateral = lat
+	f.modulate = WorldClock.tint()
+	fish_layer.add_child(f)
+	fish.append(f)
+
+
 ## Shows the lake's own fish that are near the cast line, at true distance.
 func _spawn_from_population(landing: Vector2) -> void:
 	var noise := GameState.noise_near(landing)
@@ -423,8 +472,8 @@ func _spawn_from_population(landing: Vector2) -> void:
 	var near := population.in_corridor(_origin, _line_dir, 1.5 / LakeMap.TILE_METERS * LakeMap.TILE, len_px, corridor, MAX_FISH)
 	for n in near:
 		var r: Dictionary = n.rec
-		if r.has("legend") and GameState.at_home() and not Story.bampy_can_bite():
-			continue   # (story mode: Bampy waits for the dam and the Jeep rumor)
+		if r.has("legend") and not Story.legend_can_bite():
+			continue   # (story mode: Bampy waits for the dam and the Jeep rumor, the Grindle for Harry's rumors and the evening)
 		var sp: FishSpecies = r.species
 		var along_m := float(n.along) / LakeMap.TILE * LakeMap.TILE_METERS
 		var x := angler_x + dir * along_m * hppm
@@ -1492,6 +1541,9 @@ func _draw_lure(p: Vector2, tint: Color) -> void:
 
 func _draw_bait(p: Vector2, tint: Color) -> void:
 	var a := lure.color_a * tint
+	if lure.prey == "bread":   # a pinched ball of bread
+		front.draw_rect(Rect2(p + Vector2(-1.5, -1), Vector2(3, 3)), a)
+		return
 	if lure.swims:
 		var c := a if bait_alive else a.darkened(0.4)
 		front.draw_rect(Rect2(p + Vector2(-3, -1), Vector2(6, 3)), c)

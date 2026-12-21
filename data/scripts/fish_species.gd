@@ -8,6 +8,11 @@ extends Resource
 @export var scientific_name: String = ""
 @export_multiline var log_notes: String = ""
 @export var sprite: Texture2D
+## A baitfish (golden shiner, mummichog): landed, it goes in the bait bucket as this
+## live bait instead of the creel, and it stays out of the fish log.
+@export var bait_lure: StringName = &""
+## Model to swim in the side view, under assets/models/items/ ("" = species/<file name>).
+@export var model: String = ""
 
 @export_group("Size and value")
 @export var min_weight_lb: float = 0.5

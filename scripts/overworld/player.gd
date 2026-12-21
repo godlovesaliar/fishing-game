@@ -6,7 +6,7 @@ signal cast_landed(origin: Vector2, landing: Vector2, in_boat: bool)
 signal toast(text: String)
 signal shop_requested
 
-enum State { WALK, BOAT, AIM, FLIGHT }
+enum State { WALK, BOAT, AIM, FLIGHT, DRIVE }
 
 const JOG_MULT := 1.8           # jogging speed over walking
 const JOG_DRAIN := 3.0          # and how many times the energy it burns
@@ -59,15 +59,24 @@ var rod_stowed := true
 ## chop if Square is let go before the tree comes down.
 const HOLD_TO_CHOP := 0.3
 const HOLD_KINDS := ["tree", "culvert", "dam_tree", "dam_log", "barrel_dig", "canoe_board"]
-## Carrying something heavy (a portage with the canoe, or the barrel on the hand cart):
+## Carrying something heavy (a portage with the canoe, or pushing the hand cart):
 ## slow going, no jogging, no casting. Square sets it down (or puts the canoe in the water).
 const CARRY_MULT := 0.6
 var carrying := ""
-## Story mode's hand cart: Square while carrying the barrel (set by main).
-var set_down_barrel: Callable
+## Pushing story mode's hand cart: carrying is "cart" (empty), "barrel", "cart_part" or
+## "logs". A tap of Square does what's there (load the barrel, take a log, into the
+## truck), holding sets the load down or parks the cart: main's cart_square(hold).
+const CART_KINDS := ["cart", "barrel", "cart_part", "logs"]
+var cart_square: Callable
+var set_down_barrel: Callable   # (old hook, unused now: cart_square does it)
 ## Story mode's truck: Square while carrying the canoe by the truck puts it in the bed.
 ## Returns true when it did (set by main).
 var load_canoe: Callable
+## Story mode's truck, once it runs and is on this lake (set by main), and whether you're
+## at the wheel. Square gets out (braking to a stop first if it's rolling).
+var truck: Truck
+var driving := false
+var _getting_out := false
 var _hold_t := -1.0
 var _hold_target := {}
 
@@ -98,8 +107,11 @@ func _physics_process(dt: float) -> void:
 		if in_boat:
 			boat.coast(dt)
 			position = boat.position
+		elif driving:
+			truck.coast(dt)
+			position = truck.position
 		return
-	if state != State.BOAT:
+	if state != State.BOAT and state != State.DRIVE:
 		PadFX.boat_feedback(0.0, 0.0, false)
 	if busy_t > 0.0:   # busy with a chore (digging, the seine, a trap)
 		busy_t -= dt
@@ -133,6 +145,8 @@ func _physics_process(dt: float) -> void:
 				_start_aim()
 			elif Input.is_action_just_pressed("interact"):
 				_leave_boat()
+		State.DRIVE:
+			_drive_truck(dt)
 		State.AIM:
 			if in_boat:
 				boat.coast(dt)
@@ -143,6 +157,45 @@ func _physics_process(dt: float) -> void:
 				boat.coast(dt)
 			_flight(dt)
 	queue_redraw()
+
+
+func _drive_truck(dt: float) -> void:
+	var bi := GameInput.boat_input()
+	if _getting_out:
+		truck.brake(dt)
+		if absf(truck.speed) < 2.0:
+			get_out()
+	else:
+		truck.drive(dt, bi.y, bi.x)
+		if Input.is_action_just_pressed("interact"):
+			_getting_out = true
+	PadFX.boat_feedback(bi.y if not _getting_out else 0.0, absf(truck.speed) / Truck.MAX_SPEED, true)
+	position = truck.position
+	_face(Vector2.from_angle(truck.heading))
+
+
+## Into the driver's seat (main checks you're beside the truck and on foot).
+func get_in() -> void:
+	if truck == null:
+		return
+	driving = true
+	_getting_out = false
+	state = State.DRIVE
+	rod_stowed = true
+	position = truck.position
+	truck.steer = 0.0
+
+
+## Out the driver's door, the truck parked where it stopped.
+func get_out() -> void:
+	if truck == null or not driving:
+		return
+	truck.speed = 0.0
+	driving = false
+	_getting_out = false
+	state = State.WALK
+	position = truck.door_spot()
+	_face(position - truck.position)   # (away from the truck)
 
 
 func _walk(dt: float) -> void:
@@ -332,34 +385,52 @@ func flight_point() -> Vector2:
 
 func _interact() -> void:
 	if carrying == "canoe":
-		if load_canoe.is_valid() and load_canoe.call():
-			boat.carried = false
-			carrying = ""
-			Sfx.play("rod_bail_close_01", 0.4)
+		if load_canoe.is_valid() and load_canoe.call(true):
+			_hold_t = 0.0   # by the truck: a tap sets it down, holding puts it in the bed (_hold_tick)
+			_hold_target = {"kind": "canoe_load"}
 		else:
 			_put_down_canoe()
-	elif carrying == "barrel" or carrying == "cart_part":   # (the hand cart: the barrel or a truck part)
-		if set_down_barrel.is_valid():
-			toast.emit(set_down_barrel.call(position / LakeMap.TILE))
-		carrying = ""
+	elif pushing_cart():
+		_hold_t = 0.0   # a tap does what's there, holding sets the load down or parks it (_hold_tick)
+		_hold_target = {"kind": "cart"}
+	elif _story_first():
+		pass   # (the barrel into the canoe floating alongside, before boarding it)
 	elif near_boat() and boat.kind == &"canoe":
 		_hold_t = 0.0   # a tap boards, holding lifts it out for a portage (_hold_tick)
 		_hold_target = {"kind": "canoe_board"}
 	elif near_boat():
 		_board()
 	elif near_beached():
-		_lift_canoe()
+		if Story.barrel == "canoe" and world_do.is_valid():
+			world_do.call({"kind": "barrel_out"})
+		else:
+			_lift_canoe()
 	elif near_shop():
 		shop_requested.emit()
 	else:
 		var t: Dictionary = world_action.call() if world_action.is_valid() else {}
-		if HOLD_KINDS.has(String(t.get("kind", ""))):
+		if HOLD_KINDS.has(String(t.get("kind", ""))) or t.get("kind", "") == "truck":
 			_hold_t = 0.0   # tap or hold? (_hold_tick)
 			_hold_target = t
 		elif not t.is_empty():
 			world_do.call(t)
 		else:
 			toggle_rod()
+
+
+func pushing_cart() -> bool:
+	return carrying in CART_KINDS
+
+
+## Story things that come before boarding the canoe beside them (loading the barrel in).
+func _story_first() -> bool:
+	if not world_action.is_valid():
+		return false
+	var t: Dictionary = world_action.call()
+	if String(t.get("kind", "")) == "barrel_canoe":
+		world_do.call(t)
+		return true
+	return false
 
 
 ## Square with nothing else to do: rod on the back, or back in hand.
@@ -372,20 +443,47 @@ func toggle_rod() -> void:
 
 ## Square went down by a tree: let go quickly and it's a tap (stow the rod); keep
 ## holding and the chop starts.
+## By the truck: a tap gets in, holding takes the canoe out of the bed. Carrying the
+## canoe by the truck: a tap sets it down, holding loads it into the bed.
 func _hold_tick(dt: float) -> void:
-	var canoe: bool = _hold_target.get("kind", "") == "canoe_board"
+	var kind: String = _hold_target.get("kind", "")
+	var canoe: bool = kind == "canoe_board"
+	var slow: bool = canoe or kind == "truck" or kind == "canoe_load" or kind == "cart"
 	if not Input.is_action_pressed("interact"):
 		_hold_t = -1.0
-		if canoe:
+		if kind == "cart":
+			if cart_square.is_valid():
+				cart_square.call(false)
+		elif canoe:
 			_board()
+		elif kind == "truck":
+			world_do.call(_hold_target)
+		elif kind == "canoe_load":
+			_put_down_canoe()
 		else:
 			toggle_rod()
 		return
 	_hold_t += dt
-	if _hold_t >= HOLD_TO_CHOP * (2.0 if canoe else 1.0):
+	if _hold_t >= HOLD_TO_CHOP * (2.0 if slow else 1.0):
 		_hold_t = -1.0
-		if canoe:
+		if kind == "cart":
+			if cart_square.is_valid():
+				cart_square.call(true)
+		elif canoe and Story.barrel == "canoe":
+			world_do.call({"kind": "barrel_out"})   # (holding by the canoe with the barrel aboard: unload it)
+		elif canoe:
 			_lift_canoe()
+		elif kind == "truck":
+			var t := _hold_target.duplicate()
+			t["hold"] = true
+			world_do.call(t)
+		elif kind == "canoe_load":
+			if load_canoe.is_valid() and load_canoe.call(false):
+				boat.carried = false
+				carrying = ""
+				Sfx.play("rod_bail_close_01", 0.4)
+			else:
+				_put_down_canoe()
 		else:
 			world_do.call(_hold_target)
 
@@ -400,6 +498,9 @@ func _board() -> void:
 ## The canoe up on your shoulders (from the bank where it lies, or out of the water
 ## alongside): carry it overland to other water.
 func _lift_canoe() -> void:
+	if Story.barrel == "canoe":
+		toast.emit("Not with the barrel in it")
+		return
 	boat.carried = true
 	boat.ashore = false
 	boat.speed = 0.0

@@ -24,7 +24,7 @@ const PER_PAGE := 10
 
 
 func title() -> String:
-	return "Camp and bait"
+	return "Bait and camp"
 
 
 func page_size() -> Vector2:
@@ -114,26 +114,21 @@ func _note(text: String, heading := false) -> void:
 func _gather() -> void:
 	if in_boat:
 		_note("Step ashore to make camp or gather bait.")
-		_food_buttons()
 		_pond_notes()
-		_toggle_button()
 		return
+	# (sleeping, packing up and building the home are at the tent now: Square by it opens
+	# TentMenu. Eating is in the Pack view; the energy and hunger switch in the pause menu.)
 	var at_camp := Camp.near_camp(tile)
-	if HomeBase.can_sleep_at(tile):
-		_note(HomeBase.LEVELS[HomeBase.home_level].name if HomeBase.near_home(tile) else "At your camp", true)
-		var shelter := HomeBase.sleep_mult(tile)
-		for k in ["dawn", "noon", "dusk", "night"]:
-			_act("Sleep until %s" % k, func(): _sleep(k, shelter))
-	if GameState.at_home():   # (fires and the home are Turner Pond's)
+	if GameState.at_home():   # (fires are Turner Pond's)
 		_fire_buttons()
-		_home_buttons(at_camp)
+	if Camp.pup_rented():
+		_act("Move the rented tent" if Camp.pup_pitched() else "Pitch the rented tent", _place.bind("pup"))
 	if not GameState.has_gear(&"tent"):
 		_act("Pitch tent (needs a tent)", func(): pass, false)
+	elif _tent_is_home_elsewhere():
+		_act("Pitch tent (it's your home at Turner)", func(): pass, false)
 	else:
-		_act("Move tent" if Camp.has_camp() else "Pitch tent", _place.bind("tent"))
-	if at_camp:
-		_act("Pack up camp", func(): Camp.pack_up(); _say("Camp packed up."))
-	_food_buttons()
+		_act("Move tent" if Camp.has_camp() else ("Pitch tent (bring it from Turner)" if Camp.tent_elsewhere() else "Pitch tent"), _place.bind("tent"))
 
 	var any := false
 	if map.char_at(tile) in [".", ",", "@"]:
@@ -146,37 +141,23 @@ func _gather() -> void:
 		any = true
 	var ti := Camp.trap_near(tile)
 	if ti >= 0:
-		_act("Check the minnow trap", func(): _say(Camp.check_trap(ti, map_data.trap_bait)))
+		_act("Pick up the minnow trap", func(): _say(Camp.check_trap(ti, map_data.trap_bait)))
 		any = true
 	elif _by_shallows():
 		_act("Set a minnow trap (%d of %d out)" % [Camp.traps.size(), Camp.MAX_TRAPS], func(): _say(Camp.set_trap(tile)))
 	if not any and not at_camp:
 		_note("Dig on grass; seine and trap at the water's edge.")
 	_pond_notes()
-	_toggle_button()
 
 
-## A fire ring here: light it, or keep it going. No ring: build one, if the ground will take it.
+## No fire ring here: build one, if the ground will take it. (Lighting the fire, adding
+## wood and cooking are at the ring itself now: Square by it opens CookMenu.)
 func _fire_buttons() -> void:
-	var ring := HomeBase.ring_near(tile)
-	if ring.x >= 0:
+	if HomeBase.ring_near(tile).x >= 0:
 		if HomeBase.fire_near(tile):
 			_note("Fire: %.0f h left" % HomeBase.fire_hours_left())
-			_act("Add a log (+%d h)" % int(HomeBase.LOG_HOURS), func(): HomeBase.add_log(tile); refresh(), HomeBase.have("logs", tile) >= 1)
-			_act("Add sticks (+%d h)" % int(HomeBase.STICK_HOURS), func(): HomeBase.light_fire(tile); refresh(), HomeBase.have("sticks", tile) >= HomeBase.FIRE_STICKS)
-		else:
-			_act("Light fire (%d sticks)" % HomeBase.FIRE_STICKS, func(): HomeBase.light_fire(tile); refresh(), HomeBase.have("sticks", tile) >= HomeBase.FIRE_STICKS)
-	else:
-		_act("Fire ring (%d stones)" % HomeBase.RING_STONES, _place.bind("ring"), HomeBase.have("stones", tile) >= HomeBase.RING_STONES)
-	var kit := GameState.has_gear(&"cook_kit")
-	var fire := HomeBase.fire_near(tile)
-	for i in GameState.creel.size():
-		if not fire and not Camp.near_camp(tile):
-			break
-		var c: Dictionary = GameState.creel[i]
-		var sp: FishSpecies = DB.species.get(StringName(c.species))
-		var need := "" if fire and kit else (" (needs a fire)" if kit else " (needs a cook kit)")
-		_act("Cook the %.1f lb %s%s" % [float(c.weight), sp.display_name if sp else c.species, need], func(): _say(Camp.cook(i)), kit and fire)
+		return
+	_act("Fire ring (%d stones)" % HomeBase.RING_STONES, _place.bind("ring"), HomeBase.have("stones", tile) >= HomeBase.RING_STONES)
 
 
 ## Making this camp home, and building the home up from the woodpile.
@@ -248,6 +229,19 @@ func _toggle_button() -> void:
 	if GameState.has_gear(&"headlamp"):
 		_act("Headlamp: %s" % ("on at night" if GameState.headlamp_on else "off"), func(): GameState.headlamp_on = not GameState.headlamp_on; refresh())
 	_act("Energy and hunger: %s" % ("On" if Camp.enabled else "Off"), func(): Camp.set_enabled(not Camp.enabled); refresh())
+
+
+## By a bus stop: nowhere to sleep but the bench (no gear needed).
+func _by_bench() -> bool:
+	for sp in map.spots:
+		if String(sp.kind) == "bus_stop" and (Vector2(tile) + Vector2(0.5, 0.5)).distance_to(sp.pos) < 2.5:
+			return true
+	return false
+
+
+## Your tent is up at Turner as your home (on the platform): it stays there.
+func _tent_is_home_elsewhere() -> bool:
+	return Camp.tent_elsewhere() and HomeBase.has_home() and HomeBase.home_level >= 1 and Camp.camp_tile == HomeBase.home_tile
 
 
 ## Standing at the water's edge by shallow water.

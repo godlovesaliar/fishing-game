@@ -97,6 +97,15 @@ func _run() -> void:
 	check(near.get("kind") == "truck_look", "by the wreck Square is Look (%s)" % str(near))
 	main._world_happen(near)
 	check(story.flag("saw_truck") and story.goals.truck.steps.has("find"), "found: the goal ticks \"Find the truck\"")
+	var pinned := []
+	for pin in main.explore.pins:
+		pinned.append(String(pin.note))
+	check(pinned.has("Battery?") and pinned.has("Spare tire?") and pinned.has("Gas can?") and pinned.has("Spark plugs?"), "found: each part pencilled on the map %s" % [pinned])
+	var tsteps := []
+	for e in story.entries("Goals"):
+		if e.id == "truck":
+			tsteps = e.steps
+	check(tsteps.size() == 7, "the journal lists the four parts under the goal %s" % [tsteps])
 
 	# --- the parts (the battery and the tire need the hand cart, wheeled to the truck)
 	var n := 0
@@ -197,16 +206,19 @@ func _run() -> void:
 	b.ashore = true
 	p._lift_canoe()
 	check(p.carrying == "canoe", "carrying the canoe")
-	p._interact()
-	check(story.canoe_in_bed and p.carrying == "" and b.position.x < 0.0, "Square by the truck: canoe in the bed")
+	p._hold_target = {"kind": "canoe_load"}
+	Input.action_press("interact")
+	p._hold_t = 0.0
+	await _wait(0.9)
+	Input.action_release("interact")
+	check(story.canoe_in_bed and p.carrying == "" and b.position.x < 0.0, "hold Square by the truck: canoe in the bed")
 	await _wait(1.2)
 	await _shot("4_canoe_in_bed")
 	story.on_asked_jon_boat()   # (the 'Gwam unlocked)
 	main._world_do(tt)
 	await _wait(0.4)
-	check(main.truck_menu.visible, "the truck menu opens")
-	await _shot("5_truck_menu")
-	main.truck_menu.close()
+	check(p.driving, "tap Square by the truck: at the wheel (no menu)")
+	p.get_out()
 	await _wait(0.3)
 
 	# --- drive to the 'Gwam

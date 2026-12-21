@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="MapData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/map_data.gd" id="1_s"]
+[ext_resource type="Script" path="res://data/scripts/fish_species.gd" id="2_s"]
+[ext_resource type="Resource" path="res://data/species/white_perch.tres" id="3_wp"]
+[ext_resource type="Resource" path="res://data/species/yellow_perch.tres" id="4_yp"]
+[ext_resource type="Resource" path="res://data/species/pumpkinseed.tres" id="5_ps"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"route_turner_gwam"
+display_name = "Route 6"
+layout_path = "res://data/maps/route_turner_gwam.txt"
+species = Array[ExtResource("2_s")]([ExtResource("3_wp"), ExtResource("4_yp"), ExtResource("5_ps")])
+spawn_weights = PackedFloat32Array(0.6, 0.4, 0.3)
+weather_table = {"sunny": 3.0, "overcast": 2.0, "rain": 1.0, "cold_front": 0.7, "foggy": 0.8}
+clarity = 0.5
+base_water_temp_f = PackedFloat32Array(54.0, 70.0, 58.0, 38.0)
+boat_kind = &"jon"
+trap_bait = &"mumpers"
+seine_bait = &"mumpers"
+water_shallow = Color(0.36, 0.48, 0.46, 1)
+water_deep = Color(0.16, 0.27, 0.3, 1)

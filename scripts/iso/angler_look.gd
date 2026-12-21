@@ -38,8 +38,11 @@ const SKIN := {"Light": Color(1.0, 0.93, 0.90), "Fair": Color(0.93, 0.86, 0.81),
 	"Brown": Color(0.66, 0.52, 0.42), "Dark": Color(0.44, 0.34, 0.28)}
 const HAIR := [["Brown", Color(0.47, 0.32, 0.21)], ["Black", Color(0.17, 0.14, 0.13)], ["Blonde", Color(1.0, 0.86, 0.58)],
 	["Red", Color(0.80, 0.38, 0.20)], ["Gray", Color(0.84, 0.83, 0.82)]]
+## Colour names that are a pattern, not a tint (the cloth shader draws it).
+const CAMO := "Camo"
 const _BRIGHT := [["White", Color(1.0, 1.0, 1.0)], ["Gray", Color(0.55, 0.56, 0.57)], ["Navy", Color(0.20, 0.25, 0.42)],
-	["Red", Color(0.80, 0.20, 0.17)], ["Green", Color(0.27, 0.45, 0.28)], ["Tan", Color(0.80, 0.70, 0.52)], ["Black", Color(0.18, 0.18, 0.19)]]
+	["Red", Color(0.80, 0.20, 0.17)], ["Green", Color(0.27, 0.45, 0.28)], ["Tan", Color(0.80, 0.70, 0.52)], ["Black", Color(0.18, 0.18, 0.19)],
+	["Camo", Color(1.0, 1.0, 1.0)]]   # (Camo: AnglerModel paints the pattern; see CAMO)
 ## style -> [colour name, colour]; the first is the default
 const CLOTH := {
 	"Cap": [["Red", Color(0.82, 0.21, 0.17)], ["Navy", Color(0.20, 0.25, 0.42)], ["Green", Color(0.27, 0.45, 0.28)],

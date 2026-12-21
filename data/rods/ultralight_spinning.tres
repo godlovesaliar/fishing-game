@@ -15,3 +15,4 @@ lure_weight_min_oz = 0.03
 lure_weight_max_oz = 0.25
 reel_speed = 1.4
 sensitivity = 0.9
+catches_bait = true

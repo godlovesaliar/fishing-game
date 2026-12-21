@@ -1,0 +1,338 @@
+class_name CookView
+extends StageView
+## The cooking menu's 3D scene: down low by your fire ring, in the real world (StageView),
+## looking past the fire from where you stood. The ring of stones and the fire in it are
+## in the middle (a grate over it once you have a cook kit). Your kept fish lie on a flat
+## rock to the left, your cooked fish at its front edge, your bread and fish sandwiches
+## beside it; your logs and sticks are stacked on the right. Picking something lifts it
+## and rings it in pencil, as in the Pack view. Cooking moves a fish onto the grate,
+## where it sizzles and browns, then back onto the rock, cooked. A cooked fish is eaten
+## (it lifts away toward you) or laid in bread for a fish sandwich.
+##
+## Stage metres: X across, Z toward the camera, the ground at y 0. The pack's stones,
+## logs and sticks are reused from assets/models/pack/pack.glb.
+
+const RING_R := 0.30
+const GRATE_Y := 0.2
+const ROCK_AT := Vector3(-0.66, 0.0, 0.14)
+const ROCK_TOP := 0.075
+## Low, looking over the fire: the far side of the clearing, trees and water show behind.
+const CAM := [Vector3(-0.05, 0.78, 1.35), Vector3(-0.08, 0.04, -0.1)]
+const FOV := 44.0
+## Seconds: onto the grate, cooking, back to the rock; eaten; into bread.
+const T_ON := 0.45
+const T_COOK := 1.5
+const T_OFF := 0.6
+const T_EAT := 0.6
+const T_SANDWICH := 0.8
+const BROWN := Color(0.35, 0.2, 0.08)
+const BROWN_A := 0.55
+## Where a sandwich is put together, by the loaf.
+const BREAD_AT := Vector3(-0.16, 0.0, 0.56)
+
+var _fire_root: Node3D
+var _flames: Array = []      # [MeshInstance3D, phase]
+var _light: OmniLight3D
+var _grate_root: Node3D       # (no shadows from the grate: by the fire they'd cover the ground)
+var _lit := false
+var _job := {}               # {node, segs: [[seconds, Callable(k)]], i, t, done, extra}
+
+
+## `at`: the ring on the map; `from`: where you stand (the camera's side of it).
+func setup(px: Vector2, at := Vector2.ZERO, from := Vector2.ZERO) -> void:
+	var d := from - at
+	var yaw := atan2(d.x, d.y) if d.length() > 0.05 else 0.0
+	open_stage(px, at, yaw, CAM, FOV, 0.6)
+	_ground()
+	_stone_ring()
+	_rock()
+	_fire_root = Node3D.new()
+	stage.add_child(_fire_root)
+	if GameState.has_gear(&"cook_kit"):
+		_grate()
+	_light = OmniLight3D.new()
+	_light.light_color = Color(1.0, 0.62, 0.3)
+	_light.shadow_enabled = true
+	add_light(_light, Vector3(0, 0.32, 0), 2.6)
+
+
+# ------------------------------------------------------------ the campsite
+
+func _ground() -> void:
+	var dirt := pal_col("path").darkened(0.15)
+	if snow() > 0.5:
+		dirt = Color(0.45, 0.4, 0.36)   # trodden slush round the fire
+	ground_patch(Vector2(-0.15, 0.1), Vector2(1.35, 1.0), dirt, dirt.lerp(pal_col("grass"), 0.5))
+	ground_patch(Vector2.ZERO, Vector2(RING_R + 0.02, RING_R + 0.02), Color(0.16, 0.15, 0.14), Color(0.22, 0.2, 0.18), 0.01)   # ash
+	# a few bits of charcoal kicked out of the ring
+	for i in 6:
+		var a := _rng.randf() * TAU
+		var p := Vector2(cos(a), sin(a)) * _rng.randf_range(RING_R + 0.08, RING_R + 0.3)
+		var b := BoxMesh.new()
+		b.size = Vector3(0.025, 0.012, 0.018) * _rng.randf_range(0.8, 1.5)
+		var mi := _mesh(b, Vector3(p.x, gy(p.x, p.y) + 0.006, p.y), Color(0.08, 0.07, 0.07))
+		mi.rotation.y = _rng.randf() * TAU
+	scatter(Vector2(-2.6, -2.6), Vector2(2.6, 1.1), [
+		[Vector2.ZERO, RING_R + 0.25], [Vector2(ROCK_AT.x, ROCK_AT.z), 0.5], [Vector2(-0.42, 0.55), 0.22],
+		[Vector2(BREAD_AT.x, BREAD_AT.z), 0.15], [Vector2(0.64, -0.06), 0.25], [Vector2(0.62, 0.4), 0.2],
+		[Vector2(0.36, 0.58), 0.15], [Vector2(0.0, 1.3), 0.75]])
+
+
+func _stone_ring() -> void:
+	for i in 11:
+		var a := TAU * i / 11.0 + 0.2
+		var s := part("PK_Stone_%d" % (i % 3))
+		s.scale = Vector3.ONE * 1.9
+		var p := Vector2(cos(a), sin(a)) * RING_R
+		s.position = Vector3(p.x, gy(p.x, p.y), p.y)
+		s.rotation = Vector3(0.1 * sin(i * 2.1), i * 2.4, 0.1 * cos(i * 1.3))
+		stage.add_child(s)
+
+
+## The flat rock the fish are laid out on.
+func _rock() -> void:
+	var r := SphereMesh.new()
+	r.radius = 0.5
+	r.height = 1.0
+	var base := gy(ROCK_AT.x, ROCK_AT.z)
+	var mi := _mesh(r, ROCK_AT + Vector3(0, base + ROCK_TOP * 0.5 - 0.01, 0), Color(0.5, 0.5, 0.47).lightened(snow() * 0.15))
+	mi.scale = Vector3(0.8, ROCK_TOP + 0.03, 0.58)
+
+
+## The rock's top, where things on it sit.
+func rock_top() -> float:
+	return gy(ROCK_AT.x, ROCK_AT.z) + ROCK_TOP
+
+
+func _grate() -> void:
+	_grate_root = Node3D.new()
+	stage.add_child(_grate_root)
+	_grate_root.position.y = gy(0, 0)
+	var metal := Color(0.16, 0.16, 0.17)
+	var bits: Array[MeshInstance3D] = []
+	for i in 7:
+		var b := BoxMesh.new()
+		b.size = Vector3(0.5, 0.008, 0.008)
+		bits.append(_mesh(b, Vector3(0, GRATE_Y, (i - 3) * 0.045), metal, _grate_root))
+	for x in [-0.25, 0.25]:
+		var b := BoxMesh.new()
+		b.size = Vector3(0.01, 0.01, 0.3)
+		bits.append(_mesh(b, Vector3(x, GRATE_Y, 0), metal, _grate_root))
+		var leg := BoxMesh.new()
+		leg.size = Vector3(0.01, GRATE_Y, 0.01)
+		for z in [-0.14, 0.14]:
+			bits.append(_mesh(leg, Vector3(x, GRATE_Y * 0.5, z), metal, _grate_root))
+	for mi in bits:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## The fire: logs in the ring, burning or burnt out.
+func set_fire(lit: bool, logs: int) -> void:
+	_lit = lit
+	for c in _fire_root.get_children():
+		c.queue_free()
+	_flames.clear()
+	_fire_root.position.y = gy(0, 0)
+	var n := clampi(logs, 2, 4)
+	for i in n:
+		var lg := part("PK_Log")
+		lg.scale = Vector3.ONE * 0.75
+		lg.position = Vector3(0, 0.03 + 0.03 * (i / 2), 0)
+		lg.rotation = Vector3(0, TAU * i / float(n) + 0.3, 0.25)
+		if not lit:
+			lg.material_override = _mat(Color(0.12, 0.1, 0.09))
+		_fire_root.add_child(lg)
+	if lit:
+		var glow := CylinderMesh.new()
+		glow.top_radius = 0.17
+		glow.bottom_radius = 0.17
+		glow.height = 0.01
+		_mesh(glow, Vector3(0, 0.014, 0), Color(1.0, 0.45, 0.15), _fire_root, 2.0)
+		for i in 7:
+			var c := CylinderMesh.new()
+			c.top_radius = 0.0
+			c.bottom_radius = randf_range(0.035, 0.06)
+			c.height = randf_range(0.16, 0.3)
+			c.radial_segments = 8
+			var col := Color(1.0, 0.75, 0.25, 0.85) if i % 2 else Color(1.0, 0.45, 0.12, 0.8)
+			var a := TAU * i / 7.0
+			var f := _mesh(c, Vector3(cos(a) * 0.06, c.height * 0.5 + 0.03, sin(a) * 0.05), col, _fire_root, 3.0)
+			f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_flames.append([f, randf() * TAU])
+	if _light:
+		_light.visible = lit
+
+
+# ------------------------------------------------------------ things to pick
+
+## `at` is (x, z) on the ground; `y` lifts it above the ground there.
+func lay(key: String, thing: Node3D, at: Vector2, r: Vector2, y := 0.0) -> void:
+	lay_thing(key, thing, Vector3(at.x, gy(at.x, at.y) + y, at.y), r)
+
+
+## Lays something on the rock's top.
+func lay_on_rock(key: String, thing: Node3D, at: Vector2, r: Vector2) -> void:
+	lay_thing(key, thing, Vector3(at.x, rock_top(), at.y), r)
+
+
+## Fish on their sides, for the rock.
+static func fish_model(sp: FishSpecies, long: float) -> Node3D:
+	var m := ItemView.model_for(sp)
+	var side := Node3D.new()
+	side.add_child(m)
+	m.rotation.x = -PI / 2.0
+	return PackView.fitted(side, Vector3(long, 0.06, long * 0.5))
+
+
+## A cooked fish: the fish, browned (the same brown it ends on over the fire).
+static func cooked_model(sp: FishSpecies, long: float) -> Node3D:
+	if sp == null:
+		return PackView.fitted(ItemView.model_for(DB.food[&"cooked_fish"]), Vector3(long, 0.05, long * 0.45))
+	var m := fish_model(sp, long)
+	_brown(m, BROWN_A)
+	return m
+
+
+static func _brown(n: Node, a: float) -> StandardMaterial3D:
+	var brown := StandardMaterial3D.new()
+	brown.albedo_color = Color(BROWN.r, BROWN.g, BROWN.b, a)
+	brown.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).material_overlay = brown
+	return brown
+
+
+func logs(n: int) -> Node3D:
+	var root := Node3D.new()
+	for i in mini(n, 5):
+		var s := part("PK_Log")
+		var top := i >= 3
+		s.position = Vector3(0.01 * sin(i * 2.3), 0.083 if top else 0.0, ((i - 3 if top else i) - (1.0 if not top else 0.5)) * 0.102)
+		s.rotation.y = (PI if i % 2 == 0 else 0.0) + 0.05 * sin(i * 1.9)
+		root.add_child(s)
+	return root
+
+
+func sticks(n: int) -> Node3D:
+	var root := Node3D.new()
+	for i in mini(n, 12):
+		var s := part("PK_Stick_%d" % (i % 3))
+		var r := i / 5
+		s.position = Vector3(0.018 * sin(i * 2.7), 0.010 + r * 0.017, (i % 5 - 2) * 0.024)
+		s.rotation = Vector3(i * 1.9, 0.09 * sin(i * 3.3) + (PI if i % 2 else 0.0), 0.0)
+		root.add_child(s)
+	return root
+
+
+## A slice of bread (for the sandwich).
+func _slice(col: Color) -> MeshInstance3D:
+	var b := BoxMesh.new()
+	b.size = Vector3(0.11, 0.014, 0.1)
+	var mi := MeshInstance3D.new()
+	mi.mesh = b
+	mi.material_override = _mat(col)
+	return mi
+
+
+# ------------------------------------------------------------ cooking
+
+func busy() -> bool:
+	return not _job.is_empty()
+
+
+## Moves a raw fish (by key) onto the grate, cooks it, and lays it back on the rock at
+## `back` (x, z). `done` is called once it's finished.
+func cook(key: String, back: Vector2, done: Callable) -> void:
+	if not _things.has(key) or busy():
+		return
+	var node: Node3D = _things[key].base
+	_things.erase(key)
+	var brown := _brown(node, 0.0)
+	var from := node.position
+	var on := Vector3(0, gy(0, 0) + GRATE_Y + 0.012, 0)
+	var to := Vector3(back.x, rock_top(), back.y)
+	var onto := func(k: float) -> void:
+		node.position = from.lerp(on, k) + Vector3(0, 0.18 * sin(k * PI), 0)
+	var sizzle := func(k: float) -> void:
+		node.position = on
+		brown.albedo_color = Color(BROWN.r, BROWN.g, BROWN.b, BROWN_A * k)
+		node.rotation.z = 0.02 * sin(k * 45.0)
+	var off := func(k: float) -> void:
+		node.rotation.z = 0.0
+		node.position = on.lerp(to, k) + Vector3(0, 0.16 * sin(k * PI), 0)
+	_start(node, [[T_ON, onto], [T_COOK, sizzle], [T_OFF, off]], done)
+
+
+## A cooked fish (by key) lifts up toward you and is gone.
+func eat(key: String, done: Callable) -> void:
+	if not _things.has(key) or busy():
+		return
+	var node: Node3D = _things[key].base
+	_things.erase(key)
+	var from := node.position
+	var up: Vector3 = (CAM[0] as Vector3).lerp(from, 0.5)
+	var lift := func(k: float) -> void:
+		node.position = from.lerp(up, k)
+		node.scale = Vector3.ONE * lerpf(1.0, 0.3, k)
+	_start(node, [[T_EAT, lift]], done)
+
+
+## A cooked fish (by key) goes between two slices of bread by the loaf.
+func sandwich(key: String, done: Callable) -> void:
+	if not _things.has(key) or busy():
+		return
+	var node: Node3D = _things[key].base
+	_things.erase(key)
+	var at := BREAD_AT + Vector3(0, gy(BREAD_AT.x, BREAD_AT.z) + 0.007, 0)
+	var bot := _slice(Color(0.93, 0.86, 0.66))
+	var top := _slice(Color(0.85, 0.66, 0.38))
+	bot.position = at
+	top.position = at + Vector3(0, 0.25, 0)
+	top.visible = false
+	stage.add_child(bot)
+	stage.add_child(top)
+	var from := node.position
+	var into := func(k: float) -> void:
+		var j := clampf(k * 1.6, 0.0, 1.0)
+		node.position = from.lerp(at + Vector3(0, 0.02, 0), j) + Vector3(0, 0.2 * sin(j * PI), 0)
+		node.scale = Vector3.ONE * lerpf(1.0, 0.8, j)
+		top.visible = k > 0.6
+		top.position = at + Vector3(0, lerpf(0.25, 0.045, PackView._ease(clampf((k - 0.6) / 0.4, 0.0, 1.0))), 0)
+	_start(node, [[T_SANDWICH, into]], done, [bot, top])
+
+
+func _start(node: Node3D, segs: Array, done: Callable, extra := []) -> void:
+	_job = {"node": node, "segs": segs, "i": 0, "t": 0.0, "done": done, "extra": extra}
+
+
+func _tick_job(dt: float) -> void:
+	_job.t = float(_job.t) + dt
+	var segs: Array = _job.segs
+	while int(_job.i) < segs.size() and float(_job.t) >= float(segs[_job.i][0]):
+		(segs[_job.i][1] as Callable).call(1.0)
+		_job.t = float(_job.t) - float(segs[_job.i][0])
+		_job.i = int(_job.i) + 1
+	if int(_job.i) < segs.size():
+		(segs[_job.i][1] as Callable).call(PackView._ease(float(_job.t) / float(segs[_job.i][0])))
+		return
+	var done: Callable = _job.done
+	(_job.node as Node3D).queue_free()
+	for b in _job.extra:
+		if is_instance_valid(b):
+			(b as Node3D).queue_free()
+	_job = {}
+	done.call()
+
+
+func _process(dt: float) -> void:
+	_t += dt
+	for f in _flames:
+		var mi: MeshInstance3D = f[0]
+		var ph: float = f[1]
+		mi.scale = Vector3(1.0 + 0.15 * sin(_t * 9.0 + ph), 0.75 + 0.35 * absf(sin(_t * 6.3 + ph * 1.7)), 1.0)
+	if _light and _light.visible:
+		var night := 1.0 - WorldClock.daylight()
+		_light.light_energy = (0.25 + night * 0.9) * light_k() * (1.0 + 0.2 * sin(_t * 11.0) + 0.12 * sin(_t * 17.3))
+	if busy():
+		_tick_job(dt)
+	_tick_things(dt, 0.02, not busy())

@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="GearData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/gear_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"firestarter"
+display_name = "Firestarter Logs"
+description = ""
+category = "camp"
+price = 4
+consumable = true
+pack_count = 3
+starter = false

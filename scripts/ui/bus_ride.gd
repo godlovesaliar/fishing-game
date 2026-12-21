@@ -1,8 +1,10 @@
 class_name BusRide
 extends Control
-## The bus ride between lakes: a drawn card, a few seconds long. The route line runs
-## New Bedford - Mattapoisett - Marion - Wareham and a little bus rolls along it, out of
-## the stop you got on at. Cross (or Options) skips. main.gd reloads at the other end.
+## The bus ride between lakes: a drawn card that is also the loading screen. The route
+## line runs New Bedford - Mattapoisett - Marion - Wareham and a little bus (or the truck)
+## rolls along it, out of the stop you got on at, as far as the other lake has loaded
+## (Loading.progress): it pulls in at the far end when the lake is ready. main.gd hands
+## it to Loading and reloads right away. Cross (or Options) lets it catch up at once.
 
 signal done
 
@@ -15,7 +17,15 @@ var to_name := ""
 ## The truck instead of the bus: drawn as a little pickup, and a shorter trip.
 var by_truck := false
 var trip_text := "About an hour on the bus"
+## Follow the load (Loading.progress) rather than the clock. Off: the old timed ride.
+var follow_load := true
+## True once it has pulled in at the far end (done has been sent).
+var arrived := false
+## The quickest the bus covers the whole route, so it rolls rather than jumps.
+const MIN_TRIP := 1.4
 var _t := 0.0
+var _k := 0.0       # how far along the route it's drawn, 0..1
+var _hurry := false
 var _over := false
 
 
@@ -32,8 +42,20 @@ func _process(dt: float) -> void:
 	queue_redraw()
 	if _t > 0.6 and (Input.is_action_just_pressed("cast") or Input.is_action_just_pressed("help")):
 		_t = maxf(_t, TIME)
+		_hurry = true
+	if follow_load:
+		var target: float = Loading.progress
+		_k = target if _hurry else move_toward(_k, target, dt / MIN_TRIP)
+		if _k >= 1.0 and Loading.progress >= 1.0 and not _over:
+			_over = true
+			arrived = true
+			done.emit()
+		return
+	var k := clampf((_t - 0.4) / (TIME - 0.6), 0.0, 1.0)
+	_k = k * k * (3.0 - 2.0 * k)
 	if _t >= TIME + 0.5 and not _over:
 		_over = true
+		arrived = true
 		done.emit()
 
 
@@ -53,7 +75,7 @@ func _draw_truck(x: float, y: float, right: bool) -> void:
 
 
 func _draw() -> void:
-	var a := clampf(_t / 0.4, 0.0, 1.0)
+	var a := 1.0 if follow_load else clampf(_t / 0.4, 0.0, 1.0)   # (Loading fades the whole card in)
 	draw_rect(Rect2(Vector2.ZERO, SCREEN), Color(0.05, 0.06, 0.07, a))
 	if a < 1.0:
 		return
@@ -75,9 +97,7 @@ func _draw() -> void:
 		var w := font.get_string_size(STOPS[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x
 		draw_string(font, p + Vector2(-w * 0.5, 16), STOPS[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Paper.PAPER)
 	# the bus, rolling from your end to the other
-	var k := clampf((_t - 0.4) / (TIME - 0.6), 0.0, 1.0)
-	k = k * k * (3.0 - 2.0 * k)
-	var bx := lerpf(x0, x1, k) if from_end == "New Bedford" else lerpf(x1, x0, k)
+	var bx := lerpf(x0, x1, _k) if from_end == "New Bedford" else lerpf(x1, x0, _k)
 	var bob := sin(_t * 14.0) * 0.6
 	if by_truck:
 		_draw_truck(bx, y + bob, (x1 > x0) == (from_end == "New Bedford"))

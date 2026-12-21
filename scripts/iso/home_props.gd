@@ -40,7 +40,10 @@ func build(world: IsoWorld) -> void:
 
 
 func refresh() -> void:
-	if w == null or not GameState.at_home():
+	if w == null:
+		return
+	if not GameState.at_home():
+		_refresh_built()   # (another lake: only your tent, or the rented one)
 		return   # (the home base loop is Turner Pond's)
 	_sync_items()
 	_refresh_fixed()
@@ -335,6 +338,14 @@ func _refresh_built() -> void:
 	_fire_light = null
 	_built = Node3D.new()
 	add_child(_built)
+	if not GameState.at_home():
+		if Camp.has_camp():
+			_yaw = Camp.camp_yaw
+			_tent(Camp.tent_spot(), 0.0)
+		if Camp.pup_pitched():
+			_yaw = float(Camp.pup.get("yaw", 0.4))
+			_tent(Camp.pup_spot(), 0.0, PUP_CANVAS)
+		return
 	for g in HomeBase.rings:
 		_yaw = HomeBase.ring_yaw(g)
 		_ring(HomeBase.ring_spot(g), true)
@@ -391,10 +402,16 @@ const TENT_MODEL := "res://assets/models/camp/tent.glb"
 const TENT_SCALE := Angler.HEIGHT / Angler.RIG_HEIGHT
 
 
-func _tent(p: Vector2, lift: float) -> void:
+## The rented pup tent: the same tent in the shop's orange.
+const PUP_CANVAS := Color(0.85, 0.45, 0.18)
+
+
+func _tent(p: Vector2, lift: float, tint := Color(0, 0, 0, 0)) -> void:
 	if ResourceLoader.exists(TENT_MODEL):
 		var model: Node3D = (load(TENT_MODEL) as PackedScene).instantiate()
-		model.scale = Vector3.ONE * TENT_SCALE
+		model.scale = Vector3.ONE * TENT_SCALE * (0.85 if tint.a > 0.0 else 1.0)
+		if tint.a > 0.0:
+			_tint_canvas(model, tint)
 		model.position = _ground(p) + Vector3(0, lift, 0)
 		model.rotation.y = _yaw
 		if lift > 0.0 and model.has_node("Tent_Lines"):
@@ -413,6 +430,22 @@ func _tent(p: Vector2, lift: float) -> void:
 	_built.add_child(tent)
 	if Angler.CRISP:
 		w._occlude(tent)
+
+
+## Recolors the tent model's fabric (its lightest-green surfaces) to `c`.
+func _tint_canvas(root: Node, c: Color) -> void:
+	for ch in root.get_children():
+		_tint_canvas(ch, c)
+	if root is MeshInstance3D:
+		var mi := root as MeshInstance3D
+		for i in mi.mesh.get_surface_count():
+			var m := mi.get_active_material(i)
+			if m is StandardMaterial3D:
+				var sm := m as StandardMaterial3D
+				if sm.albedo_color.g > sm.albedo_color.r and sm.albedo_color.g > sm.albedo_color.b:   # (the green canvas)
+					var nm := sm.duplicate() as StandardMaterial3D
+					nm.albedo_color = c
+					mi.set_surface_override_material(i, nm)
 
 
 ## Five logs side by side, notched onto two sleepers: the tent goes up a hand off the mud.
@@ -597,7 +630,7 @@ func show_ghost(kind: String, p: Vector2, yaw: float, ok: bool) -> void:
 		var keep_yaw := _yaw
 		_built = _ghost
 		_yaw = 0.0
-		if kind == "tent":
+		if kind == "tent" or kind == "pup":
 			_tent(Vector2.ZERO, 0.0)
 		else:
 			_ring(Vector2.ZERO, true)
@@ -605,7 +638,7 @@ func show_ghost(kind: String, p: Vector2, yaw: float, ok: bool) -> void:
 		_yaw = keep_yaw
 		var disc := MeshInstance3D.new()
 		var tm := TorusMesh.new()
-		tm.inner_radius = 0.5 if kind == "tent" else 0.3
+		tm.inner_radius = 0.5 if kind in ["tent", "pup"] else 0.3
 		tm.outer_radius = tm.inner_radius + 0.03
 		tm.rings = 24
 		tm.ring_segments = 4

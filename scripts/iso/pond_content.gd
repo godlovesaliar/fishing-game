@@ -36,6 +36,7 @@ func build(world: IsoWorld) -> void:
 	_rng.seed = 1966
 	Camp.trap_spots.clear()
 	for sp in map.spots:
+		await Loading.breathe()   # (a slice per frame while a load screen is up)
 		var p: Vector2 = sp.pos
 		var a: PackedFloat32Array = sp.args
 		var kind: String = sp.kind
@@ -70,9 +71,12 @@ func build(world: IsoWorld) -> void:
 			_:
 				if kind.begins_with("junk_"):
 					_junk(kind.substr(5), p, a[0] if a.size() > 0 else 0.0)
-	_shore_plants()
+	await _shore_plants()
+	await Loading.breathe()
 	_mats()
+	await Loading.breathe()
 	var animals := Wildlife.new()
+	LookMask.tag(animals)   # (birds and animals stay crisp in the Hybrid look)
 	add_child(animals)
 	animals.build(w)
 
@@ -437,6 +441,14 @@ func _season_green() -> Color:
 
 ## Cattails and pickerelweed in the shallows at the bank, ferns and skunk cabbage on the
 ## wet ground by the water. Winter leaves only the brown cattail stalks.
+## Another lake's shore plants, ahead of time (IsoWorld.prefetch): into Loading.cache.
+func prefetch(world: IsoWorld) -> void:
+	w = world
+	map = world.map
+	season = WorldClock.season
+	await _shore_plants()
+
+
 func _shore_plants() -> void:
 	var stalk := BoxMesh.new()
 	stalk.size = Vector3(0.022, 0.6, 0.022)
@@ -469,8 +481,35 @@ func _shore_plants() -> void:
 	var xf := []
 	var cf := []
 	var stalk_col: Color = [Color(0.4, 0.55, 0.25), Color(0.3, 0.46, 0.2), Color(0.62, 0.52, 0.3), Color(0.55, 0.47, 0.33)][season]
+	# the same lake in the same season again: where every plant stood last time (Loading.cache)
+	var key := "%s:%d" % [w._map_key, season]
+	var kept: Dictionary = Loading.cache.get("shore:" + w._map_id(), {})
+	if kept.get("key", "") == key:
+		var a: Array = kept.a
+		xs = a[0]; cs = a[1]; xh = a[2]; ch = a[3]; xk = a[4]; ck = a[5]; xl = a[6]; cl = a[7]; xf = a[8]; cf = a[9]
+	else:
+		# (rolled on their own, so they only hang on the map and the season: then they can
+		# be worked out ahead of time, IsoWorld.prefetch)
+		var rng_was := _rng
+		_rng = RandomNumberGenerator.new()
+		_rng.seed = 1967
+		await _plant_shore(stalk_col, xs, cs, xh, ch, xk, ck, xl, cl, xf, cf)
+		_rng = rng_was
+		Loading.cache["shore:" + w._map_id()] = {"key": key,
+				"a": [xs, cs, xh, ch, xk, ck, xl, cl, xf, cf].duplicate(true)}
+	for pair in [[stalk, xs, cs], [head, xh, ch], [spike, xk, ck], [leaf, xl, cl], [fern, xf, cf]]:
+		if not (pair[1] as Array).is_empty():
+			w._multimesh(pair[0], pair[1], pair[2])
+
+
+func _plant_shore(stalk_col: Color, xs: Array, cs: Array, xh: Array, ch: Array, xk: Array, ck: Array,
+		xl: Array, cl: Array, xf: Array, cf: Array) -> void:
 	for y in map.height:
+		if y % Loading.every(16) == 0:
+			await Loading.breathe()
 		for x in map.width:
+			if x % Loading.every(1 << 20, 128) == 127:
+				await Loading.breathe()
 			var t := Vector2i(x, y)
 			var c := map.char_at(t)
 			if map.is_water(t):
@@ -522,9 +561,6 @@ func _shore_plants() -> void:
 					var b4 := Basis(Vector3.UP, _rng.randf() * TAU) * Basis(Vector3.RIGHT, 0.9).scaled(Vector3(1.4, 1, 2.0))
 					xl.append(Transform3D(b4, p4))
 					cl.append(Color(0.3, 0.48, 0.18).lightened(_rng.randf() * 0.1))
-	for pair in [[stalk, xs, cs], [head, xh, ch], [spike, xk, ck], [leaf, xl, cl], [fern, xf, cf]]:
-		if not (pair[1] as Array).is_empty():
-			w._multimesh(pair[0], pair[1], pair[2])
 
 
 func _near_char(t: Vector2i, ch: String) -> bool:

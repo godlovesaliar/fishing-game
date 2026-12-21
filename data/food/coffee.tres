@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"coffee"
 display_name = "Coffee"
-description = "[Booker: coffee at Bruce's counter, a quick pick-me-up that leaves you hungrier]"
+description = "Coffee. It's gross, but it has caffeine."
 price = 2
 fullness = -12.0
 energy = 30.0

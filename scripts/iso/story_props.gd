@@ -2,15 +2,16 @@ class_name StoryProps
 extends Node3D
 ## Story mode's things in the 3D world (Story has the state): the jam in the dam's
 ## spillway (a fallen tree, junk, the wedged log), and the SynergyCo barrel leaking into
-## the inlet, from half buried to dug out, wrapped, on the hand cart and waiting at the
-## bait shop lot for the hazmat pickup. Rebuilt whenever the story moves.
+## the inlet, from half buried to dug out, wrapped, riding in the canoe, and waiting at
+## the bait shop lot for the hazmat pickup. Rebuilt whenever the story moves. (On the
+## hand cart CartProps draws it; in the truck bed, TruckProps.)
 
 const RUST := Color(0.45, 0.24, 0.12)
 const LINER := Color(0.92, 0.78, 0.18)
 const BARK := Color(0.33, 0.26, 0.19)
 
 var w: IsoWorld
-var _cart: Node3D        # the barrel on the hand cart, ahead of the angler while carried
+var _in_canoe: Node3D    # the barrel lying in the canoe (a child of the boat's model)
 var _foam: MeshInstance3D
 var _frogs_back := false   # (PondContent keeps its frogs: put them out once)
 
@@ -26,9 +27,14 @@ func build(world: IsoWorld) -> void:
 func refresh() -> void:
 	for ch in get_children():
 		ch.queue_free()
-	_cart = null
+	if _in_canoe and is_instance_valid(_in_canoe):
+		_in_canoe.queue_free()
+	_in_canoe = null
 	_foam = null
 	if not GameState.at_home():
+		if GameState.map_id == Story.GWAM:
+			_herring_ladder()
+			_plant_patches()
 		return   # (Bruce's shop, the dam, the barrel: all Turner Pond)
 	_shop(Story.shop_level())
 	if not Story.active():
@@ -37,6 +43,7 @@ func refresh() -> void:
 	_barrel()
 	_trophy_wall()
 	_looks()
+	_plant_beds()
 	if Story.barrel == "gone" and not _frogs_back and w.content:
 		_frogs_back = true
 		for k in 3:
@@ -44,12 +51,8 @@ func refresh() -> void:
 
 
 func _process(_dt: float) -> void:
-	if _cart and w and w.player_model:
-		var p := w.ow.player
-		var ahead := Vector3(p.facing.x, 0, p.facing.y) * 0.45
-		var at := w.player_model.position + ahead
-		_cart.position = Vector3(at.x, w.ground_h(at.x, at.z), at.z)
-		_cart.rotation.y = -p.facing.angle()
+	if _in_canoe and is_instance_valid(_in_canoe) and w.boat_model and _in_canoe.get_parent() != w.boat_model:
+		_in_canoe.reparent(w.boat_model, false)   # (the boat's model was rebuilt)
 	if _foam:
 		var m := _foam.material_override as StandardMaterial3D
 		m.uv1_offset.x = fmod(Time.get_ticks_msec() * 0.0004, 1.0)
@@ -137,11 +140,35 @@ func _dam() -> void:
 # ------------------------------------------------------------ the barrel
 
 func barrel_model() -> Node3D:
+	return make_barrel(false)
+
+
+## The SynergyCo drum (and the yellow liner pulled up over it once it's contained), base
+## on the ground at the origin. Static so the cart and the truck bed can draw it too.
+static func make_barrel(wrapped: bool) -> Node3D:
 	var root := Node3D.new()
-	var body := _mesh(_cyl(0.16, 0.5, 10), Vector3(0, 0.25, 0), Vector3.ZERO, RUST, root)
-	body.material_override = _mat(RUST, 0.8)
+	var cyl := func(r: float, h: float) -> CylinderMesh:
+		var c := CylinderMesh.new()
+		c.top_radius = r
+		c.bottom_radius = r
+		c.height = h
+		c.radial_segments = 10
+		c.rings = 1
+		return c
+	var add := func(mesh: Mesh, y: float, col: Color, rough: float) -> void:
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.position = Vector3(0, y, 0)
+		var m := StandardMaterial3D.new()
+		m.albedo_color = col
+		m.roughness = rough
+		mi.material_override = m
+		root.add_child(mi)
+	add.call(cyl.call(0.16, 0.5), 0.25, RUST, 0.8)
 	for y in [0.12, 0.38]:
-		_mesh(_cyl(0.168, 0.025, 10), Vector3(0, y, 0), Vector3.ZERO, RUST.darkened(0.25), root)
+		add.call(cyl.call(0.168, 0.025), y, RUST.darkened(0.25), 0.95)
+	if wrapped:
+		add.call(cyl.call(0.18, 0.44), 0.22, LINER, 0.95)
 	var stencil := Label3D.new()
 	stencil.text = "SYNERGYCO"
 	stencil.font = UiTheme.stamp_font()
@@ -187,28 +214,26 @@ func _barrel() -> void:
 			_wrap(b)
 			b.position = _at(Story.barrel_pos())
 			add_child(b)
-		"carried":
-			_wrap(b)
-			_cart = _hand_cart()
-			b.position = Vector3(0, 0.14, 0)
-			_cart.add_child(b)
-			add_child(_cart)
+		"canoe":
+			# lying along the keel ahead of the stern seat, so it rides wherever the canoe goes
+			b.free()
+			_in_canoe = Node3D.new()
+			var lying := make_barrel(true)
+			lying.position = Vector3(0.0, -0.25, 0.0)
+			_in_canoe.add_child(lying)
+			_in_canoe.position = Vector3(0.12, 0.23, 0.0)
+			_in_canoe.rotation = Vector3(0, 0, PI / 2.0)
+			if w.boat_model:
+				w.boat_model.add_child(_in_canoe)
+			else:
+				add_child(_in_canoe)
+		_:
+			b.free()   # ("carried": on the hand cart, CartProps; "bed": in the truck, TruckProps)
 
 
 ## The yellow drum liner pulled up over it.
 func _wrap(b: Node3D) -> void:
 	_mesh(_cyl(0.18, 0.44, 10), Vector3(0, 0.22, 0), Vector3.ZERO, LINER, b)
-
-
-func _hand_cart() -> Node3D:
-	var c := Node3D.new()
-	var bed := BoxMesh.new()
-	bed.size = Vector3(0.42, 0.04, 0.42)
-	_mesh(bed, Vector3(0, 0.12, 0), Vector3.ZERO, Color(0.3, 0.45, 0.3), c)
-	for side in [-1.0, 1.0]:
-		_mesh(_cyl(0.09, 0.04, 10), Vector3(0, 0.09, side * 0.24), Vector3(PI / 2, 0, 0), Color(0.12, 0.12, 0.12), c)
-	_mesh(_cyl(0.015, 0.5, 5), Vector3(-0.32, 0.3, 0), Vector3(0, 0, -0.9), Color(0.3, 0.3, 0.3), c)
-	return c
 
 
 # ------------------------------------------------------------ the bait shop's wear
@@ -249,7 +274,16 @@ func _shop(level: int) -> void:
 		# a blue tarp over half the roof, weighted with a tire
 		var tarp := BoxMesh.new()
 		tarp.size = Vector3(r.size.x * 0.55, 0.02, r.size.y * 0.5 + 0.2)
-		var t := _mesh(tarp, Vector3(r.position.x + r.size.x * 0.32, gh + 1.55, r.position.y + r.size.y * 0.72), Vector3(0.52, 0, 0), Color(0.2, 0.36, 0.62))
+		var tz := r.position.y + r.size.y * 0.72
+		var ty := 1.55
+		var tilt := 0.52
+		var rl: Vector4 = w.shop_roof
+		if rl != Vector4.ZERO:   # (lying on the roof's front slope)
+			var slope := (rl.w - rl.y) / maxf(rl.x - rl.z, 0.01)
+			tz = lerpf(rl.z, rl.x, 0.5)
+			ty = rl.y + (rl.x - tz) * slope + 0.03
+			tilt = atan(slope)
+		var t := _mesh(tarp, Vector3(r.position.x + r.size.x * 0.32, gh + ty, tz), Vector3(tilt, 0, 0), Color(0.2, 0.36, 0.62))
 		t.material_override = _mat(Color(0.2, 0.36, 0.62), 0.6)
 		# weeds along the front wall
 		for k in 7:
@@ -384,3 +418,158 @@ func _looks() -> void:
 				var lid := BoxMesh.new()
 				lid.size = Vector3(0.44, 0.03, 0.32)
 				_mesh(lid, Vector3(0.38, 0.02, 0.05), Vector3(0, 0.4, 0), Color(0.25, 0.42, 0.62), n)
+
+
+# ------------------------------------------------------------ the 'Gwam's herring ladder
+
+## The 'Gwam's quest in the world (Story's herring run): junk choking the ladder's pools,
+## the broken baffle (or the new board once it's in), the boatyard's scrap pile with the
+## board, the clogged grate at the tunnel's tidal end, and the ramp lot's trash barrel.
+func _herring_ladder() -> void:
+	_trash_barrel(Story.BIN_AT)
+	if not Story.active():
+		return
+	for j in Story.LADDER_JUNK:
+		if j[0] in Story.ladder_taken:
+			continue
+		var at: Vector2 = j[2]
+		var n := Node3D.new()
+		n.position = Vector3(at.x, _pool_h(at.y) + 0.01, at.y)
+		n.rotation.y = float(hash(j[0]) % 100) * 0.06
+		add_child(n)
+		if String(j[1]) == "branch":
+			_branch(n)
+		else:
+			var m := PondContent.junk_model(String(j[1]))
+			m.scale = Vector3.ONE * 0.8
+			n.add_child(m)
+	# the baffle between the 3rd and 4th pools (Landmarks._fish_ladder): split, or new wood
+	var b := Story.BAFFLE_AT
+	var y := _pool_h(b.y - 0.24) + 0.04
+	if Story.plank == "fit":
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.5, 0.07, 0.05)
+		_mesh(bm, Vector3(b.x, y, b.y), Vector3.ZERO, Color(0.74, 0.62, 0.42))
+	else:
+		var half := BoxMesh.new()
+		half.size = Vector3(0.24, 0.06, 0.04)
+		_mesh(half, Vector3(b.x - 0.13, y - 0.02, b.y), Vector3(0, 0.2, -0.35), BARK.darkened(0.2))
+		_mesh(half, Vector3(b.x + 0.14, y - 0.05, b.y + 0.03), Vector3(0.3, -0.3, 0.6), BARK.darkened(0.25))
+	if Story.plank == "":
+		# the scrap pile: a few weathered boards, one still good
+		for k in 4:
+			var pm := BoxMesh.new()
+			pm.size = Vector3(0.62 - k * 0.06, 0.035, 0.1)
+			_mesh(pm, _at(Story.PLANK_AT, 0.02 + k * 0.035), Vector3(0, 0.4 * k - 0.5, 0), BARK.lerp(Color(0.6, 0.55, 0.45), 0.25 * k))
+	if not Story.flag("grate_clear"):
+		# the tunnel's grate on the tidal side, packed with sticks and leaves
+		var g := Story.GRATE_AT
+		var wall := BoxMesh.new()
+		wall.size = Vector3(0.7, 0.4, 0.12)
+		_mesh(wall, _float(g, 0.2), Vector3.ZERO, Color(0.62, 0.62, 0.6))
+		var bars := BoxMesh.new()
+		bars.size = Vector3(0.44, 0.26, 0.02)
+		_mesh(bars, _float(g + Vector2(0, 0.07), 0.16), Vector3.ZERO, Color(0.16, 0.16, 0.17))
+		for k in 5:
+			var st := _mesh(_cyl(0.015, 0.34, 5), _float(g + Vector2(-0.18 + k * 0.09, 0.1), 0.08 + (k % 2) * 0.06), Vector3(0.2, 0, 1.2 - k * 0.5), BARK)
+			st.scale = Vector3.ONE
+		var leaves := BoxMesh.new()
+		leaves.size = Vector3(0.46, 0.08, 0.1)
+		_mesh(leaves, _float(g + Vector2(0, 0.11), 0.05), Vector3.ZERO, Color(0.36, 0.3, 0.16))
+
+
+## The water level in the ladder pool at map row y (Landmarks._fish_ladder: six pools
+## stepping down from the pond side, 0.48 apart, each 0.06 lower).
+func _pool_h(map_y: float) -> float:
+	var k := clampi(int(round((map_y - Story.LADDER_AT.y + 1.2) / 0.48)), 0, 5)
+	return 0.34 - k * 0.06 - 0.02
+
+
+## A dead branch caught in a pool, a few twigs off it.
+func _branch(n: Node3D) -> void:
+	var main := MeshInstance3D.new()
+	main.mesh = _cyl(0.02, 0.42, 5)
+	main.rotation = Vector3(0, 0, PI / 2 - 0.1)
+	main.material_override = _mat(BARK)
+	n.add_child(main)
+	for k in 3:
+		var tw := MeshInstance3D.new()
+		tw.mesh = _cyl(0.01, 0.16, 4)
+		tw.position = Vector3(-0.12 + k * 0.12, 0.04, 0.03 * (k - 1))
+		tw.rotation = Vector3(0.6 * (k - 1), 0, 0.7)
+		tw.material_override = _mat(BARK.lightened(0.05))
+		n.add_child(tw)
+
+
+## A green steel trash barrel (the ramp lot's, where the ladder junk goes).
+func _trash_barrel(p: Vector2) -> void:
+	var b := _mesh(_cyl(0.13, 0.36, 10), _at(p, 0.18), Vector3.ZERO, Color(0.2, 0.32, 0.22))
+	(b.material_override as StandardMaterial3D).roughness = 0.6
+	_mesh(_cyl(0.14, 0.03, 10), _at(p, 0.37), Vector3.ZERO, Color(0.16, 0.25, 0.18))
+
+
+# ------------------------------------------------------------ water plants (treatment 1)
+
+## The 'Gwam's pickerelweed patches in the shallows, till you dig them up (story mode).
+func _plant_patches() -> void:
+	if not Story.active():
+		return
+	for id in Story.PLANT_PATCHES:
+		if id in Story.plants_dug:
+			continue
+		var at: Vector2 = Story.PLANT_PATCHES[id]
+		for k in 3:   # a thick stand: a big clump with two smaller ones off it
+			var off := Vector2(cos(k * 2.1 + 0.4), sin(k * 2.1 + 0.4)) * (0.0 if k == 0 else 0.28)
+			_clump(at + off, 1.0 if k == 0 else 0.7, hash(id) + k)
+
+
+## Turner's beds: small once planted, filling in over the days, spreading once rooted.
+func _plant_beds() -> void:
+	for id in Story.beds:
+		var at: Vector2 = Story.PLANT_BEDS.get(id, Vector2.INF)
+		if at == Vector2.INF:
+			continue
+		var g := Story.bed_growth(id)
+		_clump(at, 0.4 + 0.6 * g, hash(id))
+		if Story.plants_rooted:
+			for k in 3:
+				var off := Vector2(cos(k * 2.3 + 1.0), sin(k * 2.3 + 1.0)) * 0.34
+				_clump(at + off, 0.65, hash(id) + k + 1)
+
+
+## A clump of pickerelweed standing out of the water: stalks with long heart-ish leaves,
+## purple flower spikes in summer, brown and flattened in winter.
+func _clump(p: Vector2, size: float, seed_n: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_n
+	var season := WorldClock.season
+	var green: Color = [Color(0.42, 0.62, 0.26), Color(0.3, 0.52, 0.2), Color(0.55, 0.5, 0.26), Color(0.45, 0.36, 0.24)][season]
+	var n := Node3D.new()
+	n.position = _float(p, -0.04)
+	n.rotation.y = rng.randf() * TAU
+	n.scale = Vector3.ONE * size
+	add_child(n)
+	var leaf := SphereMesh.new()
+	leaf.radius = 0.06
+	leaf.height = 0.02
+	leaf.radial_segments = 6
+	leaf.rings = 2
+	for k in 7:
+		var a := float(k) / 7.0 * TAU + rng.randf_range(-0.3, 0.3)
+		var lean := rng.randf_range(0.15, 0.4) if season != 3 else rng.randf_range(0.8, 1.2)
+		var hgt := rng.randf_range(0.22, 0.34) * (0.6 if season == 3 else 1.0)
+		var stalk := _mesh(_cyl(0.008, hgt, 4), Vector3(sin(a) * lean * hgt * 0.5, hgt * 0.5, cos(a) * lean * hgt * 0.5),
+			Vector3(cos(a) * lean, 0, -sin(a) * lean), green.darkened(0.1), n)
+		stalk.rotation = Vector3(cos(a) * lean, 0, -sin(a) * lean)
+		var tip := Vector3(sin(a) * lean * hgt, hgt, cos(a) * lean * hgt)
+		var lf := _mesh(leaf, tip + Vector3(0, 0.02, 0), Vector3(0.9 + rng.randf() * 0.3, a, 0), green.lightened(rng.randf() * 0.12), n)
+		lf.scale = Vector3(1.0, 1.0, 1.9)
+	if season == 1:
+		for k in 2:
+			var sp := CylinderMesh.new()
+			sp.top_radius = 0.008
+			sp.bottom_radius = 0.022
+			sp.height = 0.12
+			sp.radial_segments = 5
+			sp.rings = 1
+			_mesh(sp, Vector3(rng.randf_range(-0.05, 0.05), 0.4, rng.randf_range(-0.05, 0.05)), Vector3.ZERO, Color(0.45, 0.3, 0.65), n)

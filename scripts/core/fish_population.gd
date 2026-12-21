@@ -31,6 +31,10 @@ func generate(lake: LakeMap, data: MapData, p_day: int, season: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([String(data.id), p_day])
 	var no_fish: Array = lake.spots.filter(func(sp): return String(sp.kind) == "wetland")   # (shallow, dries out: crayfish and shiners only)
+	# the 'Gwam with its herring back (story mode): more fish, and bigger ones
+	var boost: bool = Story.gwam_boost()
+	var school_k := SCHOOL_CHANCE * (Story.BOOST_SCHOOLS if boost else 1.0)
+	var weight_k: float = Story.BOOST_WEIGHT if boost else 1.0
 	for y in lake.height:
 		for x in lake.width:
 			var t := Vector2i(x, y)
@@ -44,7 +48,7 @@ func generate(lake: LakeMap, data: MapData, p_day: int, season: int) -> void:
 				var sp: FishSpecies = data.species[i]
 				var weight := data.spawn_weights[i] if i < data.spawn_weights.size() else 1.0
 				var band := sp.depth_band(season)
-				if rng.randf() >= weight * habitat(sp, band, d, cover) * SCHOOL_CHANCE:
+				if rng.randf() >= weight * habitat(sp, band, d, cover) * school_k:
 					continue
 				var n := rng.randi_range(sp.school_size.x, sp.school_size.y)
 				for k in n:
@@ -52,14 +56,18 @@ func generate(lake: LakeMap, data: MapData, p_day: int, season: int) -> void:
 					var dm := clampf(rng.randf_range(band.x, band.y), 0.4, maxf(0.5, d - 0.3))
 					fish.append({
 						"species": sp,
-						"weight": sp.roll_weight(rng),
+						"weight": sp.roll_weight(rng) * weight_k,
 						"home": home,
 						"depth": dm,
 						"phase": rng.randf() * TAU,
 					})
 	_generate_prey(lake, rng)
-	# The map's legendary fish always lives in its spot (until caught that day).
-	if data.legend_species:
+	var hs: String = Story.herring_season()
+	if hs != "":
+		_add_herring(lake, data, rng, hs == "young", weight_k)
+	# The map's legendary fish lives in its spot (until caught that day), once the story
+	# lets it (Story.legend_here: never in Free Fish; the Grindle once the herring are back).
+	if data.legend_species and Story.legend_here():
 		fish.append({
 			"species": data.legend_species,
 			"weight": data.legend_weight_lb,
@@ -135,6 +143,51 @@ func _generate_prey(lake: LakeMap, rng: RandomNumberGenerator) -> void:
 			if (cv == "lily" or cv == "weeds" or d <= 1.0) and rng.randf() < BUG_CHANCE:
 				prey.append({"kind": "bugs", "home": c + Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6)),
 					"depth": 0.0, "n": rng.randi_range(2, 4), "phase": rng.randf() * TAU})
+
+
+## The 'Gwam's herring (Story.herring_season): big schools in the dam basin, at the herring
+## spot and up the old channel in spring, smaller schools of the young ones in fall. They're
+## baitfish to the fish (kind "shiners", marked "herring") but never bait or a bite, and the
+## big fish crowd in after them: some schools bring a few predators along.
+const HERRING_REACH := 14
+const HERRING_CHANCE := {"run": 0.1, "young": 0.06}
+const HERRING_PREDATORS := 0.35
+
+
+func _add_herring(lake: LakeMap, data: MapData, rng: RandomNumberGenerator, young: bool, weight_k: float) -> void:
+	var chance: float = HERRING_CHANCE["young" if young else "run"]
+	var hunters: Array = []
+	for i in data.species.size():
+		var sp: FishSpecies = data.species[i]
+		if float(FishActor.DIET.get(String(sp.id), {}).get("shiners", 0.0)) >= 0.8:
+			hunters.append(sp)
+	var done := {}
+	for c in Story.HERRING_SPOTS:
+		var ct := Vector2i(c)
+		for y in range(ct.y - HERRING_REACH, ct.y + HERRING_REACH + 1):
+			for x in range(ct.x - HERRING_REACH, ct.x + HERRING_REACH + 1):
+				var t := Vector2i(x, y)
+				if done.has(t) or not lake.in_bounds(t) or not lake.is_water(t):
+					continue
+				done[t] = true
+				var d := lake.depth_at_tile(t)
+				if d < 0.8 or Vector2(t).distance_to(Vector2(ct)) > HERRING_REACH or rng.randf() >= chance:
+					continue
+				var home := LakeMap.tile_center(t) + Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6))
+				var depth := rng.randf_range(0.4, clampf(d - 0.3, 0.5, 2.0))
+				prey.append({"kind": "shiners", "herring": true, "young": young, "home": home, "depth": depth,
+					"n": rng.randi_range(8, 14) if young else rng.randi_range(12, 18), "phase": rng.randf() * TAU})
+				if hunters.is_empty() or rng.randf() >= HERRING_PREDATORS:
+					continue
+				var sp: FishSpecies = hunters[rng.randi() % hunters.size()]
+				for k in rng.randi_range(1, 3):
+					fish.append({
+						"species": sp,
+						"weight": sp.roll_weight(rng) * weight_k,
+						"home": home + Vector2(rng.randf_range(-8, 8), rng.randf_range(-8, 8)),
+						"depth": clampf(depth + rng.randf_range(-0.3, 0.5), 0.4, maxf(0.5, d - 0.3)),
+						"phase": rng.randf() * TAU,
+					})
 
 
 ## Where a bit of food is now: baitfish schools roam wide, the rest stay close.

@@ -5,6 +5,8 @@ extends MenuBase
 ## Connection, with its real times; the ride takes an hour (main.gd plays it).
 
 signal ride(dest: StringName, depart_min: float)
+## Waiting out the night on the bench for the first bus (a poor night's sleep: Camp.BENCH_SHELTER).
+signal doze
 
 ## Departures (minutes after midnight) by the end of the line you're at. Turner Pond is
 ## on the New Bedford end; the 'Gwam is at the Wareham end.
@@ -17,7 +19,7 @@ const END_OF := {&"turner_pond": "New Bedford", &"agawam_mill_pond": "Wareham"}
 
 
 func page_size() -> Vector2:
-	return Vector2(260, 190)
+	return Vector2(260, 210)
 
 
 static func times_here() -> Array:
@@ -40,7 +42,7 @@ static func clock(m: float) -> String:
 
 func build() -> void:
 	var c := canvas
-	Paper.panel(c, Rect2(0, 0, 260, 190), Paper.box(Paper.PAPER, Paper.INK, 2, 3, true))
+	Paper.panel(c, Rect2(0, 0, 260, 210), Paper.box(Paper.PAPER, Paper.INK, 2, 3, true))
 	Paper.panel(c, Rect2(0, 0, 260, 26), Paper.box(Color("2f5d50"), Paper.INK, 2, 3))
 	Paper.text(c, Vector2(12, 5), "BUS STOP", 12, Paper.PAPER_HI, true)
 	Paper.text(c, Vector2(150, 8), "Wareham - New Bedford", 7, Paper.PAPER_HI)
@@ -90,10 +92,16 @@ func build() -> void:
 	if not any:
 		Paper.text(c, Vector2(12, y + 2), "Nowhere you know to go yet.", 8, Paper.INK_SOFT)
 		y += 18.0
+	if nb < 0.0 or now >= 19.0 * 60.0:
+		var w := Paper.line_button(c, Rect2(10, y, 240, 16), "Wait for the morning bus")
+		w.pressed.connect(func():
+			close()
+			doze.emit())
+		y += 18.0
 	if nb >= 0.0 and nb > now + 0.5:
-		Paper.text(c, Vector2(12, 172), "Next bus %s (you'll wait %s)" % [clock(nb), _wait(nb - now)], 7, Paper.INK_SOFT)
+		Paper.text(c, Vector2(12, 192), "Next bus %s (you'll wait %s)" % [clock(nb), _wait(nb - now)], 7, Paper.INK_SOFT)
 	elif nb < 0.0:
-		Paper.text(c, Vector2(12, 172), "First bus tomorrow %s" % clock(times_here()[0]), 7, Paper.INK_SOFT)
+		Paper.text(c, Vector2(12, 192), "First bus tomorrow %s" % clock(times_here()[0]), 7, Paper.INK_SOFT)
 	var leave := Paper.line_button(c, Rect2(10, y, 240, 16), "Leave")
 	leave.pressed.connect(close)
 

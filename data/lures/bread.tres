@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="LureData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/lure_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"bread"
+display_name = "Bread"
+description = ""
+is_live_bait = true
+price = 3
+pack_count = 12
+size = "tiny"
+depth_zone = "shallow"
+action = "still"
+color_tag = "natural"
+prey = "bread"
+weedless = false
+hook = "single"
+weight_oz = 0.05
+sink_rate = 0.2
+uses_bobber = true
+swims = false
+bait_stamina = 90.0
+default_bobber_depth_m = 0.6
+color_a = Color(0.96, 0.94, 0.86, 1)
+color_b = Color(0.72, 0.5, 0.28, 1)

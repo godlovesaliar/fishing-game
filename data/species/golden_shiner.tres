@@ -1,0 +1,43 @@
+[gd_resource type="Resource" script_class="FishSpecies" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/fish_species.gd" id="1_s"]
+[ext_resource type="Texture2D" path="res://assets/art/fish_banded_sunfish.png" id="2_e"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"golden_shiner"
+display_name = "Golden Shiner"
+scientific_name = "Notemigonus crysoleucas"
+log_notes = ""
+sprite = ExtResource("2_e")
+bait_lure = &"shiners"
+model = "lures/shiners"
+min_weight_lb = 0.01
+max_weight_lb = 0.08
+size_skew = 1.6
+min_length_in = 2.5
+max_length_in = 5.0
+price_per_lb = 0.0
+release_credit = 0.0
+depth_min_m = 0.3
+depth_max_m = 2.0
+seasonal_depth_offset = PackedFloat32Array(-0.2, 0.0, 0.3, 1.5)
+cover_prefs = {"weeds": 1.0, "lily": 0.8, "wood": 0.4, "dock": 0.6, "rock": 0.2, "open": 0.4}
+temp_min_f = 50.0
+temp_max_f = 85.0
+school_size = Vector2i(4, 8)
+hourly_activity = PackedFloat32Array(0.1, 0.1, 0.1, 0.1, 0.2, 0.45, 0.7, 0.8, 0.85, 0.85, 0.8, 0.75, 0.75, 0.75, 0.8, 0.85, 0.85, 0.8, 0.65, 0.4, 0.2, 0.15, 0.1, 0.1)
+weather_mods = {"sunny": 0.05, "overcast": 0.05, "rain": 0.0, "cold_front": -0.2}
+wariness = 0.1
+sight_range = 40.0
+diet = {"bread": 1.0, "insect": 0.8, "worm": 0.5, "crawfish": 0.0, "baitfish": 0.0, "frog": 0.0}
+size_prefs = {"tiny": 1.0, "small": 0.35, "medium": 0.0, "large": 0.0}
+color_prefs = {"natural": 0.9, "bright": 0.6, "dark": 0.5, "metallic": 0.5}
+pull_lb = 0.15
+stamina = 0.3
+jump_chance = 0.0
+headshake = 0.6
+run_chance = 0.2
+dive = 0.1
+soft_mouth = false
+swim_speed = 26.0

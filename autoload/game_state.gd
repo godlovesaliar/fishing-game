@@ -142,6 +142,7 @@ func _peek_story_map() -> void:
 func travel_to(id: StringName) -> void:
 	bus_trips += 1
 	rental = &""
+	Camp.pup = {}   # (the rented pup tent goes back to the shop)
 	map_id = id
 	if not free_fish:
 		story_map = id
@@ -152,6 +153,7 @@ func travel_to(id: StringName) -> void:
 ## bus count; you get out by the truck where it parks there (main.gd).
 func travel_by_truck(id: StringName) -> void:
 	rental = &""
+	Camp.pup = {}
 	map_id = id
 	if not free_fish:
 		story_map = id

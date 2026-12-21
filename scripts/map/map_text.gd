@@ -16,19 +16,19 @@ const TEXT := {
 	"pin_camp": "Camp",
 	"pin_note": "Note",
 	# the pin card
-	"note_hint": "",            # greyed hint inside the empty note line (keyboard)
-	"pin_remove": "",           # the button that pulls a pin out
+	"note_hint": "Place a note and label it",            # greyed hint inside the empty note line (keyboard)
+	"pin_remove": "Delete Marker",           # the button that pulls a pin out
 	"pin_day": "",              # when the pin went in; %d is the day number
 	# the prompt strip along the bottom edge; button names are filled in by the game
-	"prompt_pin": "",           # place a pin / open the pin under the cursor
-	"prompt_pencil": "",        # hold to draw
-	"prompt_erase": "",         # hold to rub out pencil
-	"prompt_zoom": "",
-	"prompt_center": "",        # jump back to where you're standing
-	"prompt_close": "",
+	"prompt_pin": "Marker",           # place a pin / open the pin under the cursor
+	"prompt_pencil": "Draw",        # hold to draw
+	"prompt_erase": "Erase",         # hold to rub out pencil
+	"prompt_zoom": "Zoom",
+	"prompt_center": "Center",        # jump back to where you're standing
+	"prompt_close": "Close",
 	# feedback
-	"not_explored": "",         # tried to pin or draw on ground you haven't been to
-	"explored": "",             # how much of the sheet is painted in; %d is the percent
+	"not_explored": "You haven't been there yet.",         # tried to pin or draw on ground you haven't been to
+	"explored": "You've seen %d of the map.",             # how much of the sheet is painted in; %d is the percent
 }
 
 

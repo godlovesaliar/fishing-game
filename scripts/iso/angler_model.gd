@@ -199,6 +199,7 @@ func apply(new_look: Dictionary, worn: Dictionary = {}) -> void:
 	for key in _mats:
 		var slot := slot_of(key)
 		var c := Color.WHITE
+		var camo := false
 		match slot:
 			"Body":
 				c = hair if key == "Body_Brows" else skin
@@ -207,7 +208,10 @@ func apply(new_look: Dictionary, worn: Dictionary = {}) -> void:
 			"Hat", "Top", "Vest", "Jacket", "Bottom":
 				var k: String = SLOTS.find_key(slot)
 				c = AnglerLook.color_of(k + "_color", look)
+				camo = look.get(k + "_color", "") == AnglerLook.CAMO
 		(_mats[key] as ShaderMaterial).set_shader_parameter("tint", c)
+		if slot in ["Hat", "Top", "Vest", "Jacket", "Bottom"]:
+			(_mats[key] as ShaderMaterial).set_shader_parameter("camo", 1.0 if camo else 0.0)
 
 
 func _show(part: String, on: bool) -> void:

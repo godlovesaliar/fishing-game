@@ -45,7 +45,7 @@ const SHOP := {
 	"you": "You",
 	"first_hello": "Hey there. Been wonderin' when you'd show up. Nice to meet the new owner of Turner Pond. Name's Bruce.",
 	"no_rod": "Coming out here with no rod? Unbelievable. You got any money? No? $7 isn't gonna cut it, pal.",
-	"gift": "You know wait, wait a minute. I think I've got...yeah. Here, you can take this on. It was my granddaughter's.",
+	"gift": "You know wait, wait a minute. I think I've got...yeah. Here, you can take this one. It was my granddaughter's.",
 	"gift_after": "Don't worry, she's grown. You can keep it. Good luck out there.",
 	"hello": "Hey there, how ya doin'?",
 	"shop_ask": "So Bruce, What's the deal with this place? Didn't they clear out everything around here? How are you still running a bait shop on land I just bought?",
@@ -57,17 +57,17 @@ const SHOP := {
 	"bye": "Take it easy!",
 	# Bampy, one story per rung of the ladder (the plan's "what the player learns")
 	"bampy_ask": "Any news?",
-	"bampy1": "[Booker: rumor 1, the old bass: there's a huge old largemouth everybody's tried for, and he has a name]",
-	"bampy2": "[Booker: rumor 2, not the pond: he's in the old pit (the Swimming Hole), not the main pond]",
-	"bampy3": "You found that old jeep in the woods? You know, there's another one around somewhere. Went through the ice back in the day. Probably still down there.",
-	"bampy4": "[Booker: rumor 4, his hours: the photo on the wall; when he feeds (time of day, weather, season)]",
-	"bampy5": "[Booker: rumor 5, his dinner: what he eats, pointing at live shiners / big baitfish lures]",
-	"bampy6": "[Booker: rumor 6, snapped lines: he's broken off everyone; Bruce now stocks heavier line]",
-	"proof_show": "[Booker: you show Bruce the proof the turtle was a hoax]",
-	"proof_reply": "[Booker: Bruce's reaction (he knows more than he lets on)]",
-	"sell_finds": "[Booker: Bruce looks over the old plates and bottles and pays you a little]",
-	"bampy_none": "[Booker: nothing new to tell you today]",
-	"bampy_after": "[Booker: Bruce sees you've caught Bampy]",
+	"bampy1": "You know, there is a story we all used to tell. Bampy. The king largemouth. No one's ever caught him...",
+	"bampy2": "You know, when I was a kid, swimming out in the Swimmin' Hole, somethin' damn near swallowed my whole foot. Catfish don't get that big over here. And I had the bass rash for days...",
+	"bampy3": "You found that old jeep in the woods? You know, there's another one around somewhere. Went through the ice back in the day. Probably still down there in the Swimmin' Hole...",
+	"bampy4": "My nephew took that photo back in the 90s. Swears it's of Bampy himself. Only ever saw him at dawn or dusk...",
+	"bampy5": "That Ol' Bamp, he's a discerning fella. Not gonna entice him without some big shiners. Unless you're really good with them lures...",
+	"bampy6": "You know, I don't know how big that Ol' Bamp is, but he's broken off damn near everyone that's tried. You'll need the really high pound test...",
+	"proof_show": "So about that whole...turtle thing. You know anything about this, Bruce?",
+	"proof_reply": "I uh...no. What? No...I never even saw one of those turtles. I mean, I'm sure they're out there...I just...leave it alone, kid.",
+	"sell_finds": "You know, my son knows a guy that would buy some of this junk...",
+	"bampy_none": "Same old same old, you know?",
+	"bampy_after": "Hot damn, you caught him! I wasn't sure he was even real!",
 	# the trashed jon boat (Booker's lines, verbatim) -> the 'Gwam unlocks
 	"jon_choice": "Ask about the trashed jon boat",
 	"jon_ask": "I saw an old jon boat out there in the woods. Looked pretty ripped up.",
@@ -75,27 +75,83 @@ const SHOP := {
 	"unlocked": "Spot Unlocked:",
 	# the old truck in the woods (truck goal): all placeholders
 	"truck_choice": "Ask about a truck",
-	"truck_ask": "[Booker: you ask Bruce if there's any way to get around besides the bus]",
-	"truck_reply": "[Booker: Bruce remembers an old truck dumped out in the woods off the old dirt road (he marks your map)]",
-	"truck_reply_seen": "[Booker: Bruce hears you already found the old truck in the woods]",
+	"truck_ask": "You got any leads on a truck? Taking the bus all the time is a drag.",
+	"truck_reply": "I had a truck out here once. An old Lyoto. That thing ran for years. Probably still out there on the dirt road. Would need uh...some serious fixin' up.",
+	"truck_reply_seen": "I think you already saw my old truck out there. Best I can do. If you can find all the parts, my buddy Joe could take a look at it.",
 	"joe_choice": "Ask Joe to fix the truck",
-	"joe_ask": "[Booker: you've got the parts; can his mechanic friend Joe look at the truck?]",
-	"joe_reply": "[Booker: Bruce calls Joe; he'll tow it in and have it running by tomorrow, for a price]",
-	"joe_broke": "[Booker: Bruce says Joe doesn't work for free, come back with the money]",
-	"joe_waiting": "[Booker: Bruce says Joe's still working on the truck, come back tomorrow]",
+	"joe_ask": "Hey Bruce, you think you could call your guy Joe? I'm pretty sure we have all we need.",
+	"joe_reply": "Yeah, I'll give him a call. He'll have it up and running tomorrow, he's good for it.",
+	"joe_broke": "Look, this guy's my friend, but it's not a charity. Come back when you've got enough cash.",
+	"joe_waiting": "Yeah he's still working on it, kid. Don't worry, he's not gonna stiff ya. It'll be ready soon.",
+	# "Ask about the water" keeps up with the cleanup (Story.water_talk picks one).
+	# The first ask/reply are water_ask/water_reply above.
+	"water_ask_again": "[Booker: you ask Bruce about the water again (any later visit)]",
+	"water_again": "[Booker: Bruce, nothing has changed yet, the dam still isn't flowing]",
+	"water_dam": "[Booker: Bruce, the dam is running again, water's moving (barrel still out there)]",
+	"water_barrel": "[Booker: Bruce, the leaking barrel is gone (dam may or may not run yet)]",
+	"water_both": "[Booker: Bruce, dam flowing AND barrel gone, still needs treating for the mercury]",
+	"water_tip": "[Booker: Bruce reacts to the 'Gwam local's plant idea, no treatments done yet]",
+	"water_treating": "[Booker: Bruce, some treatments are in and the water's starting to clear]",
+	"water_clean": "[Booker: Bruce, the water is blue again (all cleanup done)]",
+	# Harry (the 'Gwam): once you've met him, Bruce and Harry swap stories about each other.
+	"harry_choice": "Ask about Harry",
+	"harry_ask": "[Booker: you ask Bruce if he knows Harry from the 'Gwam]",
+	"harry_more": "Ask about Harry again",
+	"harry_done": "[Booker: Bruce after the story swap is over (he's out of stories)]",
 }
 
-## The boatyard at the 'Gwam (rentals, bait, a place to sell). Placeholders.
+## Harry's boat rentals at the 'Gwam (his shop is GLEN below).
 const YARD := {
-	"keeper": "Boatyard",   # (speaker label)
-	"hello": "[Booker: the boatyard guy says hello]",
-	"rent_jon": "[Booker: he hands over the jon boat for the day ($18)]",
-	"rent_canoe": "[Booker: he hands over a canoe for the day ($10)]",
-	"rented": "[Booker: you've already got a boat out today]",
-	"broke": "[Booker: you can't afford the rental]",
-	"bye": "[Booker: the boatyard guy says goodbye]",
+	"keeper": "Harry",   # (speaker label)
+	"hello": "Hey there, you need a rental? Or some tackle?",
+	"rent_jon": "Just be careful with the motor. She PROBABLY won't flood...",
+	"rent_canoe": "Alright. Hope your arms are strong!",
+	"rented": "You can't just rent out all my boats, other people come here to fish, you know!",
+	"broke": "Sorry, that's not enough, man.",
+	"bye": "Have a good one!",
 }
 const RENT_PRICE := {&"jon": 18, &"canoe": 10}
+## Glen Charlie Baits, the 'Gwam's one shop, in the boathouse by the highway (Booker
+## 2026-12-20: one shop, there). Harry runs all of it: bait, food, coffee, the pup tent and
+## the boat rentals (his rental lines are in YARD above).
+const GLEN := {
+	"shop": "Glen Charlie Baits",
+	"keeper": "Harry",
+	"you": "You",
+	"hello": "Hey there, you need a rental? Or some tackle?",
+	"pup_rent": "Alright, you get one night with the tent, then we need it back.",
+	"pup_have": "You already got a tent today. Don't tell me you lost it...",
+	"broke": "Sorry, that's not enough, man.",
+	"bye": "Have a good one!",
+	# the Bruce/Harry story swap (story mode; opens after Bruce's first Harry story)
+	"bruce_choice": "Ask about Bruce",
+	"bruce_ask": "[Booker: you tell Harry that Bruce told you a story about him]",
+	"bruce_more": "Tell Harry what Bruce said",
+	"bruce_done": "[Booker: Harry after the story swap is over]",
+	# the herring run (the 'Gwam's quest): you've seen the choked ladder, then ask Harry
+	"ladder_choice": "Ask about the fish ladder",
+	"ladder_ask": "[Booker: you tell Harry the herring ladder at the dam is all clogged up]",
+	"ladder_reply": "[Booker: Harry remembers when the herring run was huge, and says someone ought to clear that ladder out]",
+	"ladder_open": "[Booker: Harry, while you're still working on the ladder]",
+	"ladder_thanks": "[Booker: Harry once the ladder is clear (the herring can get up again)]",
+	# the Grindle, once the ladder runs (one rung at a time, like Bruce's Bampy ladder)
+	"news_choice": "Any news?",
+	"grindle1": "[Booker: Harry tells you about the Grindle, an old monster bowfin nobody's seen since the herring stopped coming]",
+	"grindle2": "[Booker: Harry says the old-timers said the Grindle follows the herring way up Maple Springs Brook]",
+	"grindle3": "[Booker: you caught a bowfin; Harry says the Grindle only rolls on still evenings, around sundown]",
+}
+
+## The story swap, in order: Bruce tells one about Harry, then Harry tells one back
+## about Bruce, and so on. Each line is [who, line]. Bruce's go in his shop's talk, Harry's
+## in Glen Charlie Baits'. All placeholders (sheet rows "Bruce & Harry").
+const HARRY_SWAP := [
+	["bruce", "[Booker: Bruce knows Harry. First story about Harry (how they know each other)]"],
+	["harry", "[Booker: Harry hears what Bruce said and tells one back about Bruce]"],
+	["bruce", "[Booker: Bruce answers Harry's story with another one about Harry]"],
+	["harry", "[Booker: Harry tops it with another Bruce story]"],
+	["bruce", "[Booker: Bruce's last story about Harry]"],
+	["harry", "[Booker: Harry's last story about Bruce (ends the swap)]"],
+]
 
 ## Story spots: the first time you walk near one, a small italic thought.
 const THOUGHTS := {
@@ -113,40 +169,74 @@ const GOALS := {
 	"dam": {"label": "Why is the dam dry?", "body": "Bruce says the pond used to have moving water. I wonder what happened to the dam?",
 		"steps": [["look", "Look at the dam"], ["tree", "Chop the fallen tree"], ["junk", "Haul out the junk"], ["log", "Pry out the wedged log"]]},
 	"canoe": {"label": "Find the canoe", "body": "Apparently there is a canoe somewhere just south of the \"Swimming Hole\", whatever that is. Hopefully he's wrong about the coyote piss..."},
-	"truck": {"label": "Fix up the old truck", "body": "[Booker: journal note: sick of the bus; maybe there's another way to get around]",
+	"truck": {"label": "Fix up the old truck", "body": "I should ask Bruce about getting a truck out here. The bus isn't going to cut it.",
 		"steps": [["find", "Find the truck"], ["parts", "Gather the parts"], ["joe", "Have Joe fix it"]]},
-	"gwam": {"label": "Get to the 'Gwam", "body": "[Booker: journal note: Bruce used to take the jon boat to the 'Gwam; there's a bus stop at the corner of Shawmut and New Plainville]",
+	"gwam": {"label": "Get to the 'Gwam", "body": "Bruce mentioned he used to fish at \"The 'Gwam.\" There's a bus stop at the four corners where I could grab a ride.",
 		"steps": [["bus", "Take the bus"], ["fish", "Catch a fish at the 'Gwam"]]},
-	"hoax": {"label": "Was it a hoax?", "body": "[Booker: journal note: the research sign says they found the rare turtle here]",
+	"hoax": {"label": "Was it a hoax?", "body": "There was some kind of rare box turtle found out here. Is that why they stopped development? Then why did they sell it to me?",
 		"steps": [["sign", "Read the research sign"], ["proof", "Find where it was staged"], ["bruce", "Show Bruce"]]},
+	"herring": {"label": "Fix the fish ladder", "body": "[Booker: journal entry: the herring ladder at the 'Gwam dam is choked; Harry says the run used to be huge]",
+		"steps": [["junk", "Clear out the pools"], ["board", "Replace the broken baffle"], ["grate", "Clear the tunnel grate"]]},
+	"plants": {"label": "Grow some plants", "body": "[Booker: journal entry: try the 'Gwam local's idea, dig up some water plants there and plant them in Turner's muck]",
+		"steps": [["dig", "Dig up plants at the 'Gwam (shovel)"], ["plant", "Plant them in Turner's muck"], ["root", "Let them take root"]]},
 	"barrel": {"label": "Get rid of the barrel", "body": "There's a pretty big barrel leaking...something up on the northeast part of the pond. Probably Synergy...",
 		"steps": [["dig", "Dig it out (shovel)"], ["wrap", "Contain it (spill kit)"], ["move", "Cart it to the bait shop lot"], ["pickup", "Hazmat pickup (every 7th day)"]]},
 }
-const GOAL_ORDER := ["bait_shop", "first_fish", "camp", "axe", "ask_water", "dam", "canoe", "barrel", "hoax", "gwam", "truck"]
+const GOAL_ORDER := ["bait_shop", "first_fish", "camp", "axe", "ask_water", "dam", "canoe", "barrel", "hoax", "gwam", "plants", "herring", "truck"]
 
 const RUMORS := {
 	"envelope": {"label": "Who sent the envelope?", "body": "Someone sent me 20 bucks and a note, and now I own a pond. What the hell?"},
-	"canoe": {"label": "A canoe in the woods?", "body": "[Booker: journal note: the shopkeeper's half-remembered canoe]"},
-	"bampy1": {"label": "The old bass", "body": "[Booker: journal shorthand: a huge old largemouth with a name]"},
-	"bampy2": {"label": "Not the pond", "body": "[Booker: journal shorthand: he's in the old pit, the Swimming Hole]"},
-	"bampy3": {"label": "The Jeep", "body": "[Booker: journal shorthand: a Jeep through the ice, still down there]"},
-	"bampy4": {"label": "His hours", "body": "[Booker: journal shorthand: when he feeds]"},
-	"bampy5": {"label": "His dinner", "body": "[Booker: journal shorthand: what he eats]"},
-	"bampy6": {"label": "Snapped lines", "body": "[Booker: journal shorthand: he breaks everyone off; heavier line at the shop]"},
+	"canoe": {"label": "A canoe in the woods?", "body": "Bruce mentioned something about an old canoe behind the Swimmin' Hole."},
+	"bampy1": {"label": "The old bass", "body": "Apparently there's a giant largemouth named \"Bampy\" somewhere in this pond. I'll keep an eye out."},
+	"bampy2": {"label": "Not the pond", "body": "Bruce told me I should search for Bampy in the Swimmin' Hole."},
+	"bampy3": {"label": "The Jeep", "body": "I don't know where all these jeeps are coming from, but another one is under the water somewhere."},
+	"bampy4": {"label": "His hours", "body": "Bruce showed me an old photo, apparently taken at dawn or dusk. He claims it's Bampy."},
+	"bampy5": {"label": "His dinner", "body": "I'll need shiners or a good lure to convince Bampy to bite."},
+	"bampy6": {"label": "Snapped lines", "body": "I'll need really heavy line if I want to catch that huge bass..."},
+	"grindle1": {"label": "The Grindle", "body": "[Booker: journal: Harry's story of the Grindle, a giant bowfin in the 'Gwam]"},
+	"grindle2": {"label": "Up the brook", "body": "[Booker: journal: the Grindle follows the herring up toward Maple Springs Brook]"},
+	"grindle3": {"label": "Still evenings", "body": "[Booker: journal: the Grindle only shows on still evenings around sundown]"},
 }
 const BAMPY_RUNGS := ["bampy1", "bampy2", "bampy3", "bampy4", "bampy5", "bampy6"]
 
-const TIPS := {}
+const TIPS := {
+	"gwam_water": {"label": "A local's idea", "body": "Somebody fishing at Agawam suggested I try to grow some plants in the pond. It might help to clear up the water."},
+}
+
+## Other anglers (OtherAnglers, AnglerTalk), by kind. Booker writes them all.
+const ANGLERS := {
+	"friendly": {
+		"hello": "Hey there, how's it going?",
+		"chat": "Pretty good. A few nice bass.",
+		"secret": ["Green is the color!", "Red is the color!", "Can't go wrong with a plastic worm.", "I'd be using shiners if they weren't so damn expensive.", "I don't know, might try some mumpers."],   # one picked at random
+		"tip": "Ahh you're the one that bought Turner? I've fished there before. The bottom's all muck. If you got some plants growing in there, I bet it would help.",
+		"bye": "Good luck!",
+	},
+	"passive": {
+		"hello": "Hey.",
+		"chat": "Not bad. You?",
+		"mad": "Hey, come on. I was here first!",
+		"bye": "Later.",
+	},
+	"hostile": {
+		"hello": "What?",
+		"chat": "Wouldn't you like to know?",
+		"mad": "Hey get outta here! It's my spot!",
+		"bye": "Finally.",
+	},
+}
 
 const FINDS := {
 	"note": {"label": "The envelope note", "body": LINES.note},
-	"jeep": {"label": "A rusted Jeep", "body": "[Booker: journal note: an old Jeep rusting in the woods]"},
+	"jeep": {"label": "A rusted Jeep", "body": "There's an entire jeep out here in the woods. I wonder the story behind it..."},
 	"bampy": {"label": "Bampy", "body": LINES.bampy},
-	"eviction": {"label": "Eviction notice", "body": "[Booker: what the faded eviction notice says]"},
-	"photos": {"label": "Old photos", "body": "[Booker: journal note: old photos of the people who lived here, found at your old foundation]"},
-	"antique_lure": {"label": "Antique lure", "body": "[Booker: journal note: an old wooden lure from a cellar hole]"},
-	"papers": {"label": "Filing box papers", "body": "[Booker: what the papers in the field office filing box show about the deal]"},
-	"hoax_proof": {"label": "Hoax proof", "body": "[Booker: what you found at the hideout that proves the turtle was planted]"},
+	"eviction": {"label": "Eviction notice", "body": "\"90 Day Notice to Vacate\" Well, at least they had some time..."},
+	"photos": {"label": "Old photos", "body": "Found what looks like old family photos. It's a shame they cleared everyone out of here."},
+	"antique_lure": {"label": "Antique lure", "body": "Found an old lure in a cellar. Looks like someone carved it. Maybe it'll catch a lunker."},
+	"papers": {"label": "Filing box papers", "body": "Man, the City really screwed people on this deal. I'm surprised so many people took it. Synergy must have paid them off well."},
+	"hubcap": {"label": "Old hubcap", "body": "[Booker: you pick an old hubcap out of the weeds on the shoulder of Route 6]"},
+	"grindle": {"label": "The Grindle", "body": "[Booker: journal: you finally caught the Grindle]"},
+	"hoax_proof": {"label": "Hoax proof", "body": "I found a bunch of reference photos and painting supplies. They were...painting regular box turtles. I can't believe that worked."},
 }
 
 ## Things to look at, search or pick up around the pond (map tiles). kind: "read",
@@ -191,28 +281,78 @@ const PLACES := {
 
 ## Story thoughts with no line from Booker yet.
 const THOUGHT_TEXT := {
-	"eviction": "[Booker: thought reading a faded eviction notice]",
-	"mailbox_home": "[Booker: thought at your family's old mailbox post]",
-	"mailbox_2": "[Booker: thought at a neighbor's mailbox post]",
-	"research_sign": "[Booker: what the research sign says, and your thought about it]",
-	"photos": "[Booker: thought finding old photos at your old foundation]",
-	"antique_lure": "[Booker: thought finding an antique lure in a cellar hole]",
-	"papers": "[Booker: thought reading the filing box papers]",
-	"hoax_proof": "[Booker: thought finding the hoax proof]",
-	"home": "[Booker: thought arriving at the foundation of your old home]",
-	"trailer": "[Booker: thought finding the SynergyCo field office trailer]",
-	"wetland": "[Booker: thought at the little wetland pond]",
-	"rookery": "[Booker: thought landing on the twin islands, herons overhead]",
-	"boardwalk": "[Booker: thought finding the old boardwalk]",
-	"hideout": "[Booker: thought finding the hidden camp in the swamp]",
-	"plane": "[Booker: thought the first time a small plane flies over]",
+	"eviction": "Notice: 90 Days to Vacate. Land claimed by eminent domain. Remove all belongings.",
+	"mailbox_home": "Hmm...\"The Bookers.\" I wonder where they ended up?",
+	"mailbox_2": "These people just uprooted their whole lives...for nothing.",
+	"research_sign": "\"Endangered Box Turtle breeding grounds. Do Not Enter.\" Seriously?",
+	"photos": "Photos. These people look happy.",
+	"antique_lure": "There's a lure down here. Did someone carve this?",
+	"papers": "Everyone sold. I wonder if Bruce held out...",
+	"hoax_proof": "Wow... They really did fake the turtles...",
+	"home": "I feel drawn to this place, somehow...",
+	"trailer": "Synergy. This must have been a field office for the survey.",
+	"wetland": "There's no fish in this pond! Good for bait though...",
+	"rookery": "Looks like the herons are happy out here...",
+	"boardwalk": "Why build this all the way out here? For the deer?",
+	"hideout": "Someone must have been camping out here...",
+	"plane": "A plane...I have the sudden urge to complain about the flight path.",
 	"turner_fish": "Ugh...fish from mercury lake...",
-	"jon_boat": "[Booker: thought finding the trashed jon boat in the woods]",
-	"bus_tired": "[Booker: thought after a few bus rides: you don't want to take the bus forever]",
-	"truck": "[Booker: thought finding the old truck rusting in the woods (it's missing a few things)]",
-	"truck_parts": "[Booker: thought once you've found every part for the truck]",
-	"truck_ready": "[Booker: thought seeing the truck running again, parked at the bait shop lot]",
+	"jon_boat": "This thing is ruined. Definitely not getting it running...",
+	"bus_tired": "I'm sick of taking the bus. There's got to be somewhere I can get a truck...",
+	"truck": "This thing is in bad shape. But if I could find a few parts...these old Lyoto's can run on just about anything...",
+	"truck_parts": "I think this is enough to get the truck running. I should check in with Bruce.",
+	"truck_ready": "Well damn, he actually came through. This will make things much easier.",
+	"ladder": "[Booker: thought on first seeing the 'Gwam herring ladder choked with junk]",
+	"herring_done": "[Booker: thought when the last of the ladder's cleared and the water runs through]",
+	"herring_spring": "[Booker: thought the first spring the herring pour into the dam basin]",
+	"herring_young": "[Booker: thought the first fall the baby herring drop back out and the bass blow up on them]",
+	"plants_dig": "[Booker: thought on digging up the first clump of water plants at the 'Gwam]",
+	"plants_planted": "[Booker: thought after setting the last plants in Turner's muck]",
+	"plants_rooted": "[Booker: thought when the plants have taken root and are spreading]",
 }
+
+## The 'Gwam's quest, the herring run (Booker 2026-12-21). The herring ladder at the dam is
+## choked: walk up to it and Harry can be asked about it. Clear the junk out of its pools
+## (and into the trash barrel in the ramp lot), swap the broken baffle for a board from the
+## boatyard's scrap pile (pry bar), and clear the grate on the tunnel's tidal end. Done, the
+## pond fishes better all year (more fish, bigger fish), herring schools fill the dam basin
+## every spring and the young ones drop back out in fall (they never bite, they bring the
+## big fish in), and Harry's Grindle rumors start; the Grindle isn't in the pond till then.
+## The spring herring count at the ladder is optional: once a spring, for cash. Map tiles.
+const GWAM := &"agawam_mill_pond"
+const LADDER_AT := Vector2(25.5, 234.5)
+const LADDER_SEEN := 3.5
+const LADDER_REACH := 1.8
+## [id, kind, where]: one in each pool but the broken baffle's (Landmarks._fish_ladder's steps).
+const LADDER_JUNK := [["lj0", "branch", Vector2(25.45, 233.3)], ["lj1", "bucket", Vector2(25.55, 233.78)],
+	["lj2", "tire", Vector2(25.45, 234.74)], ["lj3", "branch", Vector2(25.5, 235.22)]]
+const BAFFLE_AT := Vector2(25.5, 234.5)    # the broken baffle (between the 3rd and 4th pools)
+const PLANK_AT := Vector2(12.6, 226.4)     # the boatyard's scrap pile
+const BIN_AT := Vector2(16.6, 231.4)       # the trash barrel in the ramp lot
+const GRATE_AT := Vector2(29.2, 236.5)     # the tunnel's grate on the tidal side of the highway
+const GWAM_REACH := 1.6
+## Where the herring stack up: the dam basin, the herring spot, up the old channel.
+const HERRING_SPOTS := [Vector2(29.0, 229.5), Vector2(41.5, 209.5), Vector2(37.5, 203.0)]
+const BOOST_SCHOOLS := 1.3   # more fish in the 'Gwam once the herring are back
+const BOOST_WEIGHT := 1.12   # and bigger ones
+const SPRING_RUN_ACT := 1.2  # fish feed harder while the herring are in (spring)
+const COUNT_PAY := [5, 10, 20]   # the herring count: a rough count, a decent one, a close one
+const GRINDLE_RUNGS := ["grindle1", "grindle2", "grindle3"]
+const GRINDLE_AT := Vector2(74.5, 20.5)    # Maple Springs Brook inflow (agawam_mill_pond.tres legend_tile)
+const GRINDLE_HOURS := Vector2(17.5, 21.5) # still evenings, around sundown
+
+## The first mercury treatment (the 'Gwam local's tip, "gwam_water"): grow water plants in
+## Turner's muck bottom. Dig clumps of pickerelweed out of the 'Gwam's shallows (shovel),
+## carry them home, plant one in each bed along the West pond shallows, and once they've
+## had ROOT_DAYS to take hold (not while the pond's frozen) it counts as one treatment.
+## Map tiles: patches at the 'Gwam, beds at Turner.
+const PLANT_PATCHES := {"pp0": Vector2(21.3, 214.5), "pp1": Vector2(25.3, 210.5), "pp2": Vector2(35.6, 214.5), "pp3": Vector2(41.6, 208.5)}
+const PLANT_PATCH_PIN := Vector2(30.0, 212.0)
+const PLANT_BEDS := {"pb0": Vector2(30.5, 172.7), "pb1": Vector2(51.7, 173.5), "pb2": Vector2(44.7, 194.5), "pb3": Vector2(44.7, 205.5)}
+const PLANT_REACH := 1.7
+const ROOT_DAYS := 5
+const PLANT_DIG_MIN := 20.0   # game minutes digging up a clump
+const PLANT_SET_MIN := 15.0   # and setting one in the muck
 
 ## Bampy's ladder (map tiles): the rusted Jeep in the woods, and the deep end of the
 ## Swimming Hole where the other Jeep sank (and where he lives).
@@ -235,6 +375,14 @@ const TRUCK_PARTS := {
 	"plugs": ["Spark plugs", Vector2(124.2, 53.4)],     # where the old boardwalk starts, NE bog
 }
 const PART_REACH := 1.3
+## Where to look for each part: the journal's short note and a pencil pin on the map, a little off
+## the exact spot (close, not exact). Pinned when you first look at the truck.
+const PART_HINTS := {
+	"battery": ["SynergyCo trailer", Vector2(129.0, 164.5)],
+	"tire": ["by the old jeep", Vector2(72.5, 166.5)],
+	"gas_can": ["deer point", Vector2(137.0, 40.0)],
+	"plugs": ["old boardwalk", Vector2(125.5, 52.0)],
+}
 ## Too heavy to carry (Booker, 2026-12-19): these go on the hand cart and get wheeled to
 ## the truck (Square sets the cart down; by the truck, the part goes in).
 const TRUCK_HEAVY := ["battery", "tire"]
@@ -244,6 +392,23 @@ const DELIVER_REACH := 2.6
 const TRUCK_PARK := {
 	&"turner_pond": [Vector2(67.8, 149.9), -PI / 2.0],
 	&"agawam_mill_pond": [Vector2(21.5, 223.4), PI],
+	&"route_turner_gwam": [Vector2(4.0, 32.9), -0.124],
+}
+## Which way each lake is from Turner (the road you drive off on), and where each lake's
+## roads come in: map -> {edge: [tile, yaw]} (yaw as in TRUCK_PARK). Turner: New Plainville
+## Rd heads northeast (east), Old Fall River Rd west, Shawmut Ave north; the 'Gwam: the
+## highway along the bottom comes in from the west (from Turner).
+const LAKE_DIR := {&"agawam_mill_pond": "east"}
+## The drives between places (route maps, driven in the truck: tools/gen_route.py): which
+## lake's road leads onto one, and where each end of it comes out.
+const ROUTE_FOR := {&"agawam_mill_pond": &"route_turner_gwam"}
+const ROUTES := {&"route_turner_gwam": {"west": &"turner_pond", "east": &"agawam_mill_pond"}}
+const OPPOSITE := {"north": "south", "south": "north", "east": "west", "west": "east"}
+const TRUCK_GATES := {
+	&"turner_pond": {"east": [Vector2(172.0, 154.6), -2.817], "west": [Vector2(4.0, 216.5), -0.199],
+		"north": [Vector2(4.2, 5.0), -1.171]},
+	&"agawam_mill_pond": {"west": [Vector2(4.0, 234.2), 0.0]},
+	&"route_turner_gwam": {"west": [Vector2(4.0, 32.9), -0.124], "east": [Vector2(716.0, 27.0), -3.276]},
 }
 const JEEP_AT := Vector2(72.4, 163.7)
 const JEEP_SEEN := 3.0
@@ -277,6 +442,21 @@ const BARREL_SEEN := 5.0
 const PICKUP_AT := Vector2(71.0, 149.2)
 const PICKUP_REACH := 3.0
 const PICKUP_EVERY := 7   # days
+## The truck parked in the lot with the barrel in its bed counts too: the crew takes it
+## off the tailgate (truck within this many tiles of PICKUP_AT).
+const PICKUP_TRUCK_REACH := 4.5
+## The canoe takes the barrel (Booker, 2026-12-21: it's nowhere near a road): the canoe
+## floating within this many tiles of it, you load it in; Square-hold by the canoe takes
+## it back out onto the bank.
+const CANOE_LOAD_REACH := 2.6
+
+## The hand cart is a thing in the world (Booker, 2026-12-21), not just a tool you own:
+## it waits where you parked it (any lake), you take its handle to push it, and it has its
+## own slot in the truck bed so it always comes along. Bought from Bruce, it waits at the
+## east end of the bait shop lot.
+const CART_HOME := Vector2(74.9, 149.6)
+const CART_REACH := 1.0      # tiles from its grip that Square takes the handle
+const CART_AHEAD := 0.6      # while pushed, the cart is this far ahead of you (HandCart.REACH)
 ## Water clearing: stage 3, 4, 5 come with this many treatments done.
 const TREATMENT_STAGES := [2, 4, 6]
 
@@ -301,7 +481,8 @@ var treatments := 0      # mercury treatments applied (part 3)
 var canoe_spot := Vector2.INF      # map px; INF: still where it was hidden
 var canoe_heading := 0.0
 var canoe_ashore := true
-## The barrel: "buried", "dug", "wrapped", "carried", "down" (set down), "lot", "gone".
+## The barrel: "buried", "dug", "wrapped", "carried" (on the hand cart), "down" (set
+## down), "canoe" (riding in the canoe), "bed" (in the truck bed), "lot", "gone".
 var barrel := "buried"
 var barrel_spot := Vector2.INF     # map tiles, once moved
 
@@ -313,12 +494,31 @@ var trophies := {}                 # "bampy" -> "real" (kept and mounted) | "rep
 var taken: Array = []              # LOOKS ids picked up or searched (once)
 var old_finds := {}                # "plate"/"bottle" -> how many you're carrying to sell
 var truck := "wreck"               # "wreck" (in the woods) | "towed" (Joe has it) | "ready"
+var truck_parked := {}            # map id -> [tile, yaw] where you last left the truck
 var truck_parts: Array = []        # TRUCK_PARTS ids picked up
 var truck_ready_day := -1          # the day Joe's done (from JOE_READY_MIN)
 var truck_at: StringName = &""     # the lake the truck is parked at, once it runs
 var canoe_in_bed := false          # the canoe strapped in the truck bed (it goes where the truck goes)
 var cart_part := ""                # a heavy truck part on the hand cart, being wheeled ("" none)
+## The hand cart: which lake it's on and where (tiles, heading as a map angle), whether
+## you've got hold of it, or whether it's in its slot in the truck.
+var cart_map := &""
+var cart_spot := Vector2.INF
+var cart_yaw := 0.0
+var cart_held := false
+var cart_in_truck := false
 var part_spots := {}               # heavy part id -> Vector2 tiles, where it was set down off the cart
+var asked_water := 0               # times you've asked Bruce about the water
+var harry_swap := 0                # HARRY_SWAP stories told so far
+var ladder_taken: Array = []       # LADDER_JUNK ids pulled out of the ladder
+var ladder_binned := 0             # how many of them are in the trash barrel
+var plank := ""                    # "" at the scrap pile | "carried" | "fit" (the new baffle)
+var count_year := -1               # the year of the last spring herring count
+var plants_dug: Array = []         # PLANT_PATCHES ids dug up at the 'Gwam
+var cuttings := 0                  # clumps you're carrying home
+var beds := {}                     # PLANT_BEDS id -> the day it was planted
+var plants_rooted := false         # the plants took hold: one treatment
+var _grow_day := -1
 
 
 func active() -> bool:
@@ -405,6 +605,9 @@ func _after_goal(id: String) -> void:
 			open_goal("ask_water")
 		"ask_water":
 			open_goal("dam")
+		"herring":
+			set_flag("herring_run")
+			think_once("herring_done")
 
 
 ## The goal shown as the current one: the pinned goal, or the oldest open one.
@@ -463,6 +666,17 @@ func hear_rumor(id: String, cue := true) -> void:
 	_added("Rumors", id, cue)
 
 
+func learn_tip(id: String, cue := true) -> void:
+	if tips.has(id) or not TIPS.has(id):
+		return
+	tips[id] = {"state": "heard", "day": WorldClock.day}
+	_added("Tips", id, cue)
+	if id == "gwam_water":
+		open_goal("plants", cue)
+		if at_gwam():
+			map_hint.emit(PLANT_PATCH_PIN, "Plants")
+
+
 func add_find(id: String, cue := true) -> void:
 	if found.has(id) or not FINDS.has(id):
 		return
@@ -487,6 +701,9 @@ func entries(tab: String) -> Array:
 					var steps: Array = []
 					for s in GOALS[id].get("steps", []):
 						steps.append([s[1], s[0] in goals[id].steps])
+						if id == "truck" and s[0] == "parts" and flag("saw_truck"):
+							for pid in TRUCK_PARTS:   # each part and where to look, ticked as it's found
+								steps.append(["   %s (%s)" % [TRUCK_PARTS[pid][0], PART_HINTS[pid][0]], pid in truck_parts])
 					out.append({"id": id, "label": GOALS[id].label, "body": GOALS[id].body, "state": goals[id].state, "steps": steps})
 		"Rumors":
 			for id in RUMORS:
@@ -519,6 +736,10 @@ func on_catch(species_id := "", legend := "", released := false) -> void:
 		finish_goal("first_fish")
 	if GameState.map_id == &"agawam_mill_pond":
 		tick_step("gwam", "fish")
+		if species_id == "bowfin" and legend == "" and rumors.has("grindle2"):
+			set_flag("gwam_bowfin")   # (Harry's last Grindle rung)
+		if legend != "":
+			on_grindle()
 	if species_id == "largemouth" and legend == "":
 		largemouth += 1
 		changed.emit()
@@ -605,12 +826,35 @@ func bampy_can_bite() -> bool:
 	return flag("dam_flowing") and rumors.has("bampy3") and not flag("bampy_kept")
 
 
+## Does this map's legendary live in the lake today? (FishPopulation.) Never in Free Fish
+## (Booker 2026-12-21: no legendaries there); the Grindle only once the herring are back.
+func legend_here() -> bool:
+	if GameState.free_fish:
+		return false
+	if GameState.map_id == GWAM:
+		return flag("herring_run")
+	return true
+
+
+## Can the map's legendary bite right now? (UnderwaterView leaves it out of a cast if not.)
+func legend_can_bite() -> bool:
+	if not active():
+		return false
+	if GameState.at_home():
+		return bampy_can_bite()
+	if GameState.map_id == GWAM:
+		return grindle_can_bite()
+	return true
+
+
 # ------------------------------------------------------------ the cleanup paying off
 
 ## Fish activity: in summer a pond with no flow is short of oxygen until the dam runs.
 func activity_mult() -> float:
-	if not active() or WorldClock.season != 1:
-		return 1.0
+	if herring_season() == "run":
+		return SPRING_RUN_ACT
+	if not active() or WorldClock.season != 1 or not GameState.at_home():
+		return 1.0   # (the still-water summer is Turner's; other lakes have their flow)
 	return FLOWING_SUMMER if flag("dam_flowing") else STILL_SUMMER
 
 
@@ -626,12 +870,57 @@ func riffle_ok() -> bool:
 	return not active() or barrel == "gone"
 
 
+## What Bruce says when you ask about the water now: [your line, his line], following
+## how far the cleanup has come.
+func water_talk() -> Array:
+	var you: String = SHOP.water_ask if asked_water == 0 else SHOP.water_ask_again
+	var key := "water_reply"
+	if water_stage() >= 5:
+		key = "water_clean"
+	elif treatments > 0:
+		key = "water_treating"
+	elif tips.has("gwam_water"):
+		key = "water_tip"
+	elif flag("dam_flowing") and barrel == "gone":
+		key = "water_both"
+	elif barrel == "gone":
+		key = "water_barrel"
+	elif flag("dam_flowing"):
+		key = "water_dam"
+	elif asked_water > 0:
+		key = "water_again"
+	return [you, SHOP[key]]
+
+
 func on_asked_water() -> void:
+	asked_water += 1
+	changed.emit()
 	if goal_open("ask_water"):
 		finish_goal("ask_water")
 
 
 ## Can you ask Bruce about the jon boat? (seen it, sold him fish once, not asked yet)
+## The Bruce/Harry story swap: who's up next ("bruce", "harry", or "" before you've met
+## Harry and once it's all told).
+func swap_turn() -> String:
+	if not active() or not flag("met_harry") or harry_swap >= HARRY_SWAP.size():
+		return ""
+	return HARRY_SWAP[harry_swap][0]
+
+
+func swap_line() -> String:
+	return HARRY_SWAP[harry_swap][1]
+
+
+func swap_done() -> bool:
+	return harry_swap >= HARRY_SWAP.size()
+
+
+func on_swap_told() -> void:
+	harry_swap = mini(harry_swap + 1, HARRY_SWAP.size())
+	changed.emit()
+
+
 func jon_boat_ready() -> bool:
 	return flag("saw_jon_boat") and flag("sold_fish") and not flag("gwam_unlocked")
 
@@ -678,6 +967,117 @@ func cart_free() -> bool:
 	return barrel != "carried" and cart_part == "" and HomeBase.cart_logs() <= 0
 
 
+## Do you own the hand cart? (story mode: Bruce sells it)
+func has_cart() -> bool:
+	return active() and GameState.has_gear(&"hand_cart")
+
+
+## Is the cart parked on this lake (not pushed, not in the truck)?
+func cart_here() -> bool:
+	return has_cart() and not cart_held and not cart_in_truck and cart_map == GameState.map_id and cart_spot != Vector2.INF
+
+
+## A cart just bought (or an old save's) shows up at the bait shop lot.
+func ensure_cart() -> void:
+	if has_cart() and cart_map == &"" and not cart_in_truck and GameState.at_home():
+		cart_map = GameState.map_id
+		if cart_spot == Vector2.INF:
+			cart_spot = CART_HOME
+		changed.emit()
+
+
+## Where the cart's grip is when it's parked (tiles): you take it from behind.
+func cart_grip() -> Vector2:
+	return cart_spot - Vector2.from_angle(cart_yaw) * CART_AHEAD
+
+
+## What the player's pushing, as Player.carrying: the barrel, a truck part, logs, or
+## the empty cart.
+func cart_carry_kind() -> String:
+	if barrel == "carried":
+		return "barrel"
+	if cart_part != "":
+		return "cart_part"
+	if HomeBase.cart_logs() > 0:
+		return "logs"
+	return "cart"
+
+
+## Taking the cart's handle / leaving it parked where it stands.
+func grab_cart() -> void:
+	cart_held = true
+	cart_map = GameState.map_id
+	changed.emit()
+
+
+func park_cart(at: Vector2, yaw: float) -> void:
+	cart_held = false
+	cart_in_truck = false
+	cart_map = GameState.map_id
+	cart_spot = at
+	cart_yaw = yaw
+	changed.emit()
+
+
+## While it's pushed: where it is now (main, every frame; nothing redraws for it).
+func cart_moved(at: Vector2, yaw: float) -> void:
+	cart_spot = at
+	cart_yaw = yaw
+	cart_map = GameState.map_id
+
+
+## The canoe, floating close enough to `at` (tiles) to load the barrel into?
+func canoe_by(at: Vector2) -> bool:
+	if boat_ref == null or not is_instance_valid(boat_ref) or not GameState.at_home() or canoe_in_bed:
+		return false
+	if StringName(boat_ref.kind) != &"canoe" or boat_ref.carried or boat_ref.ashore or boat_ref.position.x < -1000.0:
+		return false
+	return at.distance_to(boat_ref.position / LakeMap.TILE) <= CANOE_LOAD_REACH
+
+
+## Square-hold by the canoe with the barrel in it: out onto the bank where you stand,
+## or straight onto the cart if you've got hold of it.
+func barrel_from_canoe(at: Vector2, onto_cart: bool) -> String:
+	if barrel != "canoe":
+		return ""
+	if onto_cart and cart_held and cart_free():
+		barrel = "carried"
+		changed.emit()
+		return "Barrel on the cart"
+	_barrel_to_ground(at)
+	return "Left for pickup" if barrel == "lot" else "Barrel out"
+
+
+func _barrel_to_ground(at: Vector2) -> void:
+	barrel_spot = at
+	if at.distance_to(PICKUP_AT) <= PICKUP_REACH:
+		barrel = "lot"
+		tick_step("barrel", "move")
+	else:
+		barrel = "down"
+	changed.emit()
+
+
+## The barrel into the truck bed (off the cart) / back out of it, at home: onto the
+## cart if it came out of the truck with it, else onto the ground behind the tailgate.
+func barrel_to_bed() -> void:
+	barrel = "bed"
+	changed.emit()
+
+
+func barrel_from_bed(tailgate: Vector2, onto_cart: bool) -> String:
+	if barrel != "bed":
+		return ""
+	if not GameState.at_home():
+		return "Not here"
+	if onto_cart:
+		barrel = "carried"
+		changed.emit()
+		return "Barrel on the cart"
+	_barrel_to_ground(tailgate)
+	return "Left for pickup" if barrel == "lot" else "Barrel out"
+
+
 func has_all_parts() -> bool:
 	return truck_parts.size() >= TRUCK_PARTS.size()
 
@@ -708,11 +1108,147 @@ func truck_here() -> bool:
 
 
 func truck_spot() -> Vector2:
+	if truck_parked.has(String(GameState.map_id)):
+		return truck_parked[String(GameState.map_id)][0]
 	return TRUCK_PARK[GameState.map_id][0] if TRUCK_PARK.has(GameState.map_id) else Vector2.INF
 
 
 func truck_yaw() -> float:
+	if truck_parked.has(String(GameState.map_id)):
+		return float(truck_parked[String(GameState.map_id)][1])
 	return float(TRUCK_PARK[GameState.map_id][1]) if TRUCK_PARK.has(GameState.map_id) else 0.0
+
+
+## Where you left the truck on this lake (tiles, yaw). Driving it keeps this up to date.
+func park_truck(tile: Vector2, yaw: float) -> void:
+	truck_parked[String(GameState.map_id)] = [tile, yaw]
+
+
+## Driving off this lake's map at `edge`: the lake that road leads to, or &"" (nowhere you
+## know yet). From Turner, the unlocked lake that way; from another lake, back toward Turner.
+func truck_route(edge: String) -> StringName:
+	if ROUTES.has(GameState.map_id):
+		return ROUTES[GameState.map_id].get(edge, &"")
+	if GameState.at_home():
+		for id in GameState.unlocked_maps:
+			if LAKE_DIR.get(StringName(id), "") == edge and TRUCK_PARK.has(StringName(id)):
+				return ROUTE_FOR.get(StringName(id), StringName(id))
+		return &""
+	var dir: String = LAKE_DIR.get(GameState.map_id, "")
+	if dir != "" and edge == OPPOSITE[dir]:
+		return ROUTE_FOR.get(GameState.map_id, GameState.HOME_MAP)
+	return &""
+
+
+static func is_route(id: StringName) -> bool:
+	return ROUTES.has(id)
+
+
+# ------------------------------------------------------------ the drive (route maps)
+
+## Short labels for the drive's stands and events (Claude may name these). The rest is
+## Booker's: ROUTE_TEXT.
+const ROUTE_LABELS := {"bait_stand": "Bait stand", "farm_stand": "Farm stand", "hitchhiker": "Talk", "find": "Pick up"}
+const ROUTE_TEXT := {
+	"hitch_hello": "[Booker: a hitchhiking angler by the road, rod in hand, says hi]",
+	"hitch_gift": "[Booker: the hitchhiker hands you a few nightcrawlers for the trouble]",
+	"bait_sign": "[Booker: the bait stand's hand-painted sign]",
+	"farm_sign": "[Booker: the farm stand's sign (apples, corn...)]",
+	"find_hubcap": "[Booker: you pick an old hubcap out of the weeds on the shoulder]",
+	"flat": "[Booker: thought when the tire blows]",
+	"flat_fixed": "[Booker: thought once the spare's on]",
+	"fog": "[Booker: thought as the fog rolls in on the drive]",
+	"rain": "[Booker: thought as it starts raining on the drive]",
+}
+## What can turn up on a drive, how likely, and when: [weight, seasons (empty = any)].
+const ROUTE_EVENTS := {
+	"bait_stand": [1.0, []], "farm_stand": [1.0, [1, 2]], "hitchhiker": [0.8, []],
+	"find": [0.7, []], "flat_tire": [0.5, []],
+}
+const BAIT_STAND := [&"shiners", 6, 3]     # what the bait stand sells: lure id, how many, $
+const FARM_STAND := [&"apples", 2]         # food id, $
+const FLAT_MIN := 15.0                     # game minutes changing the tire
+const FLAT_SPEED := 0.3                    # share of top speed on a flat
+
+## This drive's events, rolled when you pull onto a route: {"route", "events": [{"kind",
+## "slot" (pull-off index, or -1), "done"}], "flat_x" (tile x where the tire blows, or -1),
+## "flat" (blown), "fixed", "weather"}. Saved; the kinds from the last drive aren't rolled
+## again next time.
+var trip := {}
+var trip_last: Array = []
+
+
+## Rolls one or two events for a drive on `route` (pull-offs: how many the map has).
+func roll_trip(route: StringName, pulloffs: int, length: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var pool := {}
+	for k in ROUTE_EVENTS:
+		var seasons: Array = ROUTE_EVENTS[k][1]
+		if not seasons.is_empty() and not WorldClock.season in seasons:
+			continue
+		pool[k] = float(ROUTE_EVENTS[k][0]) * (0.25 if k in trip_last else 1.0)
+	var n := 2 if rng.randf() < 0.6 else 1
+	var slots: Array = range(pulloffs)
+	slots.shuffle()
+	var events: Array = []
+	var flat_x := -1.0
+	for i in n:
+		if pool.is_empty():
+			break
+		var total := 0.0
+		for k in pool:
+			total += float(pool[k])
+		var r := rng.randf() * total
+		var pick := ""
+		for k in pool:
+			r -= float(pool[k])
+			if r <= 0.0:
+				pick = k
+				break
+		if pick == "":
+			pick = pool.keys()[0]
+		pool.erase(pick)
+		if pick == "flat_tire":
+			flat_x = rng.randf_range(0.25, 0.75) * length
+			events.append({"kind": pick, "slot": -1, "done": false})
+		elif not slots.is_empty():
+			events.append({"kind": pick, "slot": int(slots.pop_back()), "done": false})
+	var weather := ""
+	if rng.randf() < 0.2:
+		weather = "foggy" if rng.randf() < 0.5 or WorldClock.season == 3 else "rain"
+	trip = {"route": String(route), "events": events, "flat_x": flat_x, "flat": false, "fixed": false, "weather": weather}
+	trip_last = events.map(func(e): return e.kind)
+	changed.emit()
+
+
+## Where a pull-off's stand (or hitchhiker, or find) stands: off the road on its side.
+static func route_stand_at(sp: Dictionary) -> Vector2:
+	var yaw: float = sp.args[0] if sp.args.size() > 0 else 0.0
+	var side: float = sp.args[1] if sp.args.size() > 1 else 1.0
+	return sp.pos + Vector2.from_angle(yaw).orthogonal() * side * -1.6
+
+## The trip's event at pull-off `slot` that's still there ({} if none).
+func trip_event_at(slot: int) -> Dictionary:
+	for e in trip.get("events", []):
+		if int(e.slot) == slot and not bool(e.done):
+			return e
+	return {}
+
+
+func trip_has(kind: String) -> bool:
+	for e in trip.get("events", []):
+		if e.kind == kind:
+			return true
+	return false
+
+
+## The road you come in on at `dest`, driving from `from`.
+static func truck_gate_in(from: StringName, dest: StringName) -> String:
+	if dest == GameState.HOME_MAP:
+		return LAKE_DIR.get(from, "")
+	var dir: String = LAKE_DIR.get(dest, "")
+	return OPPOSITE[dir] if dir != "" else ""
 
 
 ## Driving off: the truck (and anything in its bed) goes with you.
@@ -727,6 +1263,17 @@ func _found_truck() -> void:
 	set_flag("saw_truck")
 	open_goal("truck")
 	tick_step("truck", "find")
+	_pin_parts()
+
+
+## Pencils a pin for each part not found yet (once; older saves get theirs from poll()).
+func _pin_parts() -> void:
+	if flag("part_pins"):
+		return
+	set_flag("part_pins")
+	for id in PART_HINTS:
+		if not id in truck_parts:
+			map_hint.emit(PART_HINTS[id][1], TRUCK_PARTS[id][0] + "?")
 
 
 func _truck_tick() -> void:
@@ -768,7 +1315,11 @@ func _process(dt: float) -> void:
 ## Checks what can be seen in the world: a tent up, a fire lit, the axe, the dam.
 ## Returns a thought to show ("" for none).
 func poll() -> String:
-	if not active() or goals.is_empty() or not GameState.at_home():
+	if not active() or goals.is_empty():
+		return ""
+	if at_gwam():
+		return _gwam_poll()
+	if not GameState.at_home():
 		return ""   # (every spot below is on Turner Pond)
 	if goal_open("camp"):
 		if Camp.has_camp():
@@ -789,7 +1340,11 @@ func poll() -> String:
 		set_flag("barrel_found")
 		open_goal("barrel")
 	_pickup_day()
+	ensure_cart()
+	_plants_tick()
 	_truck_tick()
+	if flag("saw_truck") and truck == "wreck" and not flag("part_pins"):
+		_pin_parts()
 	if player_tile != Vector2.INF and player_tile.distance_to(DAM_AT) < THOUGHT_REACH:
 		if goal_open("dam"):
 			tick_step("dam", "look")
@@ -804,6 +1359,8 @@ func poll() -> String:
 ## The nearest story thing to do at a point (tiles), for the Square prompt, as
 ## HomeBase.nearest: {kind, id, label, pos} or {}.
 func nearest(at: Vector2) -> Dictionary:
+	if at_gwam():
+		return _gwam_nearest(at)
 	if not active() or not GameState.at_home():
 		return {}
 	var best := {"d": INF}   # (filled in place: a lambda can't reassign the locals it sees)
@@ -829,8 +1386,12 @@ func nearest(at: Vector2) -> Dictionary:
 				if not id in truck_parts and id != cart_part:
 					var lbl := "Pick up"
 					if id in TRUCK_HEAVY:
-						lbl = "Load cart" if GameState.has_gear(&"hand_cart") else "Too heavy"
+						lbl = _cart_label()
 					consider.call("truck_part", id, lbl, part_pos(id), PART_REACH)
+	if goal_open("plants") and cuttings > 0:
+		for id in PLANT_BEDS:
+			if not beds.has(id):
+				consider.call("plant_set", id, "Plant", PLANT_BEDS[id], PLANT_REACH)
 	match barrel:
 		"buried":
 			if flag("barrel_found"):
@@ -838,7 +1399,10 @@ func nearest(at: Vector2) -> Dictionary:
 		"dug":
 			consider.call("barrel_wrap", "", "Contain" if GameState.has_gear(&"spill_kit") else "Leaking barrel", BARREL_AT, 1.6)
 		"wrapped", "down":
-			consider.call("barrel_load", "", "Load cart" if GameState.has_gear(&"hand_cart") else "Too heavy", barrel_pos(), 1.6)
+			if not cart_held and canoe_by(barrel_pos()):
+				consider.call("barrel_canoe", "", "Into canoe", barrel_pos(), 1.6)
+			else:
+				consider.call("barrel_load", "", _cart_label(), barrel_pos(), 1.6)
 	if not best.has("kind"):
 		return {}
 	best.erase("d")
@@ -847,6 +1411,13 @@ func nearest(at: Vector2) -> Dictionary:
 
 func barrel_pos() -> Vector2:
 	return barrel_spot if barrel_spot != Vector2.INF else BARREL_AT
+
+
+## Something too heavy to carry: "Load cart" with hold of it, else what's missing.
+func _cart_label() -> String:
+	if cart_held:
+		return "Load cart"
+	return "Bring the cart" if has_cart() else "Too heavy"
 
 
 ## Is the dam jam's last piece ready to come out? (the tree and the junk first)
@@ -925,8 +1496,8 @@ func act(t: Dictionary) -> String:
 			if id in truck_parts or not TRUCK_PARTS.has(id):
 				return ""
 			if id in TRUCK_HEAVY:
-				if not GameState.has_gear(&"hand_cart"):
-					return "Need a hand cart"
+				if not cart_held:
+					return "Bring the hand cart" if has_cart() else "Need a hand cart"
 				if not cart_free():
 					return "Cart's full"
 				cart_part = id
@@ -940,12 +1511,103 @@ func act(t: Dictionary) -> String:
 			changed.emit()
 			return "%s %d/%d" % [TRUCK_PARTS[id][0], truck_parts.size(), TRUCK_PARTS.size()]
 		"barrel_load":
-			if not GameState.has_gear(&"hand_cart"):
-				return "Need a hand cart"
+			if not cart_held:
+				return "Bring the hand cart" if has_cart() else "Need a hand cart"
+			if not cart_free():
+				return "Cart's full"
 			barrel = "carried"
 			changed.emit()
 			return "On the cart"
+		"barrel_canoe":
+			if not canoe_by(barrel_pos()):
+				return "Bring the canoe closer"
+			barrel = "canoe"
+			WorldClock.advance(10.0)
+			Camp.drain(4.0)
+			changed.emit()
+			return "Barrel in the canoe"
+		"ladder_junk", "ladder_bin", "ladder_plank", "ladder_baffle", "ladder_grate":
+			return _ladder_act(t)
+		"plant_dig", "plant_set":
+			return _plant_act(t)
 	return ""
+
+
+# ------------------------------------------------------------ water plants (treatment 1)
+
+func _plant_act(t: Dictionary) -> String:
+	var id := String(t.id)
+	if WorldClock.season == 3:
+		return "Water's frozen"
+	match String(t.kind):
+		"plant_dig":
+			if id in plants_dug:
+				return ""
+			if not GameState.has_gear(&"shovel"):
+				return "Need a shovel"
+			plants_dug.append(id)
+			cuttings += 1
+			if tips.has("gwam_water") and tips.gwam_water.state == "heard":
+				tips.gwam_water.state = "got"
+			WorldClock.advance(PLANT_DIG_MIN)
+			Camp.drain(4.0)
+			Camp.acted.emit("pickup")
+			think_once("plants_dig")
+			if plants_dug.size() >= PLANT_PATCHES.size():
+				tick_step("plants", "dig")
+			changed.emit()
+			return "Plants %d/%d" % [plants_dug.size(), PLANT_PATCHES.size()]
+		"plant_set":
+			if beds.has(id) or cuttings <= 0:
+				return ""
+			cuttings -= 1
+			beds[id] = WorldClock.day
+			WorldClock.advance(PLANT_SET_MIN)
+			Camp.drain(3.0)
+			Camp.acted.emit("pickup")
+			if beds.size() >= PLANT_BEDS.size():
+				tick_step("plants", "plant")
+				think_once("plants_planted")
+			changed.emit()
+			return "Planted %d/%d" % [beds.size(), PLANT_BEDS.size()]
+	return ""
+
+
+## How far a bed's plants have grown in, 0..1 (1 once they've rooted).
+func bed_growth(id: String) -> float:
+	if plants_rooted:
+		return 1.0
+	if not beds.has(id):
+		return 0.0
+	return clampf(float(WorldClock.day - int(beds[id])) / float(ROOT_DAYS), 0.0, 1.0)
+
+
+## At home: pin the beds the first time you bring plants back, and root the plants once
+## the last bed has had its days (the pond not frozen).
+func _plants_tick() -> void:
+	if not goal_open("plants"):
+		return
+	if cuttings > 0 and not flag("bed_pins"):
+		set_flag("bed_pins")
+		for id in PLANT_BEDS:
+			map_hint.emit(PLANT_BEDS[id], "Plant")
+	if not beds.is_empty() and not plants_rooted and _grow_day != WorldClock.day:
+		_grow_day = WorldClock.day
+		changed.emit()   # (the beds fill in a little each day: StoryProps redraws them)
+	if plants_rooted or beds.size() < PLANT_BEDS.size() or WorldClock.season == 3:
+		return
+	var last := 0
+	for id in beds:
+		last = maxi(last, int(beds[id]))
+	if WorldClock.day - last >= ROOT_DAYS:
+		plants_rooted = true
+		treatments += 1
+		if tips.has("gwam_water"):
+			tips.gwam_water.state = "applied"
+		tick_step("plants", "root")
+		finish_goal("plants")
+		think_once("plants_rooted")
+		changed.emit()
 
 
 ## Reading, searching or picking something up (LOOKS). Returns a line for the HUD.
@@ -1015,20 +1677,18 @@ func on_showed_proof() -> void:
 
 ## Setting the cart down (Square while carrying): at the bait shop lot it waits for the
 ## hazmat pickup.
+## By the canoe (floating alongside) it goes into the canoe instead.
 func set_barrel_down(at: Vector2) -> String:
 	if cart_part != "":
 		return _set_part_down(at)
 	if barrel != "carried":
 		return ""
-	barrel_spot = at
-	if at.distance_to(PICKUP_AT) <= PICKUP_REACH:
-		barrel = "lot"
-		tick_step("barrel", "move")
+	if canoe_by(at):
+		barrel = "canoe"
 		changed.emit()
-		return "Left for pickup"
-	barrel = "down"
-	changed.emit()
-	return "Set down"
+		return "Barrel in the canoe"
+	_barrel_to_ground(at)
+	return "Left for pickup" if barrel == "lot" else "Set down"
 
 
 ## A heavy part off the cart: by the truck it goes in; anywhere else it waits on the ground.
@@ -1053,12 +1713,211 @@ func days_to_pickup() -> int:
 
 
 func _pickup_day() -> void:
+	if barrel == "bed" and truck_at == &"turner_pond" and WorldClock.day % PICKUP_EVERY == 0 and WorldClock.minutes >= 8.0 * 60.0:
+		var tp: Array = truck_parked.get("turner_pond", TRUCK_PARK[&"turner_pond"])
+		if Vector2(tp[0]).distance_to(PICKUP_AT) <= PICKUP_TRUCK_REACH:
+			barrel = "lot"   # (the crew lifts it off the tailgate)
+			tick_step("barrel", "move")
 	if barrel == "lot" and WorldClock.day % PICKUP_EVERY == 0 and WorldClock.minutes >= 8.0 * 60.0:
 		barrel = "gone"
 		tick_step("barrel", "pickup")
 		finish_goal("barrel")
 		HomeBase.water_changed.emit()
 		changed.emit()
+
+
+# ------------------------------------------------------------ the 'Gwam: the herring run
+
+func at_gwam() -> bool:
+	return active() and GameState.map_id == GWAM
+
+
+## The ladder's fixed: the 'Gwam's quest is done (story mode).
+func herring_run() -> bool:
+	return active() and flag("herring_run")
+
+
+## Herring in the 'Gwam now: "run" (spring, the adults coming up), "young" (fall, the baby
+## herring dropping back out to sea), or "" (none, or the ladder's still choked).
+func herring_season() -> String:
+	if not herring_run() or GameState.map_id != GWAM:
+		return ""
+	match WorldClock.season:
+		0:
+			return "run"
+		2:
+			return "young"
+	return ""
+
+
+## More and bigger fish all year in the 'Gwam once the ladder runs (FishPopulation).
+func gwam_boost() -> bool:
+	return herring_run() and GameState.map_id == GWAM
+
+
+## Can Harry be asked about the ladder? (you've seen it choked, and haven't asked yet)
+func ladder_ask_ready() -> bool:
+	return at_gwam() and flag("saw_ladder") and not goals.has("herring")
+
+
+func on_asked_ladder() -> void:
+	open_goal("herring")
+	map_hint.emit(LADDER_AT, "Ladder")
+
+
+## Ladder junk pulled out and not in the trash barrel yet.
+func ladder_carrying() -> int:
+	return ladder_taken.size() - ladder_binned
+
+
+func _gwam_poll() -> String:
+	if player_tile == Vector2.INF:
+		return ""
+	if not flag("saw_ladder") and player_tile.distance_to(LADDER_AT) < LADDER_SEEN:
+		set_flag("saw_ladder")
+		think_once("ladder")
+	var hs := herring_season()
+	if hs != "" and player_tile.distance_to(HERRING_SPOTS[0]) < 9.0:
+		think_once("herring_spring" if hs == "run" else "herring_young")
+	return ""
+
+
+func _gwam_nearest(at: Vector2) -> Dictionary:
+	var best := {"d": INF}   # (filled in place: a lambda can't reassign the locals it sees)
+	var consider := func(kind: String, id: String, label: String, pos: Vector2, reach: float) -> void:
+		var d := at.distance_to(pos)
+		if d <= reach and d < float(best.d):
+			best.merge({"d": d, "kind": kind, "id": id, "label": label, "pos": pos}, true)
+	if goal_open("herring"):
+		for j in LADDER_JUNK:
+			if not j[0] in ladder_taken:
+				consider.call("ladder_junk", j[0], "Pull out", j[2], LADDER_REACH)
+		if ladder_carrying() > 0:
+			consider.call("ladder_bin", "", "Toss junk", BIN_AT, GWAM_REACH)
+		if plank == "":
+			consider.call("ladder_plank", "", "Take board", PLANK_AT, GWAM_REACH)
+		if plank != "fit":
+			consider.call("ladder_baffle", "", "Fix baffle" if plank == "carried" else "Broken baffle", BAFFLE_AT, LADDER_REACH)
+		if not flag("grate_clear"):
+			consider.call("ladder_grate", "", "Clear grate", GRATE_AT, 2.0)
+	elif count_ready():
+		consider.call("herring_count", "", "Count herring", LADDER_AT, LADDER_REACH)
+	if goal_open("plants"):
+		for id in PLANT_PATCHES:
+			if not id in plants_dug:
+				consider.call("plant_dig", id, "Dig plants" if GameState.has_gear(&"shovel") else "Water plants", PLANT_PATCHES[id], PLANT_REACH)
+	if not best.has("kind"):
+		return {}
+	best.erase("d")
+	return best
+
+
+func _ladder_act(t: Dictionary) -> String:
+	match String(t.kind):
+		"ladder_junk":
+			if String(t.id) in ladder_taken:
+				return ""
+			ladder_taken.append(String(t.id))
+			Camp.acted.emit("pickup")
+			changed.emit()
+			return "Junk %d/%d" % [ladder_taken.size(), LADDER_JUNK.size()]
+		"ladder_bin":
+			ladder_binned = ladder_taken.size()
+			Camp.acted.emit("pickup")
+			if ladder_binned >= LADDER_JUNK.size():
+				tick_step("herring", "junk")
+			changed.emit()
+			return "Tossed"
+		"ladder_plank":
+			plank = "carried"
+			Camp.acted.emit("pickup")
+			changed.emit()
+			return "Old board"
+		"ladder_baffle":
+			if plank != "carried":
+				return "Need a board"
+			if not GameState.has_gear(&"pry_bar"):
+				return "Need a pry bar"
+			plank = "fit"
+			WorldClock.advance(40.0)
+			Camp.drain(6.0)
+			tick_step("herring", "board")
+			changed.emit()
+			return "Baffle fixed"
+		"ladder_grate":
+			set_flag("grate_clear")
+			WorldClock.advance(45.0)
+			Camp.drain(8.0)
+			tick_step("herring", "grate")
+			changed.emit()
+			return "Grate clear"
+	return ""
+
+
+## The year (four seasons) a day falls in, for the once-a-spring herring count.
+func _year() -> int:
+	return maxi(WorldClock.day - 1, 0) / (WorldClock.DAYS_PER_SEASON * 4)
+
+
+## Can you do this spring's herring count? (the ladder fixed, spring, not done this year)
+func count_ready() -> bool:
+	return herring_season() == "run" and count_year != _year()
+
+
+## The herring count's done (HerringCount): pays by how close you came. Returns the pay.
+func on_counted(counted: int, actual: int) -> int:
+	count_year = _year()
+	var err := absf(float(counted - actual)) / maxf(1.0, float(actual))
+	var pay: int = COUNT_PAY[2] if err <= 0.1 else (COUNT_PAY[1] if err <= 0.25 else COUNT_PAY[0])
+	GameState.add_cash(pay)
+	changed.emit()
+	return pay
+
+
+## The next Grindle rung Harry can tell ("" if nothing's new): the first once the ladder
+## runs, the second a day later, the last once you've caught a bowfin in the 'Gwam.
+func grindle_next() -> String:
+	if not herring_run() or flag("grindle_caught"):
+		return ""
+	for r in GRINDLE_RUNGS:
+		if rumors.has(r):
+			continue
+		var ready := false
+		match r:
+			"grindle1":
+				ready = true
+			"grindle2":
+				ready = WorldClock.day > int(rumors.grindle1.day)
+			"grindle3":
+				ready = flag("gwam_bowfin")
+		return r if ready else ""
+	return ""
+
+
+func tell_grindle(r: String) -> void:
+	hear_rumor(r)
+	if r == "grindle2":
+		map_hint.emit(GRINDLE_AT, "?")
+
+
+## The Grindle bites once you've heard all of Harry's rungs, on evenings (not in winter).
+func grindle_can_bite() -> bool:
+	if not herring_run() or not rumors.has("grindle3"):
+		return false
+	var h := WorldClock.hour()
+	return WorldClock.season != 3 and h >= GRINDLE_HOURS.x and h <= GRINDLE_HOURS.y
+
+
+## The Grindle landed (it can still be caught again if you let it go).
+func on_grindle() -> void:
+	if flag("grindle_caught"):
+		return
+	set_flag("grindle_caught")
+	add_find("grindle")
+	for r in GRINDLE_RUNGS:
+		if rumors.has(r):
+			rumors[r].state = "confirmed"
+	changed.emit()
 
 
 # ------------------------------------------------------------ save
@@ -1079,7 +1938,12 @@ func to_dict() -> Dictionary:
 		"barrel": barrel, "barrel_spot": [barrel_spot.x, barrel_spot.y] if barrel_spot != Vector2.INF else [],
 		"truck": truck, "truck_parts": truck_parts.duplicate(), "truck_ready_day": truck_ready_day,
 		"truck_at": String(truck_at), "canoe_in_bed": canoe_in_bed, "cart_part": cart_part,
-		"part_spots": _vec_dict(part_spots)}
+		"cart": [String(cart_map), cart_spot.x, cart_spot.y, cart_yaw, cart_held, cart_in_truck] if cart_spot != Vector2.INF else [String(cart_map), cart_held, cart_in_truck],
+		"part_spots": _vec_dict(part_spots), "truck_parked": _park_dict(),
+		"asked_water": asked_water, "harry_swap": harry_swap,
+		"ladder_taken": ladder_taken.duplicate(), "ladder_binned": ladder_binned, "plank": plank, "count_year": count_year,
+		"plants_dug": plants_dug.duplicate(), "cuttings": cuttings, "beds": beds.duplicate(), "plants_rooted": plants_rooted,
+		"trip": trip.duplicate(true), "trip_last": trip_last.duplicate()}
 
 
 func from_dict(d: Dictionary) -> void:
@@ -1097,6 +1961,18 @@ func from_dict(d: Dictionary) -> void:
 	flags = (d.get("flags", {}) as Dictionary).duplicate()
 	dam_junk_taken = Array(d.get("dam_junk", []))
 	treatments = int(d.get("treatments", 0))
+	asked_water = int(d.get("asked_water", 1 if goal_done("ask_water") else 0))
+	harry_swap = int(d.get("harry_swap", 0))
+	ladder_taken = Array(d.get("ladder_taken", []))
+	ladder_binned = int(d.get("ladder_binned", 0))
+	plank = String(d.get("plank", ""))
+	count_year = int(d.get("count_year", -1))
+	plants_dug = Array(d.get("plants_dug", []))
+	cuttings = int(d.get("cuttings", 0))
+	beds = (d.get("beds", {}) as Dictionary).duplicate()
+	plants_rooted = bool(d.get("plants_rooted", false))
+	if tips.has("gwam_water") and not goals.has("plants"):
+		goals["plants"] = {"state": "open", "steps": [], "day": WorldClock.day}   # (a save from before the plants)
 	largemouth = int(d.get("largemouth", 0))
 	trophies = (d.get("trophies", {}) as Dictionary).duplicate()
 	taken = Array(d.get("taken", []))
@@ -1114,11 +1990,43 @@ func from_dict(d: Dictionary) -> void:
 	truck_at = StringName(d.get("truck_at", ""))
 	canoe_in_bed = bool(d.get("canoe_in_bed", false))
 	cart_part = String(d.get("cart_part", ""))
+	var ct: Array = d.get("cart", [])
+	cart_map = &""
+	cart_spot = Vector2.INF
+	cart_yaw = 0.0
+	cart_held = false
+	cart_in_truck = false
+	if ct.size() == 6:
+		cart_map = StringName(ct[0])
+		cart_spot = Vector2(float(ct[1]), float(ct[2]))
+		cart_yaw = float(ct[3])
+		cart_held = bool(ct[4])
+		cart_in_truck = bool(ct[5])
+	elif ct.size() == 3:
+		cart_map = StringName(ct[0])
+		cart_held = bool(ct[1])
+		cart_in_truck = bool(ct[2])
+	elif barrel == "carried" or cart_part != "":
+		cart_held = true   # (a save from before the cart was a thing: you were pushing it)
+		cart_map = &"turner_pond"
 	part_spots = {}
+	truck_parked = {}
+	trip = d.get("trip", {})
+	trip_last = Array(d.get("trip_last", []))
+	var tp: Dictionary = d.get("truck_parked", {})
+	for k in tp:
+		truck_parked[String(k)] = [Vector2(float(tp[k][0]), float(tp[k][1])), float(tp[k][2])]
 	var ps: Dictionary = d.get("part_spots", {})
 	for k in ps:
 		part_spots[String(k)] = Vector2(float(ps[k][0]), float(ps[k][1]))
 	changed.emit()
+
+
+func _park_dict() -> Dictionary:
+	var out := {}
+	for k in truck_parked:
+		out[k] = [truck_parked[k][0].x, truck_parked[k][0].y, truck_parked[k][1]]
+	return out
 
 
 static func _vec_dict(dv: Dictionary) -> Dictionary:

@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"crayfish"
 display_name = "Crayfish"
-description = "[Booker: description of live crayfish trapped in the wetland pond]"
+description = "A crayfish. Not a crawfish. Not a crawdad. Bass love 'em."
 is_live_bait = true
 sold = false
 price = 0

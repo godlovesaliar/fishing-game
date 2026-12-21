@@ -91,6 +91,7 @@ func build(world: IsoWorld) -> void:
 	camera.far = 40.0
 	add_child(camera)
 	props = Node3D.new()
+	LookMask.tag(props)   # angler, boat, lure, bobber: crisp in the Hybrid look
 	add_child(props)
 	angler = Angler.new()
 	angler.scale = Vector3.ONE * PEOPLE_SCALE
@@ -444,7 +445,10 @@ func _build_lure() -> void:
 			_box(lure_model, Vector3(0.012, 0.04, 0.03), Vector3(0.05, 0, 0), a)
 	bait_model = Node3D.new()
 	props.add_child(bait_model)
-	if l.swims:
+	if l.prey == "bread":   # a pinched ball of bread on the hook
+		_sphere(bait_model, 0.022, Vector3.ZERO, a, Vector3(1.1, 0.9, 1.0))
+		_sphere(bait_model, 0.012, Vector3(0.012, 0.012, 0.0), b)
+	elif l.swims:
 		_sphere(bait_model, 0.04, Vector3.ZERO, a, Vector3(1.7, 0.7, 0.6))
 		_cone(bait_model, 0.03, 0.05, Vector3(-0.07, 0, 0), b).rotation.z = PI / 2
 	else:
@@ -470,7 +474,10 @@ func _make_fish(f: FishActor) -> Node3D:
 		var legend := String(f.get_meta("rec").legend).to_lower()
 		if ResourceLoader.exists(ItemView.MODEL_DIR + "species/" + legend + ".glb"):
 			id = legend
-	root.set_meta("swim", _swimmer(body, "species/" + id, length))
+	if f.species.model != "":   # a baitfish swims as its live-bait model (lures/shiners)
+		root.set_meta("swim", _swimmer(body, f.species.model, 9.0 * S * f.length_in / 3.5))
+	else:
+		root.set_meta("swim", _swimmer(body, "species/" + id, length))
 	root.set_meta("yaw", 0.0 if f.sprite.flip_h else PI)
 	root.set_meta("pitch", 0.0)
 	root.set_meta("roll", 0.0)
@@ -580,6 +587,7 @@ func _update(dt: float) -> void:
 		var m: Node3D = fish_models.get(f)
 		if m == null:
 			m = _make_fish(f)
+			LookMask.tag(m)
 			fish_models[f] = m
 		m.visible = f.visible
 		if uw.fight and f == uw.hooked:
@@ -603,7 +611,7 @@ func _update_prey() -> void:
 		seen[id] = true
 		var m: Node3D = prey_models.get(id)
 		if m == null:
-			m = _make_prey(String(it.kind))
+			m = _make_prey(String(it.kind), it.get("herring", false) and not it.get("young", false))
 			prey_models[id] = m
 		var p: Vector2 = it.pos
 		m.position = px(p, _lateral_z(float(it.lat)))
@@ -626,11 +634,11 @@ func _update_prey() -> void:
 			prey_models.erase(id)
 
 
-func _make_prey(kind: String) -> Node3D:
+func _make_prey(kind: String, big := false) -> Node3D:
 	var root := Node3D.new()
 	match kind:
-		"shiners":
-			root.set_meta("swim", _swimmer(root, "lures/shiners", 9.0 * S))
+		"shiners":   # (big: the 'Gwam's spring herring)
+			root.set_meta("swim", _swimmer(root, "lures/shiners", (15.0 if big else 9.0) * S))
 		"crayfish":
 			var scn := load(ItemView.MODEL_DIR + "prey/crayfish.glb") as PackedScene
 			if scn:

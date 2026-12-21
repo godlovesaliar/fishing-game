@@ -12,6 +12,7 @@ const KINDS := {
 	&"spinnerbait": "blister", &"inline_spinner": "blister", &"weedless_spoon": "blister",
 	&"stick_worm": "pouch", &"texas_worm": "pouch", &"tube_jig": "pouch",
 	&"crappie_jig": "jigbag", &"wire_leader": "jigbag", &"nightcrawlers": "cup",
+	&"bread": "",   # (a loaf, sold loose on the live bait shelf)
 }
 const NODES := {"clam": "SH_Clam", "blister": "SH_Blister", "pouch": "SH_Pouch", "jigbag": "SH_JigBag",
 	"linebox": "SH_LineBox", "spool": "SH_Spool", "cup": "SH_Cup", "waterbag": "SH_WaterBag"}

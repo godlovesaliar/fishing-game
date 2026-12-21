@@ -17,7 +17,7 @@ extends MenuBase
 const TEXT := {
 	"stones": "Could also be a rock, I guess.",
 	"sticks": "A great firestarter.",
-	"logs": "[Booker: logs]",
+	"logs": "Good for fires and building. Heavy as hell.",
 	"axe": "Older than, tougher than, and covered in, dirt.",
 	"junk": "Can you believe the crap some people leave behind?",
 	"fish": "Fish to sell. Or eat.",
@@ -30,7 +30,7 @@ const CELL := Vector3(0.112, 0.10, 0.112)
 ## (these are built with their faces to the side: turned to look at you)
 const FACE_FRONT := ["food:trail_mix", "gear:depth_finder"]
 ## Gear kept in the pack, in the order it's laid out.
-const GEAR_ORDER := [&"tent", &"sleeping_bag", &"cook_kit", &"headlamp", &"cooler", &"depth_finder", &"wire_leader"]
+const GEAR_ORDER := [&"tent", &"sleeping_bag", &"cook_kit", &"headlamp", &"cooler", &"depth_finder", &"wire_leader", &"firestarter"]
 const SLOTS := Wear.SLOTS
 const TURN_SPEED := 2.4
 
@@ -76,6 +76,7 @@ func build() -> void:
 	_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.add_child(_note)
 	canvas.add_child(_marks)
+	_cash_tag()
 	for k in ["axe", "sticks", "stones", "logs"]:
 		if _entries.has(k):
 			_sel = k
@@ -83,6 +84,19 @@ func build() -> void:
 		_sel = _entries.keys()[0]
 	Sfx.play("rod_bail_open_01", 0.4)
 	_update()
+
+
+## Your cash on a tag, top left (the HUD only shows it after a while standing still).
+func _cash_tag() -> void:
+	var tag := Control.new()
+	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tag.position = Vector2(12, 12)
+	tag.rotation = -0.02
+	canvas.add_child(tag)
+	var s := "$%d" % GameState.cash
+	var w := UiTheme.body_font().get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 18.0
+	Paper.panel(tag, Rect2(0, 0, w, 20), Paper.box(Gauges.KRAFT, Color(0, 0, 0, 0), 0, 1, true))
+	Paper.text(tag, Vector2(9, 2), s, 12, Gauges.DARK, true)
 
 
 # ------------------------------------------------------------ what's in the pack

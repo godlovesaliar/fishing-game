@@ -62,14 +62,14 @@ const CLEAN_OPACITY := 0.72
 ## Lines with voice are Booker's to write; these stand in until then.
 const TEXT := {
 	"cleanup": "[Booker: what's wrong with the pond, and that cleaning it up brings it back]",
-	"axe_hint": "[Booker: a hint that someone left an axe out on the island]",
-	"culvert": "[Booker: the Shawmut culvert is choked and the pond can't flush]",
-	"home": "[Booker: line when you make this spot home]",
-	"built": "[Booker: line when a new stage of the home is finished]",
-	"water_1": "[Booker: the water's a little less brown today]",
-	"water_2": "[Booker: halfway: you can see down a ways now]",
-	"water_3": "[Booker: the pond is nearly clear]",
-	"water_4": "[Booker: the pond runs clear and blue again]",
+	"axe_hint": "I wonder if there's an axe out here somewhere. Maybe a remote spot where someone would set up camp...",
+	"culvert": "I can't get my canoe through the water at the north bridge. I'll need something to clear the logs.",
+	"home": "Seems like a good enough place as any.",
+	"built": "My home just got a bit cozier.",
+	"water_1": "Water has cleared a bit.",
+	"water_2": "Water's looking okay.",
+	"water_3": "Water is looking nice today.",
+	"water_4": "Water is crystal clear! Like glass.",
 }
 
 # --- what you carry
@@ -144,48 +144,86 @@ func setup(m: LakeMap) -> void:
 			culvert_pos = sp.pos
 			if (sp.args as PackedFloat32Array).size() > 0:
 				culvert_yaw = sp.args[0]
-	# stones: along the shore and on sand, a few piles in every stretch; fixed, so a
-	# pile you took stays gone
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 5150
-	var n := 0
-	for y in map.height:
-		for x in map.width:
-			var t := Vector2i(x, y)
-			var c := map.char_at(t)
-			if map.is_water(t) or not map.is_walkable(t) or c in ["=", "Z", "U", "F", "D", "O", "@", "p"]:
-				continue
-			var shore := _by_water(t)
-			var chance := 0.05 if shore else (0.025 if c == "s" or c == "^" else 0.0)
-			if chance > 0.0 and rng.randf() < chance:
-				stones.append({"id": "st%d" % n, "pos": Vector2(x + rng.randf_range(0.25, 0.75), y + rng.randf_range(0.25, 0.75)), "n": rng.randi_range(1, 3)})
-				n += 1
-	# the island's campsite: a "K" you can't walk to from the start
-	var reach := _walkable_from(map.player_start)
-	for y in map.height:
-		var i := map.chars[y].find("K")
-		while i >= 0:
-			if not reach.has(Vector2i(i, y)):
-				premade_rings.append(Vector2i(i, y))
-			i = map.chars[y].find("K", i + 1)
+	# the same lake as last time (a reload): the same stones and island ring (Loading.cache)
+	var key := hash([map.chars, map.spots, map.player_start])
+	var kept: Dictionary = Loading.cache.get("home_base:%d" % key, {})
+	if not kept.is_empty():
+		stones = kept.stones.duplicate(true)
+		premade_rings = kept.rings.duplicate()
+		_roll_sticks()
+		return
+	var got: Dictionary = await _stones_and_rings(map)
+	stones = got.stones
+	premade_rings = got.rings
+	Loading.cache["home_base:%d" % key] = {"stones": stones.duplicate(true), "rings": premade_rings.duplicate()}
 	_roll_sticks()
 
 
-func _by_water(t: Vector2i) -> bool:
+## Another lake's stones and island ring, ahead of time while you drive there
+## (IsoWorld.prefetch), into Loading.cache for setup() to find.
+func prefetch(m: LakeMap) -> void:
+	var key := hash([m.chars, m.spots, m.player_start])
+	if Loading.cache.has("home_base:%d" % key):
+		return
+	var got: Dictionary = await _stones_and_rings(m)
+	if not Loading.prefetch_stopped():
+		Loading.cache["home_base:%d" % key] = got
+
+
+func _stones_and_rings(m: LakeMap) -> Dictionary:
+	# stones: along the shore and on sand, a few piles in every stretch; fixed, so a
+	# pile you took stays gone
+	var out_stones: Array = []
+	var rings: Array = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5150
+	var n := 0
+	for y in m.height:
+		if y % Loading.every(24) == 0:
+			await Loading.breathe()   # (a slice per frame under a load screen)
+		for x in m.width:
+			var t := Vector2i(x, y)
+			var c := m.char_at(t)
+			if m.is_water(t) or not m.is_walkable(t) or c in ["=", "Z", "U", "F", "D", "O", "@", "p"]:
+				continue
+			var shore := _by_water(t, m)
+			var chance := 0.05 if shore else (0.025 if c == "s" or c == "^" else 0.0)
+			if chance > 0.0 and rng.randf() < chance:
+				out_stones.append({"id": "st%d" % n, "pos": Vector2(x + rng.randf_range(0.25, 0.75), y + rng.randf_range(0.25, 0.75)), "n": rng.randi_range(1, 3)})
+				n += 1
+	# the island's campsite: a "K" you can't walk to from the start
+	var reach: Dictionary = await _walkable_from(m.player_start, m)
+	for y in m.height:
+		var i := m.chars[y].find("K")
+		while i >= 0:
+			if not reach.has(Vector2i(i, y)):
+				rings.append(Vector2i(i, y))
+			i = m.chars[y].find("K", i + 1)
+	return {"stones": out_stones, "rings": rings}
+
+
+func _by_water(t: Vector2i, m: LakeMap = null) -> bool:
+	if m == null:
+		m = map
 	for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-		if map.is_water(t + d) and not map.char_at(t + d) in ["U", "F"]:
+		if m.is_water(t + d) and not m.char_at(t + d) in ["U", "F"]:
 			return true
 	return false
 
 
-func _walkable_from(start: Vector2i) -> Dictionary:
+func _walkable_from(start: Vector2i, m: LakeMap) -> Dictionary:
 	var seen := {start: true}
 	var todo: Array[Vector2i] = [start]
+	var k := 0
+	var each := Loading.every(4096, 512)
 	while not todo.is_empty():
+		k += 1
+		if k % each == 0:
+			await Loading.breathe()
 		var t: Vector2i = todo.pop_back()
 		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 			var u: Vector2i = t + d
-			if map.in_bounds(u) and not seen.has(u) and map.is_walkable(u):
+			if m.in_bounds(u) and not seen.has(u) and m.is_walkable(u):
 				seen[u] = true
 				todo.append(u)
 	return seen
@@ -230,7 +268,7 @@ func _on_day(_d: int) -> void:
 ## How many of a thing fit in the pack, and how much junk you can haul (more with the big pack on).
 func carry(what: String) -> int:
 	var n := pack_carry(what)
-	if what == "logs" and GameState.has_gear(&"hand_cart") and Story.barrel != "carried" and Story.cart_part == "":
+	if what == "logs" and Story.cart_held and Story.barrel != "carried" and Story.cart_part == "":   # (pushing the empty cart)
 		n += CART_LOGS
 	return n
 
@@ -240,8 +278,8 @@ func pack_carry(what: String) -> int:
 	return int((Wear.BIG_PACK if GameState.wearing(&"big_pack") else CARRY)[what])
 
 
-## Logs riding on the hand cart: whatever won't fit in the pack. While there are any,
-## you're pushing the cart (slower, no casting or boats) until you drop some off.
+## Logs riding on the hand cart: whatever won't fit in the pack. They only go on while
+## you're pushing the cart; Square-hold tips them off onto the ground (main.gd).
 const CART_LOGS := 9
 
 func cart_logs() -> int:
@@ -436,6 +474,14 @@ func can_place(kind: String, spot: Vector2) -> bool:
 	if map == null:
 		return false
 	var t := Vector2i(floori(spot.x), floori(spot.y))
+	if not GameState.at_home():   # (another lake: no home or rings of yours there)
+		if kind == "ring" or not Camp.can_camp_on(map, t):
+			return false
+		if kind == "pup" and Camp.has_camp() and spot.distance_to(Camp.tent_spot()) < 0.9:
+			return false
+		if kind == "tent" and Camp.pup_pitched() and spot.distance_to(Camp.pup_spot()) < 0.9:
+			return false
+		return kind == "pup" or GameState.has_gear(&"tent")
 	var on_home := has_home() and home_level >= 1 and spot.distance_to(home_at()) < 1.2
 	if kind == "tent" and on_home:
 		return true
@@ -473,6 +519,32 @@ func light_fire(t: Vector2i) -> bool:
 	var start := fire_until if fire_lit() and g == fire_tile else Camp.now_abs()
 	fire_tile = g
 	fire_until = start + STICK_HOURS * 60.0
+	Camp.acted.emit("cook")
+	world_changed.emit()
+	return true
+
+
+## Hours a firestarter log burns on its own.
+const FIRESTARTER_HOURS := 3.0
+
+
+## Lights the fire with a log (no sticks needed: no hard survival here), or with a
+## firestarter log from the shop. On a fire that's going, it just adds to it.
+## `what`: "logs" or "firestarter".
+func light_with(t: Vector2i, what: String) -> bool:
+	var g := ring_near(t)
+	if g.x < 0:
+		return false
+	if what == "firestarter":
+		if not GameState.has_gear(&"firestarter"):
+			return false
+		GameState.gear[&"firestarter"] = int(GameState.gear[&"firestarter"]) - 1
+		GameState.equipment_changed.emit()
+	elif not use("logs", 1, t):
+		return false
+	var start := fire_until if fire_lit() and g == fire_tile else Camp.now_abs()
+	fire_tile = g
+	fire_until = start + (FIRESTARTER_HOURS if what == "firestarter" else LOG_HOURS) * 60.0
 	Camp.acted.emit("cook")
 	world_changed.emit()
 	return true

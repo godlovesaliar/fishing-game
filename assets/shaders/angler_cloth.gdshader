@@ -12,7 +12,11 @@ uniform float roughness = 0.9;
 // A top worn under something (its UV2 says where each bit is: x 1 at the neck, y one minus half its height):
 uniform float tuck_below = 0.0;      // under a bib: nothing lower than this (metres)
 uniform float neck_only = 0.0;       // under a closed jacket: only the collar
+// Woodland camo instead of the tint (the "Camo" colour): blotches of four colours.
+uniform float camo = 0.0;
 
+
+const float CAMO_SCALE = 40.0;   // blotches across the texture sheet
 
 // Painterly finish: matte, light in three soft steps, a little brush blotch in the colour.
 float _blot(vec2 p) {
@@ -35,7 +39,12 @@ void fragment() {
 		discard;
 	}
 	vec4 t = texture(tex, UV);
-	ALBEDO = mix(t.rgb * tint.rgb, t.rgb, smoothstep(0.7, 0.9, t.a));
+	vec3 dye = tint.rgb;
+	if (camo > 0.5) {
+		float n = _blot(UV * CAMO_SCALE) * 0.65 + _blot(UV * CAMO_SCALE * 2.7 + 5.1) * 0.35;
+		dye = n < 0.38 ? vec3(0.42, 0.33, 0.22) : n < 0.52 ? vec3(0.45, 0.52, 0.30) : n < 0.66 ? vec3(0.72, 0.64, 0.46) : vec3(0.18, 0.20, 0.14);
+	}
+	ALBEDO = mix(t.rgb * dye, t.rgb, smoothstep(0.7, 0.9, t.a));
 	ALPHA = t.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.3;
 	ROUGHNESS = 1.0;

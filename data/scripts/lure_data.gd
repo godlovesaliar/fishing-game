@@ -18,7 +18,8 @@ extends Resource
 @export_enum("topwater", "shallow", "mid", "deep", "bottom") var depth_zone: String = "shallow"
 @export_enum("walk", "wobble", "flutter", "hop", "drag", "still", "swim") var action: String = "wobble"
 @export_enum("natural", "bright", "dark", "metallic") var color_tag: String = "natural"
-@export_enum("baitfish", "crawfish", "worm", "insect", "frog") var prey: String = "baitfish"
+## "bread": a pinch of bread on the hook. Baitfish and panfish take it, bass don't.
+@export_enum("baitfish", "crawfish", "worm", "insect", "frog", "bread") var prey: String = "baitfish"
 @export var weedless: bool = false
 @export_enum("treble", "single", "circle") var hook: String = "treble"
 

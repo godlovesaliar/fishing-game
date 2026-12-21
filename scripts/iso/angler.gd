@@ -86,6 +86,7 @@ var rod_stowed := true
 var auto_stow := true
 var back_mount: BoneAttachment3D      # on the upper spine, for anything else carried on the back
 var fishing := false     # aimed rod, hands on grip and reel (the side view; holding in the boat)
+var portage := false     # the canoe up on his shoulders: hands on the gunwales (AnglerPose)
 var seated := false      # in the canoe: hips and legs stay in the seated pose under whatever the clip does (cast, hold)
 var _rod_key := ""
 var headlamp: SpotLight3D
@@ -320,7 +321,7 @@ func _set_layer(n: Node) -> void:
 	if n is VisualInstance3D:
 		# on the world's layer too, so the angler still casts its shadow there; the crisp
 		# copy from the unfiltered pass covers the filtered one
-		(n as VisualInstance3D).layers = (LAYER | 1) if CRISP else 1
+		(n as VisualInstance3D).layers = ((LAYER | 1) if CRISP else 1) | LookMask.BIT   # (crisp in the Hybrid look)
 	for c in n.get_children():
 		_set_layer(c)
 
@@ -502,6 +503,7 @@ func _process(dt: float) -> void:
 	pose.carry_dir = CARRY_DIR
 	pose.two_hands = state == "cast"
 	pose.sit_target = 1.0 if seated else 0.0
+	pose.portage_target = 1.0 if portage else 0.0
 	# the rod is wherever the player put it (Square). Fishing and casting have it in
 	# hand; a chore, the tiller or the paddle sling it on the back only while they last
 	if auto_stow:

@@ -57,14 +57,15 @@ SPECTACLE_POND_RD = [(1110, 1070), (1200, 1080), (1300, 1075), (1420, 1035), (15
 STATE_BOG_RD = [(1180, 1060), (1260, 1055), (1290, 1030)]
 OLD_WOODS = [(1135, 740), (1210, 760), (1290, 790), (1330, 810)]
 AGAWAM_DR = [(1160, 660), (1150, 620), (1170, 590), (1230, 560), (1300, 540)]
-LAKE_SHORE = [(905, 640), (930, 720), (960, 800), (1000, 860)]
+# (LAKE_SHORE removed 2026-12-20: traced into the water, it ended halfway across the lake)
 LAKEVIEW = [(1090, 830), (1070, 900), (1060, 960)]
 AMES_ISLAND = [(708, 1290), (710, 1200), (716, 1150)]          # dirt road beside the boatyard (Booker's zoom)
 OUTPOST = [(1230, 0), (1250, 120), (1320, 220), (1450, 240), (1560, 260)]
-ROADS = [("road", 2.2, GLEN_CHARLIE), ("road", 2.2, MAPLE_SPRINGS), ("road", 2.6, CRANBERRY_HWY),
-         ("road", 1.8, SPECTACLE_POND_RD), ("road", 1.6, STATE_BOG_RD), ("road", 1.6, OLD_WOODS),
-         ("road", 1.6, AGAWAM_DR), ("road", 1.6, LAKE_SHORE), ("road", 1.6, LAKEVIEW),
-         ("dirt", 1.3, AMES_ISLAND), ("road", 1.6, OUTPOST)]
+ROADS = [   # (widened 2026-12-21 for the truck, Booker)
+         ("road", 2.8, GLEN_CHARLIE), ("road", 2.8, MAPLE_SPRINGS), ("road", 3.0, CRANBERRY_HWY),
+         ("road", 2.4, SPECTACLE_POND_RD), ("road", 2.2, STATE_BOG_RD), ("road", 2.2, OLD_WOODS),
+         ("road", 2.2, AGAWAM_DR), ("road", 2.2, LAKEVIEW),
+         ("dirt", 1.8, AMES_ISLAND), ("road", 2.2, OUTPOST)]
 HIGHWAY = ("road", 5.0, RT25)
 
 # The old river channel (5-10 ft on the depth map): from the NE inflow, along the main body,
@@ -406,7 +407,9 @@ def main():
     for x, y in line_tiles(ames_line, 0.8):
         if grid[y][x] in ".T,Ms":
             grid[y][x] = "="
-    # the boatyard shop by the highway, west of Ames Island Rd; the yard of boats north of it
+    # the boathouse by the highway, west of Ames Island Rd: the 'Gwam's one shop (Harry's:
+    # bait, food, coffee, tent and boat rentals). The map's one H/W/O shop building, door on
+    # the highway side. The yard of boats is north of it. (Booker 2026-12-20: one shop, here.)
     bx, by = ames_x - 8, dam_row - 6
     for y in range(by, by + 3):
         for x in range(bx, bx + 5):
@@ -435,7 +438,7 @@ def main():
     # houses along the neighborhood roads (yards read from the photo)
     props = []
     taken = set()
-    for _, width, pts in ROADS[:1] + ROADS[3:9]:
+    for _, width, pts in ROADS[:1] + ROADS[3:8]:
         tp = to_tiles(pts)
         for (xa, ya), (xb, yb) in zip(tp, tp[1:]):
             seg = math.hypot(xb - xa, yb - ya)
@@ -477,7 +480,38 @@ def main():
         ("kiosk", *[v + 0.5 for v in tile_of(*WHITLOCKS)], 0),
         ("launch", *[v + 0.5 for v in tile_of(*SPECTACLE_ACCESS)], 0),
         ("herring", *[v + 0.5 for v in tile_of(870, 1150)], 0),  # where the herring stack up in spring
+        ("angler_boats", lx + 2.5, sy + 4.5, 2),                 # boats launch here; how many
     ]
+    # other anglers (scripts/iso/other_anglers.gd): a friendly local fishing the dam basin's
+    # east shore (the water-clearing tip), a shore angler at Whitlock's, two boats, and the
+    # holes the boats move between (open water near weeds, logs or the old channel)
+    def shore_near(tx, ty, wset):
+        best = None
+        for y in range(ty - 8, ty + 9):
+            for x in range(tx - 8, tx + 9):
+                if 0 < x < W - 1 and 0 < y < H - 1 and grid[y][x] in ".,s" and \
+                        any((x + dx, y + dy) in wset for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                    d = (x - tx) ** 2 + (y - ty) ** 2
+                    if best is None or d < best[0]:
+                        wx, wy = next((x + dx, y + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)) if (x + dx, y + dy) in wset)
+                        best = (d, x, y, math.atan2(wy - y, wx - x))
+        return best
+    loc = shore_near(lx + 12, dam_row - 3, mill)
+    wl = shore_near(*tile_of(*WHITLOCKS), mill) or shore_near(tile_of(*WHITLOCKS)[0] - 8, tile_of(*WHITLOCKS)[1] + 8, mill)
+    holes = []
+    cands = [t for t in mill if grid[t[1]][t[0]] in "hg2xo" and t[1] < dam_row - 12]
+    rng.shuffle(cands)
+    for t in cands:
+        if all((t[0] - h[0]) ** 2 + (t[1] - h[1]) ** 2 > 14 ** 2 for h in holes):
+            holes.append(t)
+        if len(holes) >= 14:
+            break
+    if loc:
+        spots.append(("angler_local", loc[1] + 0.5, loc[2] + 0.5, round(loc[3], 2)))
+    if wl:
+        spots.append(("angler_shore", wl[1] + 0.5, wl[2] + 0.5, round(wl[3], 2)))
+    for h in holes:
+        spots.append(("fishing_hole", h[0] + 0.5, h[1] + 0.5))
     legend_t = tile_of(*NORTH_ARM_TIP)
     if legend_t not in mill:
         legend_t = min(mill, key=lambda t: (t[0] - legend_t[0]) ** 2 + (t[1] - legend_t[1]) ** 2)
@@ -504,7 +538,7 @@ def main():
 # {W} x {H} tiles; one tile is about 8.6 m of real ground (compressed about 1:3.5).
 # Land:   . yards/lots   T pitch pine/oak   M cranberry bog   s sand   = road   Z dam (Cranberry Hwy)
 #         X building or fenced highway (houses drawn from "# prop" lines)   R concrete ramp   D dock
-#         H/W/O boatyard shack (O door)   @ player start (bus stop)   K campsite (WMA pines)
+#         H/W/O boathouse shop (O door)   @ player start (bus stop)   K campsite (WMA pines)
 # Water:  1 shallow 1 m   h flats 1.8 m (the 4 ft average)   2 old river channel 2.8 m   3 deep 5 m   4 kettle 7.5 m
 # Cover:  v weeds (1)   g weeds (h)   l lily pads (1)   q blowdown (1)   o sunken log (2)   x stumps (h)
 #         r rocks (2)   k riprap (3)   U Route 25 bridge (boats pass under)   B boat start

@@ -23,6 +23,9 @@ extends Resource
 @export var reel_speed: float = 1.8
 ## Bigger hookset window on bites.
 @export var sensitivity: float = 0.5
+## Hooks small enough for baitfish: bread on this rod catches shiners (or mummichogs)
+## for live bait (the ultralight and the princess rod).
+@export var catches_bait: bool = false
 
 
 func cast_factor(lure_oz: float) -> float:

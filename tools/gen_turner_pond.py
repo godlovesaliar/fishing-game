@@ -744,8 +744,8 @@ def main():
         # Road and path center lines in tile coordinates, for drawing smooth roads in 3D.
         def tiles_line(pts):
             return " ".join(f"{(xs - X0) / S:.2f},{(ys - Y0) / S:.2f}" for xs, ys in pts)
-        for kind, width, pts in (("road", 2.2, SHAWMUT), ("road", 2.2, HIGH_HILL), ("road", 2.2, NEW_PLAINVILLE),
-                                 ("road", 2.2, OLD_PLAINVILLE), ("dirt", 1.3, FIRE_LANE)):
+        for kind, width, pts in (("road", 3.0, SHAWMUT), ("road", 3.0, HIGH_HILL), ("road", 3.0, NEW_PLAINVILLE),
+                                 ("road", 3.0, OLD_PLAINVILLE), ("dirt", 1.9, FIRE_LANE)):   # (widened 2026-12-21 for the truck, Booker)
             f.write(f"# line {kind} {width} {tiles_line(pts)}\n")
         f.write("# line trail 0.9 " + " ".join(f"{x:.2f},{y:.2f}" for x, y in WALKDOWN) + "\n")
         for kind, px, py, ang in PROPS:

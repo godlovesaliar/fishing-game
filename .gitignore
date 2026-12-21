@@ -19,3 +19,4 @@ __pycache__/
 
 # exported builds
 builds/
+load_timing.txt

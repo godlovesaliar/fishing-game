@@ -15,6 +15,9 @@ uniform vec3 bloom : source_color = vec3(0.98, 0.92, 0.5);      // little wildfl
 uniform float bloom_amount = 0.0;
 uniform vec2 stretch = vec2(1.0);   // pattern scale across / into the view (the fishing view sees the ground nearly edge-on)
 
+// Hybrid look (main.gd sets it; 0 in the other looks): broad brush dabs over the ground.
+global uniform float paint_amount;
+
 varying vec3 wp;
 varying vec3 kind;
 
@@ -140,6 +143,12 @@ void fragment() {
 		col = mix(col, sn, cover * 0.9);
 	}
 
+	if (paint_amount > 0.0) {
+		vec2 dab = cells(p * 1.7 + vec2(vnoise(p * 0.9), vnoise(p * 0.9 + 5.0)) * 0.8, 0.9);
+		vec3 dabbed = col * mix(0.9, 1.1, dab.y);
+		dabbed = mix(dabbed, dabbed * vec3(1.06, 1.02, 0.9), step(0.7, dab.y) * 0.6);
+		col = mix(col, dabbed, paint_amount * 0.8);
+	}
 	ALBEDO = clamp(col, 0.0, 1.0);
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.2;

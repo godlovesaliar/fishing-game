@@ -57,6 +57,7 @@ func spawn() -> void:
 				"id": _next_id, "kind": String(r.kind), "pos": p, "lat": lat + rng.randf_range(-0.4, 0.4),
 				"vel": Vector2.ZERO, "rec": r, "alive": true, "panic": 0.0,
 				"phase": rng.randf() * TAU, "anchor": p,
+				"herring": bool(r.get("herring", false)), "young": bool(r.get("young", false)),
 			})
 			_next_id += 1
 
@@ -202,7 +203,10 @@ func _draw() -> void:
 		var p: Vector2 = it.pos
 		match String(it.kind):
 			"shiners":
-				draw_rect(Rect2(p + Vector2(-2, -1), Vector2(4, 2)), Color(0.85, 0.82, 0.62) * tint)
+				if it.get("herring", false) and not it.get("young", false):   # (the 'Gwam's spring herring: bigger, silver)
+					draw_rect(Rect2(p + Vector2(-4, -1), Vector2(7, 2)), Color(0.74, 0.8, 0.84) * tint)
+				else:
+					draw_rect(Rect2(p + Vector2(-2, -1), Vector2(4, 2)), Color(0.85, 0.82, 0.62) * tint)
 			"crayfish":
 				draw_rect(Rect2(p + Vector2(-3, -2), Vector2(6, 2)), Color(0.45, 0.3, 0.2) * tint)
 				draw_rect(Rect2(p + Vector2(2, -3), Vector2(2, 1)), Color(0.45, 0.3, 0.2) * tint)

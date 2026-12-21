@@ -3,10 +3,10 @@ extends CanvasLayer
 ## Godot head fights the line and breaks free. Three videos in
 ## assets/video/studio (made by tools/video/build_studio_intros.py).
 ##
-## At startup they play once over the freshly built world, so the boot screen
-## (now plain black, see project.godot boot_splash) and main.tscn's build time
-## stay hidden behind them. The tree is paused while they run and any key,
-## button or click skips to the next one.
+## At startup they play first, while main.tscn builds the world a slice at a time
+## underneath (see Loading), so the load is hidden behind them. If they're skipped
+## before the world is ready, Loading's black screen with its progress line takes over.
+## The tree is paused while they run and any key, button or click skips to the next one.
 ##
 ## Credits can reuse them:  await StudioIntro.play_all()
 
@@ -80,6 +80,10 @@ func play_all() -> void:
 	await finished
 
 
+func running() -> bool:
+	return _running
+
+
 ## Skips the clip that is playing now.
 func skip() -> void:
 	if _running:
@@ -100,7 +104,11 @@ func _end() -> void:
 	visible = false
 	_player.stop()
 	_player.stream = null
-	get_tree().paused = _was_paused
+	var loading := get_node_or_null("/root/Loading")
+	if _boot and loading:
+		get_tree().paused = loading.building()   # (still building: Loading lifts the pause when done)
+	else:
+		get_tree().paused = _was_paused
 	if _boot:
 		_boot = false
 		var music := get_node_or_null("/root/Music")

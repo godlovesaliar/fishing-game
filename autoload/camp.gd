@@ -40,6 +40,8 @@ var fullness := 80.0              # 0..100
 var well_fed_until := -1.0        # absolute game minute
 var well_rested_day := -1         # the day you woke from a good night's sleep
 var food: Dictionary = {&"sandwich": 1}   # food id -> count, in your pack (story mode starts with one sandwich)
+## The cooked fish in your pack, oldest first: {species, weight}. food["cooked_fish"] counts them.
+var cooked: Array = []
 const PACK_FOOD := 6               # meals your pack holds; a cooler holds six more
 var camp_tile := Vector2i(-1, -1) # where the tent is pitched (-1 = no camp)
 ## Which lake the tent is on: you have one tent, so camping on another lake takes it there.
@@ -48,6 +50,13 @@ var camp_map: StringName = &"turner_pond"
 ## way it's turned: placed with the ghost (main.gd).
 var camp_spot := Vector2.INF
 var camp_yaw := 0.4
+## A pup tent rented for the night at another lake's bait shop (Glen Charlie Baits): the
+## lake, the day it was rented, and where it's pitched (INF = not up yet). Gone after the
+## next morning, or when you take the bus.
+var pup := {}
+const PUP_PRICE := 6
+## Sleeping without a tent: on a bus stop bench, you get back only this much of a night.
+const BENCH_SHELTER := 0.5
 var traps: Array = []             # {tile: Vector2i, set_at: float}
 var trap_spots: Array = []        # {center: Vector2 (tiles), radius, mult}: moving water fills traps faster
 var _last_abs := -1.0
@@ -184,7 +193,57 @@ func pack_up() -> void:
 
 
 func near_camp(t: Vector2i, r: int = 3) -> bool:
+	if near_pup(t, r):
+		return true
 	return has_camp() and absi(t.x - camp_tile.x) <= r and absi(t.y - camp_tile.y) <= r
+
+
+## The rented pup tent is yours for tonight, on this lake.
+func pup_rented() -> bool:
+	if pup.is_empty() or StringName(pup.get("map", "")) != GameState.map_id:
+		return false
+	var d := int(pup.get("day", -9))
+	# rented today, or slept in last night and it's still morning
+	return WorldClock.day == d or (WorldClock.day == d + 1 and WorldClock.minutes < 11.0 * 60.0)
+
+
+func pup_pitched() -> bool:
+	return pup_rented() and pup.has("x")
+
+
+func pup_spot() -> Vector2:
+	return Vector2(float(pup.x), float(pup.y)) if pup_pitched() else Vector2.INF
+
+
+func near_pup(t: Vector2i, r: int = 3) -> bool:
+	if not pup_pitched():
+		return false
+	var c := Vector2i(floori(float(pup.x)), floori(float(pup.y)))
+	return absi(t.x - c.x) <= r and absi(t.y - c.y) <= r
+
+
+func rent_pup() -> bool:
+	if pup_rented() or GameState.cash < PUP_PRICE:
+		return false
+	GameState.cash -= PUP_PRICE
+	pup = {"map": String(GameState.map_id), "day": WorldClock.day}
+	changed.emit()
+	return true
+
+
+func pitch_pup(spot: Vector2, yaw: float) -> void:
+	pup.x = spot.x
+	pup.y = spot.y
+	pup.yaw = yaw
+	acted.emit("place")
+	camp_moved.emit()
+	changed.emit()
+
+
+func pack_pup() -> void:
+	pup = {}
+	camp_moved.emit()
+	changed.emit()
 
 
 ## Sleeps until the next dawn, noon, dusk or night. Returns the hours slept. `shelter`
@@ -210,26 +269,76 @@ func sleep_until(which: String, shelter := 1.0) -> float:
 	return mins / 60.0
 
 
-## Cooks a kept fish over the fire. Returns a line for the HUD.
+## Cooks a kept fish over the fire: a cooked fish in your pack (it needs a free meal
+## slot), to eat when you like or put in a fish sandwich. Returns a line for the HUD.
 func cook(creel_index: int) -> String:
-	if creel_index < 0 or creel_index >= GameState.creel.size():
+	if creel_index < 0 or creel_index >= GameState.creel.size() or not can_cook():
 		return ""
 	var c: Dictionary = GameState.creel[creel_index]
 	GameState.creel.remove_at(creel_index)
 	GameState.creel_changed.emit()
-	var sp: FishSpecies = DB.species.get(StringName(c.species))
-	var w := float(c.weight)
-	var fill := Story.fish_fill_mult()   # (story mode: Turner fish only half fill you until it's treated)
-	fullness = minf(100.0, fullness + (20.0 + w * 18.0) * fill)
-	if fill < 1.0:
-		Story.think_once("turner_fish")
-	energy = minf(100.0, energy + 10.0)
-	well_fed_until = now_abs() + WELL_FED_MIN
+	_sync_cooked()
+	cooked.append({"species": String(c.species), "weight": float(c.weight)})
+	food[&"cooked_fish"] = int(food.get(&"cooked_fish", 0)) + 1
 	acted.emit("cook")
-	WorldClock.advance(30.0)
+	WorldClock.advance(20.0)
 	_last_abs = now_abs()
 	changed.emit()
-	return "You cook the %s over the fire. Well fed: longer casts and stronger reeling for a while." % (sp.display_name if sp else "fish")
+	var sp: FishSpecies = DB.species.get(StringName(c.species))
+	return "Cooked %s +1" % (sp.display_name if sp else "fish")
+
+
+## Room in the pack for one more meal (a cooked fish goes in it).
+func can_cook() -> bool:
+	return food_count() < food_capacity() and DB.food.has(&"cooked_fish")
+
+
+## Keeps the cooked list as long as the pack's cooked fish count (old saves, odd edits).
+func _sync_cooked() -> void:
+	var n := int(food.get(&"cooked_fish", 0))
+	while cooked.size() < n:
+		cooked.append({"species": "", "weight": 0.6})
+	while cooked.size() > n:
+		cooked.pop_back()
+
+
+## Eats one cooked fish by its place in `cooked` (the cooking scene picks which).
+func eat_cooked(i: int) -> String:
+	_sync_cooked()
+	if i < 0 or i >= cooked.size():
+		return ""
+	var e: Dictionary = cooked[i]
+	cooked.remove_at(i)
+	cooked.push_front(e)
+	return eat(&"cooked_fish")
+
+
+## Slices of bread a fish sandwich takes (bread is bought as bait: GameState.tackle).
+const SANDWICH_BREAD := 2
+
+
+func can_make_sandwich() -> bool:
+	return GameState.lure_count(&"bread") >= SANDWICH_BREAD and DB.food.has(&"fish_sandwich")
+
+
+## Puts a cooked fish (by its place in `cooked`) between two slices of bread: a fish
+## sandwich in your pack (it fills far more than the fish alone, and you're well fed
+## longer). It takes the cooked fish's place in the pack. Returns a line for the HUD.
+func make_fish_sandwich(i: int) -> String:
+	_sync_cooked()
+	if i < 0 or i >= cooked.size() or not can_make_sandwich():
+		return ""
+	cooked.remove_at(i)
+	food[&"cooked_fish"] = int(food.get(&"cooked_fish", 0)) - 1
+	if food[&"cooked_fish"] <= 0:
+		food.erase(&"cooked_fish")
+	for k in SANDWICH_BREAD:
+		GameState.consume(&"bread")
+	WorldClock.advance(5.0)
+	_last_abs = now_abs()
+	food[&"fish_sandwich"] = int(food.get(&"fish_sandwich", 0)) + 1
+	changed.emit()
+	return "%s +1" % (DB.food[&"fish_sandwich"] as FoodData).display_name
 
 
 func food_count() -> int:
@@ -255,11 +364,20 @@ func eat(id: StringName) -> String:
 	var f: FoodData = DB.food.get(id)
 	if f == null or int(food.get(id, 0)) <= 0:
 		return "Nothing like that in your pack."
+	var fill := f.fullness * (Story.fish_fill_mult() if f.fish_meal and f.fullness > 0.0 else 1.0)
+	if id == &"cooked_fish":   # a cooked fish fills you by its size
+		_sync_cooked()
+		var e: Dictionary = cooked.pop_front()
+		fill = (20.0 + float(e.get("weight", 0.6)) * 18.0) * Story.fish_fill_mult()
+		if Story.fish_fill_mult() < 1.0:
+			Story.think_once("turner_fish")   # (story mode: Turner fish only half fill you until it's treated)
 	food[id] = int(food[id]) - 1
 	if food[id] <= 0:
 		food.erase(id)
-	fullness = clampf(fullness + f.fullness, 0.0, 100.0)   # (coffee: less full, more awake)
+	fullness = clampf(fullness + fill, 0.0, 100.0)   # (coffee: less full, more awake)
 	energy = minf(100.0, energy + f.energy)
+	if f.well_fed_min > 0.0:
+		well_fed_until = maxf(well_fed_until, now_abs() + f.well_fed_min)
 	changed.emit()
 	if f.drink:
 		return "You drink the %s. Energy +%d, hunger +%d." % [f.display_name.to_lower(), int(f.energy), int(-f.fullness)]
@@ -379,7 +497,7 @@ func to_dict() -> Dictionary:
 	return {"enabled": enabled, "energy": energy, "fullness": fullness, "well_fed_until": well_fed_until,
 		"well_rested_day": well_rested_day,
 		"food": GameState._keys_to_str(food), "camp": [camp_tile.x, camp_tile.y], "camp_map": String(camp_map), "traps": tr,
-		"spot": [camp_spot.x, camp_spot.y] if camp_spot != Vector2.INF else [], "yaw": camp_yaw}
+		"spot": [camp_spot.x, camp_spot.y] if camp_spot != Vector2.INF else [], "yaw": camp_yaw, "pup": pup, "cooked": cooked}
 
 
 func from_dict(d: Dictionary) -> void:
@@ -391,12 +509,15 @@ func from_dict(d: Dictionary) -> void:
 	food = GameState._keys_to_sn(d.get("food", {"sandwich": 2, "trail_mix": 2}), false)
 	for k in food:
 		food[k] = int(food[k])
+	cooked = d.get("cooked", []).duplicate(true)
+	_sync_cooked()
 	var c: Array = d.get("camp", [-1, -1])
 	camp_tile = Vector2i(int(c[0]), int(c[1]))
 	camp_map = StringName(d.get("camp_map", "turner_pond"))
 	var sp: Array = d.get("spot", [])
 	camp_spot = Vector2(float(sp[0]), float(sp[1])) if sp.size() == 2 else Vector2.INF
 	camp_yaw = float(d.get("yaw", 0.4))
+	pup = d.get("pup", {})
 	traps.clear()
 	for t in d.get("traps", []):
 		traps.append({"tile": Vector2i(int(t.x), int(t.y)), "set_at": float(t.set_at), "map": String(t.get("map", "turner_pond"))})
