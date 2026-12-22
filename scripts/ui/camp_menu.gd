@@ -10,6 +10,8 @@ signal slept(hours: float)
 ## Put something up where you choose: the menu closes and a ghost of it follows you
 ## (main.gd). kind: "tent" or "ring".
 signal place(kind: String)
+## Toss the seine from here (main.gd plays it out, then says what came up).
+signal seine(bait: StringName)
 
 var map: LakeMap
 var map_data: MapData
@@ -136,15 +138,21 @@ func _gather() -> void:
 		any = true
 	if _by_shallows():
 		var bait: LureData = DB.lure(map_data.seine_bait)
-		_act("Seine for %s (30 min)" % (bait.display_name.to_lower() if bait else "baitfish"),
-			func(): _say(Camp.seine(map, tile, map_data.seine_bait)))
+		if GameState.has_gear(&"seine"):
+			_act("Seine for %s (30 min)" % (bait.display_name.to_lower() if bait else "baitfish"), _toss_seine)
+		else:
+			_act("Seine (needs a net)", func(): pass, false)
 		any = true
 	var ti := Camp.trap_near(tile)
 	if ti >= 0:
 		_act("Pick up the minnow trap", func(): _say(Camp.check_trap(ti, map_data.trap_bait)))
 		any = true
 	elif _by_shallows():
-		_act("Set a minnow trap (%d of %d out)" % [Camp.traps.size(), Camp.MAX_TRAPS], func(): _say(Camp.set_trap(tile)))
+		var own := GameState.gear_count(&"minnow_trap")
+		if own > 0:
+			_act("Set a minnow trap (%d of %d out)" % [Camp.traps.size(), own], func(): _say(Camp.set_trap(tile)), Camp.traps_loose() > 0)
+		else:
+			_act("Set a minnow trap (needs a trap)", func(): pass, false)
 	if not any and not at_camp:
 		_note("Dig on grass; seine and trap at the water's edge.")
 	_pond_notes()
@@ -182,6 +190,11 @@ func _home_buttons(at_camp: bool) -> void:
 func _place(kind: String) -> void:
 	close()
 	place.emit(kind)
+
+
+func _toss_seine() -> void:
+	close()
+	seine.emit(map_data.seine_bait)
 
 
 func _build_home() -> void:

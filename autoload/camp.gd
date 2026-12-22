@@ -23,7 +23,9 @@ const WELL_RESTED_HOURS := 6.0
 const WELL_RESTED_NIGHT := 5.0    # of those hours, how many between 10 PM and 6 AM
 const WELL_RESTED_DRAIN := 0.6
 const SLEEP_TIMES := {"dawn": 5.5, "noon": 12.0, "dusk": 18.5, "night": 22.0}
-const MAX_TRAPS := 2
+const SEINE_WEAR := 1.0 / 30.0    # of the net's life each haul uses
+const SEINE_HOLES := 0.7          # worn past this it's full of holes and holds fewer
+const BAG_REST := 1.4             # a night in the sleeping bag gives back this much more
 const TRAP_PER_HOUR := 0.8        # baitfish a minnow trap catches per game hour
 const TRAP_MAX := 8
 
@@ -57,6 +59,9 @@ var pup := {}
 const PUP_PRICE := 6
 ## Sleeping without a tent: on a bus stop bench, you get back only this much of a night.
 const BENCH_SHELTER := 0.5
+## Where your sleeping bag is laid out: "tent" (it goes where the tent goes), "home" (the
+## platform, shack or cabin), or "" rolled up with you. In a rented tent it's pup.bag.
+var bag_at := ""
 var traps: Array = []             # {tile: Vector2i, set_at: float}
 var trap_spots: Array = []        # {center: Vector2 (tiles), radius, mult}: moving water fills traps faster
 var _last_abs := -1.0
@@ -246,16 +251,50 @@ func pack_pup() -> void:
 	changed.emit()
 
 
+## The bag's rolled up and with you: not laid out anywhere (a packed-up tent has it with it).
+func bag_loose() -> bool:
+	if not GameState.has_gear(&"sleeping_bag") or bag_here("rented"):
+		return false
+	match bag_at:
+		"tent": return camp_tile.x < 0
+		"home": return HomeBase.home_level == 1 and camp_tile != HomeBase.home_tile   # (the tent's off the platform)
+	return true
+
+
+## The bag's laid out in this shelter ("tent", "home" or "rented").
+func bag_here(where: String) -> bool:
+	if not GameState.has_gear(&"sleeping_bag"):
+		return false
+	if where == "rented":
+		return pup_rented() and bool(pup.get("bag", false))
+	return bag_at == where
+
+
+func lay_bag(where: String) -> void:
+	bag_at = "" if where == "rented" else where
+	pup.erase("bag")
+	if where == "rented":
+		pup["bag"] = true
+	changed.emit()
+
+
+func roll_bag() -> void:
+	bag_at = ""
+	pup.erase("bag")
+	changed.emit()
+
+
 ## Sleeps until the next dawn, noon, dusk or night. Returns the hours slept. `shelter`
-## is what you sleep in (HomeBase.sleep_mult: a platform, shack or cabin rests you better).
-func sleep_until(which: String, shelter := 1.0) -> float:
+## is what you sleep in (HomeBase.sleep_mult: a platform, shack or cabin rests you better); `in_bag`: your sleeping bag's laid
+## out in it.
+func sleep_until(which: String, shelter := 1.0, in_bag := false) -> float:
 	var target: float = SLEEP_TIMES[which] * 60.0
 	var now := WorldClock.minutes
 	var mins := target - now
 	if mins <= 30.0:
 		mins += 1440.0
 	var fed_factor := 0.5 + 0.5 * fullness / 100.0
-	var bag := 1.4 if GameState.has_gear(&"sleeping_bag") else 1.0
+	var bag := BAG_REST if in_bag else 1.0
 	if enabled:
 		energy = minf(100.0, energy + mins / 60.0 * 10.0 * fed_factor * bag * shelter)
 	var good_night := mins >= WELL_RESTED_HOURS * 60.0 and night_minutes(now, mins) >= WELL_RESTED_NIGHT * 60.0
@@ -408,8 +447,9 @@ func dig_worms() -> String:
 	return "You dig up %d nightcrawlers.%s" % [n, why]
 
 
-## Seining the shallows: half an hour, best along weedy or sandy shallows by day.
-func seine(map: LakeMap, t: Vector2i, bait: StringName) -> String:
+## Seining the shallows: half an hour, best along weedy or sandy shallows by day. The toss
+## (main.gd) draws what's in the net before it's ashore, so the count comes first.
+func seine_catch(map: LakeMap, t: Vector2i) -> int:
 	var weedy := 0
 	for dy in range(-2, 3):
 		for dx in range(-2, 3):
@@ -419,19 +459,31 @@ func seine(map: LakeMap, t: Vector2i, bait: StringName) -> String:
 	var n := randi_range(1, 3) + mini(4, weedy / 3)
 	if WorldClock.daylight() < 0.3:
 		n = maxi(0, n - 2)
+	if float(GameState.gear_wear.get(&"seine", 0.0)) > SEINE_HOLES:
+		n = ceili(n * 0.6)
+	return n
+
+
+## The net's ashore with `n` in it.
+func seine(n: int, bait: StringName) -> String:
 	WorldClock.advance(30.0)
 	drain(5.0)
-	acted.emit("pull")
+	var done := " The net's worn out." if GameState.wear_gear(&"seine", SEINE_WEAR) else ""
 	var lure: LureData = DB.lure(bait)
 	if n <= 0:
-		return "The net comes up empty. Try weedy shallows in daylight."
+		return "The net comes up empty. Try weedy shallows in daylight." + done
 	GameState.add_tackle(bait, n)
-	return "The seine comes up with %d %s." % [n, lure.display_name.to_lower() if lure else "baitfish"]
+	return "The seine comes up with %d %s.%s" % [n, lure.display_name.to_lower() if lure else "baitfish", done]
+
+
+## Minnow traps you own that aren't out in the water.
+func traps_loose() -> int:
+	return maxi(0, GameState.gear_count(&"minnow_trap") - traps.size())
 
 
 func set_trap(t: Vector2i) -> String:
-	if traps.size() >= MAX_TRAPS:
-		return "Both traps are out already. Check one to bring it back."
+	if traps_loose() <= 0:
+		return "No trap to set."
 	traps.append({"tile": t, "set_at": now_abs(), "map": String(GameState.map_id)})
 	acted.emit("pull")
 	traps_changed.emit()
@@ -497,7 +549,8 @@ func to_dict() -> Dictionary:
 	return {"enabled": enabled, "energy": energy, "fullness": fullness, "well_fed_until": well_fed_until,
 		"well_rested_day": well_rested_day,
 		"food": GameState._keys_to_str(food), "camp": [camp_tile.x, camp_tile.y], "camp_map": String(camp_map), "traps": tr,
-		"spot": [camp_spot.x, camp_spot.y] if camp_spot != Vector2.INF else [], "yaw": camp_yaw, "pup": pup, "cooked": cooked}
+		"spot": [camp_spot.x, camp_spot.y] if camp_spot != Vector2.INF else [], "yaw": camp_yaw, "pup": pup, "cooked": cooked,
+		"bag_at": bag_at}
 
 
 func from_dict(d: Dictionary) -> void:
@@ -518,9 +571,12 @@ func from_dict(d: Dictionary) -> void:
 	camp_spot = Vector2(float(sp[0]), float(sp[1])) if sp.size() == 2 else Vector2.INF
 	camp_yaw = float(d.get("yaw", 0.4))
 	pup = d.get("pup", {})
+	bag_at = String(d.get("bag_at", ""))
 	traps.clear()
 	for t in d.get("traps", []):
 		traps.append({"tile": Vector2i(int(t.x), int(t.y)), "set_at": float(t.set_at), "map": String(t.get("map", "turner_pond"))})
+	if traps.size() > GameState.gear_count(&"minnow_trap"):
+		GameState.gear[&"minnow_trap"] = traps.size()   # (set before traps were sold: they're yours)
 	_last_abs = now_abs()
 	camp_moved.emit()
 	traps_changed.emit()

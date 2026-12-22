@@ -4,6 +4,7 @@ Run inside Blender (Scripting tab, or exec() it), or headless with the `bpy` mod
 
     python3 tools/blender/build_angler.py            # every body type
     python3 tools/blender/build_angler.py m_normal   # just one
+    python3 tools/blender/build_angler.py owners     # the bait shop owners' heads (face_<name>.glb)
 
 The figure is the MakeHuman base mesh (CC0, tools/blender/makehuman/), shaped into six
 body types and posed onto the Mixamo Y Bot skeleton the game animates (angler_core.py).
@@ -600,9 +601,10 @@ def face_set(name):
 class Body:
     """One body type, fitted to the skeleton, with everything measured off it."""
 
-    def __init__(self, base, key, rest):
-        self.base, self.key, self.sex = base, key, key[0]
-        self.v, joints = core.fit(base, base.shaped(core.BODIES[key]), rest, key[0])
+    def __init__(self, base, key, rest, face=""):
+        self.base, self.key, self.sex, self.face = base, key, key[0], face
+        self.old = face in core.OWNERS                    # a weathered face
+        self.v, joints = core.fit(base, base.shaped(core.BODIES[key], core.OWNERS[face] if face else core.HEAD[key[0]]), rest, key[0])
         rest = self.rest = {b: tuple(p) for b, p in joints.items()}       # the body's own joints (the game moves the skeleton's to them)
         nb = len(base.v)
         self.faces = [(f, ft) for f, ft, g in zip(base.f, base.ft, base.g) if g == "body"]
@@ -612,6 +614,7 @@ class Body:
             used[f] = True
         self.used = used
         self._simplify_face()
+        self._storybook_face()
         if self.sex == "m":
             self._flatten_chest()
         W = base.w
@@ -715,10 +718,11 @@ class Body:
 
     # The hairline: height above the eyes (in face sizes) against how far round from the
     # front (0 the middle of the forehead, 0.25 the ear, 0.5 the nape).
-    def _simplify_face(self, steps=14, soft_steps=14):
+    def _simplify_face(self):
         """A simpler face, to suit the game's painted look: the fine modelling of the
         face (creases, lids, lips, nostrils) is smoothed down to its big shapes, and
         v_soft, smoothed further, gives the skin its shading normals."""
+        steps, soft_steps = (3, 3) if self.old else (12, 10)          # (an old face keeps its lines)
         base, v = self.base, self.v
         eye = v[base.groups["helper-l-eye"]].mean(0)
         ex, ey, ez = abs(eye[0]), eye[1], eye[2]
@@ -735,11 +739,11 @@ class Body:
         deg = np.maximum(deg, 1.0)[:, None]
         x, y, z = np.abs(v[:, 0]), v[:, 1], v[:, 2]
         w = on_body * (base.w[:, base.bone_i[P + "Head"]] > 0.5) * ss(ez - 0.150, ez - 0.120, z) * ss(ez + 0.070, ez + 0.045, z) * ss(ey + 0.080, ey + 0.050, y)
-        near_eye = ss(0.012, 0.026, np.hypot(x - ex, z - ez))
+        near_eye = ss(0.017, 0.032, np.hypot(x - ex, z - ez))       # (the lids and their folds stay)
         lips = np.unique(np.concatenate([base.f[i] for i in face_set("lips")]))
         mw, mz = float(np.abs(v[lips, 0]).max()), float(v[lips, 2].mean())
         near_lips = ss(0.5, 1.6, np.hypot(x / (mw + 0.004), (z - mz) / 0.012))
-        w_pos = (w * (0.2 + 0.8 * near_eye) * (0.3 + 0.7 * near_lips))[:, None]     # (the lids stay put round the eyeballs, the lips stay closed)
+        w_pos = (w * (0.06 + 0.94 * near_eye) * (0.3 + 0.7 * near_lips))[:, None]     # (the lids stay put round the eyeballs, the lips stay closed)
 
         def smooth(p, k, wt):
             avg = np.zeros_like(p)
@@ -755,8 +759,35 @@ class Body:
         self.v = p
         q = p.copy()
         for _ in range(soft_steps):
-            q = smooth(q, 0.5, w[:, None])
+            q = smooth(q, 0.5, (w * (0.25 + 0.75 * near_eye))[:, None])
         self.v_soft = q
+
+    def _storybook_face(self):
+        """Features that hold up on the storybook body's bigger head (AnglerStyle): the
+        eyes grown about their middles (lids, sockets and eyeballs together), a slimmer
+        jaw, and the corners of the mouth up a touch more. Everything worn on the head
+        is measured after this, so hair, beards and hats still fit."""
+        base = self.base
+        f = self.sex == "f"
+        grow, slim, smile = (0.28, 0.10, 0.0045) if f else (0.07, 0.0, 0.0052) if self.old else (0.16, 0.03, 0.0032)
+        head = ss(0.3, 0.7, base.w[:, base.bone_i[P + "Head"]])
+        for n in ("l-eye", "r-eye", "l-eyelashes-1", "l-eyelashes-2", "r-eyelashes-1", "r-eyelashes-2"):    # (these carry no weights)
+            head[np.asarray(base.groups["helper-" + n])] = 1.0
+        eye = np.abs(self.v[base.groups["helper-l-eye"]].mean(0)) * np.array([1.0, 0.0, 0.0]) + self.v[base.groups["helper-l-eye"]].mean(0) * np.array([0.0, 1.0, 1.0])
+        lips = np.unique(np.concatenate([base.f[i] for i in face_set("lips")]))
+        mw, mz = float(np.abs(self.v[lips, 0]).max()), float(self.v[lips, 2].mean())
+        for name in ("v", "v_soft"):
+            v = getattr(self, name).copy()
+            for side in (1.0, -1.0):
+                c = eye * np.array([side, 1.0, 1.0])
+                d = v - c
+                r = np.hypot(d[:, 0], d[:, 2])
+                w = head * ss(0.036, 0.013, r) * ss(0.05, 0.02, np.abs(d[:, 1]))
+                v += d * np.array([1.0, 0.75, 1.0]) * (grow * w)[:, None]
+            z = v[:, 2]
+            v[:, 0] *= 1.0 - slim * head * ss(eye[2] - 0.030, mz - 0.010, z)
+            v[:, 2] += smile * head * gs(np.abs(v[:, 0]), mw, 0.011) * gs(z, mz, 0.010) * ss(eye[1] + 0.05, eye[1], v[:, 1])
+            setattr(self, name, v)
 
     HAIRLINE = [(0.0, 0.068), (0.07, 0.071), (0.10, 0.066), (0.14, 0.050), (0.165, 0.012), (0.185, -0.012), (0.205, -0.012), (0.218, 0.016),
                 (0.25, 0.025), (0.29, 0.014), (0.31, -0.020), (0.35, -0.048), (0.5, -0.054)]
@@ -764,7 +795,8 @@ class Body:
     def hairline(self, a):
         d = np.abs(wrap(np.asarray(a, dtype=np.float64) - FRONT))
         xs, ys = zip(*self.HAIRLINE)
-        return self.eye[2] + np.interp(d, xs, ys) * self.k
+        low = (0.011 if self.sex == "f" else 0.004) * ss(0.165, 0.12, d)      # (a lower brow line than life: the big head has forehead to spare)
+        return self.eye[2] + (np.interp(d, xs, ys) - low) * self.k
 
     def weights(self, pts, src="all", k=4):
         """Skin weights for points near the body: those of the nearest vertices of a set."""
@@ -1047,10 +1079,30 @@ def raster(B, n=SKIN_N):
     return pos, hit, fid
 
 
+def lash_lines(B):
+    """The rims of the lids, (x, z) from the inner corner out, for the left eye: the upper,
+    then the lower. Taken from the roots of MakeHuman's eyelashes."""
+    out = []
+    for g in ("1", "2"):
+        ids = B.base.groups["helper-l-eyelashes-" + g]
+        q = B.v[ids]
+        root = q[q[:, 1] > np.median(q[:, 1])]                      # (lashes grow forward: the back half is the roots)
+        out.append(root)
+    if out[0][:, 2].mean() < out[1][:, 2].mean():
+        out = out[::-1]
+    lines = []
+    for q in out:
+        x = np.abs(q[:, 0])
+        xs = np.linspace(x.min(), x.max(), 14)
+        zs = np.array([np.average(q[:, 2], weights=np.exp(-0.5 * ((x - c) / 0.0016) ** 2) + 1e-9) for c in xs])
+        lines.append((xs, zs))
+    return lines
+
+
 def skin_texture(B):
     """The skin, one texture per sex: a light neutral tone the game tints, with the
     lips, nails, eyelids and the body's warmer and cooler places painted in."""
-    name = "skin_" + B.sex
+    name = "skin_old" if B.old else "skin_" + B.sex         # (the faces share one layout, so one weathered skin fits every owner)
     t, fresh = texture(name, SKIN_N, SKIN)
     mat = material("angler_%s_lin" % name, t, rough=0.75)
     if not fresh:
@@ -1090,10 +1142,105 @@ def skin_texture(B):
     lips = blur2(np.isin(fid, face_set("lips")).astype(np.float64), 1.5) * gs(Z, B.mouth[2], 0.0105 * k)
     tone((0.80, 0.42, 0.40) if f else (0.74, 0.48, 0.44), lips * (0.30 if f else 0.24))
     lids = blur2(np.isin(fid, face_set("eyelids")).astype(np.float64), 4.0) * gs(Z, eye[2] + 0.003 * k, 0.010 * k)
+    # the rims of the lids, the fold over the upper one, a shadow under the lower
+    (ux, uz), (dx, dz) = lash_lines(B)
+    up, low = np.interp(AX, ux, uz), np.interp(AX, dx, dz)
+    span = ss(ux[0] - 0.001, ux[0] + 0.003, AX) * ss(ux[-1] + 0.003, ux[-1] - 0.001, AX) * face * ss(0.03, 0.02, np.abs(Y - eye[1]))
+    brown = (0.30, 0.19, 0.15)
+    tone(brown, (0.62 if f else 0.50) * span * gs(Z, up + 0.0006, 0.0011 * k))
+    tone(brown, 0.28 * span * gs(Z, low - 0.0005, 0.0009 * k))
+    mid = np.clip((AX - ux[0]) / (ux[-1] - ux[0]), 0, 1)
+    fold = up + (0.0040 + 0.0022 * np.sin(math.pi * mid ** 0.8)) * k
+    tone((0.52, 0.32, 0.26), (0.42 if B.old else 0.34) * span * gs(Z, fold, 0.0010 * k))
+    tone((0.98, 0.80, 0.68), 0.16 * span * gs(Z, (fold + up) / 2, 0.0012 * k))                 # light on the lid between them
+    if B.old:
+        _weather(B, tone, dark, face, X, Y, Z, (ux, uz), (dx, dz))
     # fine variation, then spread the paint past the UV islands' edges
     rng = np.random.default_rng(2)
     rgb *= 1.0 + (blur2(rng.random((SKIN_N, SKIN_N)), 1.2) - 0.5)[..., None] * 0.06
     return mat
+
+
+def _weather(B, tone, dark, face, X, Y, Z, upper, lower):
+    """Years of sun and salt: ruddy cheeks and nose, crow's feet, bags, a furrowed brow,
+    folds from the nose to the mouth, spots. Painted by where it is on the face."""
+    k, eye, tip = B.k, B.eye, B.nose_tip
+    AX = np.abs(X)
+    mw, _, mz = B.mouth
+    crease, ruddy = (0.44, 0.25, 0.20), (0.84, 0.40, 0.33)
+
+    def groove(pts, w, amount, both=True):
+        """A line through (x, z) points in face sizes from the eye's middle, thin at its ends."""
+        x = AX if both else X
+        best, along = np.full(X.shape, 9.0), np.zeros(X.shape)
+        n = len(pts) - 1
+        for i, ((x0, z0), (x1, z1)) in enumerate(zip(pts, pts[1:])):
+            ex_, ez_ = x1 - x0, z1 - z0
+            u = np.clip(((x - x0) * ex_ + (Z - z0) * ez_) / (ex_ * ex_ + ez_ * ez_), 0, 1)
+            d = np.hypot(x - x0 - u * ex_, Z - z0 - u * ez_)
+            along = np.where(d < best, (i + u) / n, along)
+            best = np.minimum(best, d)
+        taper = np.sin(math.pi * np.clip(along, 0.04, 0.96)) ** 0.5
+        tone(crease, amount * face * taper * gs(best, 0.0, w * k))
+        tone((0.98, 0.79, 0.67), 0.35 * amount * face * taper * gs(best, 0.0024 * k, w * k * 0.8))
+
+    tone(ruddy, 0.30 * face * gs(AX, 0.040 * k, 0.017 * k) * gs(Z, tip[2] + 0.006 * k, 0.015 * k))
+    tone(ruddy, 0.34 * face * gs(X, 0, 0.014 * k) * gs(Z, tip[2] + 0.002 * k, 0.012 * k) * gs(Y, tip[1], 0.022))
+    tone(ruddy, 0.12 * face * gs(Z, eye[2] + 0.050 * k, 0.018 * k))
+    ex, ez = float(upper[0][-1]), float(upper[1][-1])                       # the outer corner of the eye
+    for dz0, dz1, L in ((0.002, 0.010, 0.017), (-0.001, 0.000, 0.019), (-0.004, -0.010, 0.017)):
+        groove([(ex + 0.004 * k, ez + dz0 * k), (ex + (0.004 + L * 0.5) * k, ez + (dz0 + dz1) * 0.55 * k), (ex + (0.004 + L) * k, ez + dz1 * k)], 0.0009, 0.26)
+    xs, zs = lower                                                          # bags under the eyes
+    groove([(xs[1], zs[1] - 0.004 * k), (xs[5], zs[5] - 0.0085 * k), (xs[9], zs[9] - 0.0085 * k), (xs[-1], zs[-1] - 0.004 * k)], 0.0012, 0.42)
+    dark(0.10 * face * gs(AX, eye[0] - 0.004 * k, 0.012 * k) * gs(Z, eye[2] - 0.014 * k, 0.005 * k))
+    for h, w_, a in ((0.034, 0.030, 0.20), (0.043, 0.036, 0.24), (0.052, 0.032, 0.18)):       # the brow
+        for s_ in (1.0, -1.0):
+            groove([(s_ * -0.002 * k, eye[2] + (h - 0.001) * k), (s_ * w_ * 0.5 * k, eye[2] + (h + 0.002) * k), (s_ * w_ * k, eye[2] + (h - 0.002) * k)], 0.0010, a, both=False)
+    groove([(0.0050 * k, eye[2] + 0.012 * k), (0.0062 * k, eye[2] + 0.020 * k), (0.0052 * k, eye[2] + 0.027 * k)], 0.0010, 0.40)      # between the brows
+    nz = tip[2]
+    groove([(0.0175 * k, nz + 0.004 * k), (mw * 0.92 + 0.004 * k, nz - 0.012 * k), (mw + 0.007 * k, mz + 0.001 * k), (mw + 0.006 * k, mz - 0.010 * k)], 0.0014, 0.36)   # nose to mouth
+    rng = np.random.default_rng(11)
+    for _ in range(26):                                                     # sun spots
+        sx, sz, r_ = rng.uniform(-0.055, 0.055) * k, eye[2] + rng.uniform(-0.05, 0.065) * k, rng.uniform(0.0008, 0.0020) * k
+        tone((0.62, 0.40, 0.29), rng.uniform(0.12, 0.30) * face * gs(np.hypot(X - sx, Z - sz), 0.0, r_))
+    n = X.shape[0]
+    blot = np.kron(blur2(rng.random((n // 8, n // 8)), 2.0), np.ones((8, 8)))
+    blot = blur2((blot - blot.mean()) / max(blot.std(), 1e-6), 3.0)
+    tone(ruddy, 0.09 * face * np.clip(blot, 0, 2))
+
+
+def build_lashes(B):
+    """Eyelashes, from MakeHuman's own: a thin dark fringe on the upper lid, less on the
+    lower. Cut short on a man."""
+    f = B.sex == "f"
+    t, fresh = texture("lashes", 64, (0.13, 0.09, 0.08))
+    p = Part("Body_Lashes", B, material("angler_lashes_soft", t))
+    if fresh:
+        v = (np.arange(64) + 0.5) / 64
+        t.m[:] = (ss(1.0, 0.35, v)[:, None] * (0.72 + 0.28 * (np.arange(64) % 8 < 5)))
+    length = {"1": 0.85, "2": 0.45} if f else {"1": 0.50, "2": 0.22}
+    for s in ("l", "r"):
+        gs_ = ["helper-%s-eyelashes-%s" % (s, n) for n in ("1", "2")]
+        if B.v[B.base.groups[gs_[0]]][:, 2].mean() < B.v[B.base.groups[gs_[1]]][:, 2].mean():
+            gs_ = gs_[::-1]
+        eye = B.v[B.base.groups["helper-%s-eye" % s]].mean(0)
+        for g, n in zip(gs_, ("1", "2")):
+            ids = B.base.groups[g]
+            q = B.v[ids]
+            y0, y1 = q[:, 1].max(), q[:, 1].min()
+            d = np.linalg.norm(q - eye, axis=1)
+            u = (d - d.min()) / max(np.ptp(d), 1e-6)                 # 0 at the lid, 1 at the tips
+            near = q[np.argmin(np.where(u[None, :] < 0.35, np.linalg.norm(q[:, None] - q[None], axis=2), 9.0), axis=1)]
+            pts = near + (q - near) * length[n]
+            at = {int(i): j for j, i in enumerate(p.add(pts, HEAD_W))}
+            i0 = len(p.v) - len(pts)
+            index = {int(v_): i0 + j for j, v_ in enumerate(ids)}
+            for f_, g_ in zip(B.base.f, B.base.g):
+                if g_ == g:
+                    for quad in (f_, f_[::-1]):                       # (seen from both sides)
+                        p.f.append(tuple(index[i] for i in quad))
+                        p.fuv.append([((B.v[i][0] * 60.0) % 1.0, float(u[index[i] - i0]) * 0.96 + 0.02) for i in quad])
+    return p
 
 
 def build_skin(B, region):
@@ -2268,21 +2415,22 @@ def build_brows(B):
     p = Part("Body_Brows", B, material("angler_brows_%s_soft" % B.sex, t))
     H, k = B.head, B.k
     x0, x1 = 0.006 * k, 0.060 * k
-    zb = B.eye[2] + (0.0225 if f else 0.0205) * k
+    zb = B.eye[2] + (0.0260 if f else 0.0230) * k
+    tilt = 0.013 if B.old else 0.005 if f else 0.009             # (level brows: with their inner ends up everyone looked worried)
     us, vs = np.linspace(0, 1, 13), np.linspace(0, 1, 5)
-    pts = np.zeros((5, 13, 3))
-    uv = np.zeros((5, 13, 2))
-    for j, v in enumerate(vs):
-        for i, u in enumerate(us):
-            q, nr = H.front(x0 + (x1 - x0) * u, zb + (v - 0.5) * 0.024 * k)
-            pts[j, i] = q + nr * 0.0007
-            uv[j, i] = s.uv(u, v)
-    p.sheet(pts, uv, HEAD_W)
-    p.mirror()
+    for side in (1.0, -1.0):                                   # (each laid on its own side: the face is not quite even, and a mirrored one sank into the skin)
+        pts = np.zeros((5, 13, 3))
+        uv = np.zeros((5, 13, 2))
+        for j, v in enumerate(vs):
+            for i, u in enumerate(us):
+                q, nr = H.front(side * (x0 + (x1 - x0) * u), zb + ((v - 0.5) * (0.029 if B.old else 0.024) + tilt * (u - 0.45)) * k)
+                pts[j, i] = q + nr * 0.0014
+                uv[j, i] = s.uv(u, v)
+        p.sheet(pts, uv, HEAD_W, flip=side < 0)
     if fresh:
         U, V = s.A, s.C
-        arch = 0.44 + (0.20 if f else 0.10) * np.sin(math.pi * np.clip(U * 1.1, 0, 1) ** 0.9) - (0.14 if f else 0.02) * U
-        th = (0.19 if f else 0.27) * (1.0 - 0.60 * U ** 1.5) * (0.45 + 0.55 * ss(0.0, 0.22, U))
+        arch = 0.44 + (0.20 if f else 0.10) * np.sin(math.pi * np.clip(U * 1.1, 0, 1) ** 0.9) - (0.06 if f else 0.02) * U
+        th = (0.19 if f else 0.30) * (1.0 - 0.60 * U ** 1.5) * (0.45 + 0.55 * ss(0.0, 0.22, U))
         d = np.abs(V - arch) / np.maximum(th, 1e-3)
         rng = np.random.default_rng(5)
         hairs = blur1(rng.random((64, 256)), 0.7, 0)
@@ -2330,6 +2478,12 @@ def _beard(B, name, shape, thick, soft=False, seed=3):
         top, bot = mz - 0.010 * k, cz - 0.022
         chin = ss(1.0, 0.75, np.hypot(X / (mw + 0.008), (Z - (top + bot) / 2) / ((top - bot) / 2)))
         bars = ss(1.0, 0.6, np.abs(X - mw - 0.0045) / 0.0075) * ss(bot + 0.01, top - 0.004, Z) * ss(mz + 0.010 * k, mz + 0.002 * k, Z)
+        # a horseshoe: a bushy moustache hanging over the upper lip, and a bar down each side to the jaw
+        zb_ = (mz + nz) / 2 + 0.0012 * k - 0.006 * k * um ** 2
+        bush = ss(1.0, 0.72, np.abs(Z - zb_) / ((nz - mz) * 0.62)) * ss(mw + 0.017, mw + 0.013, X)
+        legs = ss(1.0, 0.72, np.abs(X - mw - 0.0035 - 0.003 * ss(mz, cz, Z)) / 0.0092) * ss(cz - 0.008, cz + 0.002, Z) * ss(mz + 0.010 * k, mz + 0.002 * k, Z)
+        if shape == "horseshoe":
+            return np.maximum(bush, legs) * (1.0 - lips * ss(mz + 0.004 * k, mz, Z)), Z
         return {"full": full, "stubble": full, "moustache": stache,
                 "goatee": np.maximum(np.maximum(stache, chin), bars)}[shape] * (1.0 - lips), Z
 
@@ -2337,6 +2491,8 @@ def _beard(B, name, shape, thick, soft=False, seed=3):
     cover, Zg = zones(P0)
     cover = blur2(cover, 1.0)
     low = ss(mz + 0.012 * k, cz, Zg)                               # fuller toward the chin
+    if shape == "horseshoe":
+        low = np.full_like(low, 0.75)
     m = 0.0009 if soft else 0.0015 + thick * cover * (0.45 + 0.55 * low)
     p.sheet(H.pt(AA, LL, m), s.uv((AA - a0) / (a1 - a0), LL), HEAD_W)
     if fresh:
@@ -2367,6 +2523,10 @@ def build_beard_stubble(B):
 
 def build_beard_moustache(B):
     return _beard(B, "Moustache", "moustache", 0.004)
+
+
+def build_beard_horseshoe(B):
+    return _beard(B, "Horseshoe", "horseshoe", 0.012, seed=9)
 
 
 def build_beard_goatee(B):
@@ -2413,77 +2573,138 @@ def _fish(strip, a, c, col, size=1.0):
     strip.paint(strip.line(a - 0.004 * size / strip.girth, c - 0.002 * size, a + 0.012 * size / strip.girth, c - 0.001 * size, 0.0016 * size), col=(0.62, 0.72, 0.52), fixed=True)
 
 
-def build_cap(B, back=False):
-    """A ball cap: six panels, a stiff front with a badge, a curved peak, a snap strap."""
-    t, fresh = texture("cap")
-    crown, brim = strips(t, fresh, dict(h=640, c0=-0.01, c1=0.17, girth=0.62), dict(h=384, c0=0.0, c1=1.0, girth=0.20))
-    p = Part("Hat_CapBack" if back else "Hat_Cap", B, material("angler_cap", t))
+def _dome(B, A, lat_e, m, turn, rows, high):
+    """A ball cap's crown as rings of points from its edge up: rising nearly straight off
+    the edge (most of all in front, where the panels are stiff), then rolling over to a
+    button a finger above the head. It fits the skull at the edge and stands clear above."""
     H, k = B.head, B.k
-    turn = 0.5 if back else 0.0
-    af = FRONT + turn
-    m = 0.015
-    lat_e = _edge(B, 0.052 if not back else 0.022, 0.016 if not back else 0.056, turn, m)
-    fr = lambda A: gs(wrap(A - af), 0.0, 0.115)
-    bump = lambda A, t: 0.011 * fr(A) * math.sin(math.pi * min(t * 1.15, 1.0)) ** 0.6 + 0.004 * ss(0.5, 1.0, t)
-    top = _crown(p, B, crown, lat_e, m, 0.16, bump=bump)
-    stud_c = top + np.array([0, 0, 0.0])
+    E = H.pt(A, lat_e(A), m)
+    d = np.abs(wrap(A - FRONT - turn))
+    front = ss(0.20, 0.05, d)
+    F = np.array([math.cos(TAU * (FRONT + turn)), math.sin(TAU * (FRONT + turn))])
+    top = np.array([B.head_c[0] + F[0] * 0.004, B.head_c[1] + F[1] * 0.004, B.head_top + (0.017 + high) * k])
+    p_out, p_up = 0.66 - 0.24 * front, 0.92 - 0.06 * front
+    out = []
+    for i in range(rows):
+        th = i / rows * math.pi / 2
+        out_k, up_k = math.cos(th) ** p_out, math.sin(th) ** p_up if i else 0.0 * A
+        q = np.empty_like(E)
+        q[:, :2] = top[:2] + (E[:, :2] - top[:2]) * out_k[:, None]
+        q[:, 2] = E[:, 2] + (top[2] - E[:, 2]) * up_k
+        r = q - H.c                                              # never inside the head, or the hair pressed under it
+        ln = np.linalg.norm(r, axis=1)
+        lat = np.arcsin(np.clip(r[:, 2] / ln, -1, 1))
+        a = (np.arctan2(r[:, 1], r[:, 0]) / TAU) % 1.0
+        q = H.c + r * (np.maximum(ln, H.radius(a, lat) + 0.0075) / ln)[:, None]
+        out.append(q)
+    return E, out, top
+
+
+CAP_TOP = 0.16                       # the crown strip's length, edge to button
+
+
+def build_cap(B, trucker=False, turn=0.0):
+    """A baseball cap: six panels fitted close round the head and stiff in front, and a
+    curved peak. trucker: a taller foam front, mesh behind, a snap strap and a flatter
+    peak. turn: worn backwards (0.5) or sideways. The cloth is laid on the cap's own
+    round, so its badge, seams and strap turn with it. The badge is the game's to pick
+    (AnglerLook.BADGES, drawn in tex/badges.png on the front panels)."""
+    name = "trucker" if trucker else "cap"
+    t, fresh = texture(name)
+    crown, brim = strips(t, fresh, dict(h=640, c0=-0.01, c1=0.17, girth=0.60), dict(h=384, c0=0.0, c1=1.0, girth=0.20))
+    p = Part("Hat_" + name.capitalize() + {0.0: "", 0.5: "Back"}.get(turn, "Side"), B, material("angler_" + name, t))
+    H, k = B.head, B.k
+    n = 72
+    L = cols(n)                                                             # round the cap, its front at FRONT
+    A = L + turn                                                            # round the head
+    m = 0.0085
+    if turn == 0.5:
+        lat_e = _edge(B, 0.040, 0.004, 0.0, m)
+    elif turn == 0.0:
+        lat_e = _edge(B, 0.047, 0.000, 0.0, m)
+    else:
+        lat_e = _edge(B, 0.046, 0.006, 0.0, m)
+    E, rings, top = _dome(B, A, lat_e, m, turn, 18, 0.007 if trucker else 0.0)
+    out = np.stack([np.cos(TAU * A), np.sin(TAU * A), 0 * A], axis=1)
+    under = [E - out * 0.004 + np.array([0, 0, 0.010]), E - out * 0.0035, E - out * 0.0015 - np.array([0, 0, 0.0016])]     # the sweatband, turned in
+    pts = np.array(under + rings)
+    cu = [-0.010, -0.007, -0.003] + [CAP_TOP * i / len(rings) for i in range(len(rings))]
+    Auv = np.append(L, 1.0)
+    ids = p.sheet(pts, np.array([crown.uv(Auv, np.full(n + 1, c)) for c in cu]), HEAD_W, loop=True)
+    p.fan(ids[-1], top, crown.uv(0.02, 0.165)[()], HEAD_W)
     ang = TAU * np.arange(10) / 10                                         # the button on top
-    ring = lambda r, h: stud_c + np.array([0, 0, h]) + r * np.stack([np.cos(ang), np.sin(ang), 0 * ang], axis=1)
-    ids = p.sheet(np.array([ring(0.010, -0.001), ring(0.010, 0.003), ring(0.006, 0.005)]),
+    ring = lambda r, h: top + np.array([0, 0, h]) + r * np.stack([np.cos(ang), np.sin(ang), 0 * ang], axis=1)
+    ids = p.sheet(np.array([ring(0.0085, -0.002), ring(0.0085, 0.0025), ring(0.005, 0.0045)]),
                   np.broadcast_to(crown.uv(0.02, 0.165)[()], (3, 11, 2)), HEAD_W, loop=True)
-    p.fan(ids[-1], stud_c + np.array([0, 0, 0.005]), crown.uv(0.02, 0.165)[()], HEAD_W)
-    # the peak: a curved board out from the front of the edge
+    p.fan(ids[-1], top + np.array([0, 0, 0.0045]), crown.uv(0.02, 0.165)[()], HEAD_W)
+    # the peak: a board out from the front of the edge, bent down at its sides
+    af = FRONT + turn
     F = np.array([math.cos(TAU * af), math.sin(TAU * af), 0.0])
-    half = 0.158
-    US = np.linspace(-1.0, 1.0, 25)
+    half = 0.168
+    length, arch, tilt = (0.070 * k, 0.012, 0.16) if trucker else (0.068 * k, 0.021, 0.24)
+    US = np.linspace(-1.0, 1.0, 29)
     VS = [0.0, 0.12, 0.3, 0.5, 0.7, 0.86, 0.95, 1.0]
     rows = []
     for u in US:
         a = af + u * half
         e = H.pt(np.array([a]), lat_e(np.array([a])), m - 0.001)[0]
-        length = 0.082 * k * (1.0 - u * u) ** 0.52
+        reach = length * (1.0 - abs(u) ** 2.6) ** 0.62
 
-        def at(v, under):
-            q = e + F * length * v
-            q[2] -= 0.20 * length * v + 0.016 * (u * u) * v + 0.006 * v * v + (0.0045 if under else 0.0)
+        def at(v, under_):
+            q = e + F * reach * v
+            q[2] -= tilt * reach * v + arch * u * u * ss(0.0, 1.0, v) - 0.004 * math.sin(math.pi * v) * (1 - u * u) + (0.0035 if under_ else 0.0)
             return q
-        row = [at(v, True) for v in VS] + [at(1.0, False) + F * 0.0015 + np.array([0, 0, -0.002])] + [at(v, False) for v in reversed(VS)]
-        rows.append(row)
-    nv = len(VS)
+        rows.append([at(v, True) for v in VS] + [at(1.0, False) + F * 0.0012 + np.array([0, 0, -0.0017])] + [at(v, False) for v in reversed(VS)])
     cu = [0.5 + 0.5 * v for v in VS] + [1.0] + [0.5 * v for v in reversed(VS)]    # strip: top 0..0.5, underside 0.5..1
     uv = np.array([[brim.uv((u + 1) / 2, c) for c in cu] for u in US])
-    p.sheet(np.array(rows), uv, HEAD_W, flip=back)
-    # the strap across the opening at the back
-    ab = af + 0.5
-    head_sheet(p, H, crown, lat_e, [(0.0, m - 0.003, -0.008), (0.05, m - 0.003, -0.002)], 10, a0=ab - 0.06, a1=ab + 0.06)
+    p.sheet(np.array(rows), uv, HEAD_W)
+    if trucker:                                                             # the snap strap across the opening at the back
+        s_ = np.linspace(-0.066, 0.066, 11)
+        Ls = FRONT + 0.5 + s_
+        lo = lat_e(Ls + turn)
+        z = np.array([0, 0, 1.0])
+        e = H.pt(Ls + turn, lo, m - 0.0015)
+        p.sheet(np.array([e + z * h for h in (0.001, 0.010)]), np.array([crown.uv(Ls % 1.0, np.full(11, c)) for c in (-0.008, -0.002)]), HEAD_W)
     if fresh:
-        Ar = crown.A
-        crown.shade(lambda A, C: 1.0 - 0.06 * (gs(wrap(A - FRONT - 0.25), 0, 0.06) + gs(wrap(A - FRONT + 0.25), 0, 0.06)))
-        panel = ss(0.172, 0.166, np.abs(wrap(Ar - FRONT))) * ss(0.0, 0.004, crown.C) * ss(0.118, 0.112, crown.C)
-        crown.paint(panel, col=CREAM, fixed=True)                            # the pale front panels
+        d = np.abs(wrap(crown.A - FRONT))
+        if trucker:
+            foam = ss(0.170, 0.166, d) * ss(0.0, 0.003, crown.C)
+            holes = np.hypot((crown.da(0.0) % 0.0052) - 0.0026, (crown.C % 0.0052) - 0.0026)
+            crown.paint((1 - foam) * crown.band(0.008, 0.150) * ss(0.0019, 0.0012, holes), k=0.45)      # the mesh
+            crown.paint(foam, col=CREAM, fixed=True)
+            for s_ in (0.168, -0.168):
+                crown.seam(FRONT + s_, 0.0, FRONT + s_, CAP_TOP, k=0.55, w=0.0022)
         for i in range(6):
-            a = FRONT + i / 6.0 + 1 / 12.0
-            crown.seam(a, 0.0, a, 0.17, k=0.74, stitch=True)
-            crown.paint(crown.disc(a + 1 / 12.0 if i % 3 else a - 1 / 12.0, 0.105, 0.0028), col=DARK, fixed=True)    # eyelets
-        crown.paint(crown.line(FRONT, 0.0, FRONT, 0.17, 0.0014), k=0.86)
-        crown.paint(crown.band(-0.01, 0.006), k=0.80)                        # sweatband edge
-        _fish(crown, FRONT, 0.058, (0.20, 0.36, 0.24), 1.25)
-        opening = ss(1.0, 0.94, np.hypot(crown.da(FRONT + 0.5) / 0.036, (crown.C - 0.0) / 0.034))
-        crown.paint(opening, cut=True)
-        crown.paint(ss(1.35, 1.0, np.hypot(crown.da(FRONT + 0.5) / 0.036, crown.C / 0.034)) * (1 - opening), k=0.80)
-        crown.paint(crown.band(-0.01, -0.0005) * (np.abs(crown.da(FRONT + 0.5)) < 0.05), col=DARK, fixed=True)   # the strap
+            a = FRONT + i / 6.0
+            if trucker and i in (1, 5):
+                continue
+            crown.seam(a, 0.0, a, 0.17, k=0.66, w=0.0018, stitch=True)
+            if not trucker:
+                crown.paint(crown.disc(a + 1 / 12.0, 0.108, 0.0030), k=0.45)        # eyelets
+                crown.paint(crown.disc(a + 1 / 12.0, 0.108, 0.0013), k=0.35)
+        crown.paint(crown.band(-0.01, -0.001), k=0.62)                       # the sweatband
+        crown.paint(crown.line(0.0, 0.006, 1.0, 0.006, 0.0012, 0.0006), k=0.74)
+        if trucker:
+            r_ = np.hypot(crown.da(FRONT + 0.5) / 0.037, crown.C / 0.036)
+            crown.paint(ss(1.30, 1.0, r_), k=0.75)
+            strap = crown.band(-0.01, -0.0005) * (np.abs(crown.da(FRONT + 0.5)) < 0.046)
+            crown.paint(ss(1.0, 0.94, r_) * (crown.C > -0.0005), cut=True)
+            crown.paint(strap, col=DARK, fixed=True)
         crown.paint(crown.disc(0.02, 0.165, 0.012), k=0.86)
-        top_s = brim.band(0.0, 0.5)
-        brim.paint(brim.band(0.5, 1.0), k=0.62)                              # the underside
-        for c in (0.10, 0.22, 0.34, 0.44):
-            brim.paint(brim.line(0.0, c, 1.0, c, 0.0012, 0.0006, dash=(0.02, 0.012)), k=0.82)
+        brim.paint(brim.band(0.5, 1.0), k=0.60)                              # the underside
+        for c in (0.07, 0.14, 0.21, 0.28, 0.35, 0.42):
+            brim.paint(brim.line(0.0, c, 1.0, c, 0.0016, 0.0008), k=0.80)
         t.weave(0.03, 3)
         t.grain(0.05, 3)
     return p
 
 
-def build_cap_back(B):
-    return build_cap(B, back=True)
+def _worn(trucker, turn):
+    return lambda B: build_cap(B, trucker, turn)
+
+
+CAPS = {"Cap": _worn(False, 0.0), "CapBack": _worn(False, 0.5), "CapSide": _worn(False, 0.19),
+        "Trucker": _worn(True, 0.0), "TruckerBack": _worn(True, 0.5), "TruckerSide": _worn(True, 0.19)}
 
 
 def _brim_all_round(p, B, strip, lat_e, m, width, drop, n=72, wave=0.0, thick=0.004):
@@ -2686,18 +2907,55 @@ def under(build):
 
 PARTS = [
     lambda B: build_skin(B, "Head"), lambda B: build_skin(B, "Torso"), lambda B: build_skin(B, "Arms"),
-    lambda B: build_skin(B, "Forearms"), lambda B: build_skin(B, "Hands"), lambda B: build_skin(B, "Legs"), build_eyes, build_brows,
+    lambda B: build_skin(B, "Forearms"), lambda B: build_skin(B, "Hands"), lambda B: build_skin(B, "Legs"), build_eyes, build_brows, build_lashes,
     build_hair_short, build_hair_medium, build_hair_long, build_hair_ponytail, build_hair_bun,
     lambda B: build_hair_short(B, True), lambda B: build_hair_medium(B, True), lambda B: build_hair_long(B, True),
     lambda B: build_hair_ponytail(B, True), lambda B: build_hair_bun(B, True),
-    build_beard_stubble, build_beard_moustache, build_beard_goatee, build_beard_full,
-    build_cap, build_cap_back, build_bucket, build_beanie,
+    build_beard_stubble, build_beard_moustache, build_beard_horseshoe, build_beard_goatee, build_beard_full,
+    CAPS["Cap"], CAPS["CapBack"], CAPS["CapSide"], CAPS["Trucker"], CAPS["TruckerBack"], CAPS["TruckerSide"], build_bucket, build_beanie,
     under(build_tank), under(build_tee), under(build_longsleeve), under(build_flannel),
     build_vest, build_jacket,
     build_pants, build_shorts, build_waders, build_overalls,
     build_boots,
 ]
 
+# An owner's file holds only a head: his face, and the hair, beard and hat he wears. The
+# game hangs it on the body of his build (AnglerModel).
+OWNER_HEADS = {
+    "bruce": ("m_normal", [lambda B: build_hair_short(B), lambda B: build_hair_short(B, True), build_beard_goatee, CAPS["Cap"]]),
+    "harry": ("m_thin", [lambda B: build_hair_medium(B), lambda B: build_hair_medium(B, True), build_beard_horseshoe, CAPS["Cap"]]),
+    "ralph": ("m_normal", [lambda B: build_hair_short(B)]),
+}
+
+
+def main_owners(names=None):
+    arm, rest = find_rig()
+    base = core.Base()
+    build_all = [build_hair_short, build_hair_medium, build_beard_horseshoe, build_beard_goatee, CAPS["Cap"]]
+    B0 = Body(base, "m_normal", rest)                      # the shared textures are painted off the usual body, as in main()
+    coll = collection("Owner_paint")
+    for f in build_all:
+        f(B0).build(arm, coll)
+    for o in list(coll.objects):
+        o.name += ".paint"
+    for name in names or OWNER_HEADS:
+        key, extra = OWNER_HEADS[name]
+        B = Body(base, key, rest, name)
+        _RASTER.clear()
+        coll = collection("Owner_" + name)
+        obs = [f(B).build(arm, coll) for f in [lambda B: build_skin(B, "Head"), build_eyes, build_brows, build_lashes] + extra]
+        for o in obs:
+            o.name = o.name.split(".")[0]
+        export([arm] + obs, os.path.join(OUT, "face_%s.glb" % name))
+        for o in obs:
+            o.name = "%s.%s" % (o.name, name)
+    for n in ("skin_old", "beard_horseshoe"):
+        TEXES[n].save(os.path.join(OUT, "tex"))
+
+
 if __name__ == "__main__" or globals().get("RUN", False):
     _args = [a for a in sys.argv[1:] if a in ORDER]
-    main(_args or None, globals().get("EXPORT", True))
+    if "owners" in sys.argv[1:]:
+        main_owners([a for a in sys.argv[1:] if a in OWNER_HEADS])
+    else:
+        main(_args or None, globals().get("EXPORT", True))

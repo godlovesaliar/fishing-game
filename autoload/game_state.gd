@@ -70,6 +70,7 @@ var owned_reels: Array[StringName] = []
 var rod_reels: Dictionary = {}   # rod id -> reel id
 var gear: Dictionary = {&"tent": 1}   # gear id -> count (1 for owned items, packs for leaders)
 var worn: Dictionary = {}             # slot ("back", "torso", "waist", "legs") -> gear id (see Wear)
+var gear_wear: Dictionary = {}        # gear id -> 0 new .. 1 worn out (the seine net)
 var headlamp_on := true    # the headlamp lights up at night when you own one
 var use_leader := false               # tie on a wire leader (uses one when the lure is lost)
 ## Line on the reel (Booker's design, 2026-12-13): each reel and line holds so much
@@ -302,15 +303,41 @@ func has_gear(id: StringName) -> bool:
 	return int(gear.get(id, 0)) > 0
 
 
+func gear_count(id: StringName) -> int:
+	return int(gear.get(id, 0))
+
+
+## All you can own of a thing: the shop won't sell you another. (A net past half worn can
+## be replaced early.)
+func gear_full(id: StringName) -> bool:
+	var g: GearData = DB.gear.get(id)
+	if g == null or g.consumable:
+		return false
+	return gear_count(id) >= g.max_owned and float(gear_wear.get(id, 0.0)) < 0.5
+
+
+## Wears a thing by `amount`; at 1 it's done for, and gone. Returns true when that happens.
+func wear_gear(id: StringName, amount: float) -> bool:
+	var w := float(gear_wear.get(id, 0.0)) + amount
+	if w < 0.999:
+		gear_wear[id] = w
+		return false
+	gear_wear.erase(id)
+	gear.erase(id)
+	equipment_changed.emit()
+	return true
+
+
 func leader_on() -> bool:
 	return use_leader and has_gear(&"wire_leader")
 
 
 func buy_gear(id: StringName) -> bool:
 	var g: GearData = DB.gear.get(id)
-	if g == null or (not g.consumable and has_gear(id)) or not spend(g.price):
+	if g == null or gear_full(id) or not spend(g.price):
 		return false
-	gear[id] = int(gear.get(id, 0)) + g.pack_count
+	gear[id] = gear_count(id) + g.pack_count if g.consumable else mini(gear_count(id) + 1, g.max_owned)
+	gear_wear.erase(id)   # (a new one in place of the worn one)
 	if id == &"wire_leader":
 		use_leader = true
 	if Wear.slot_of(id) != "" and not worn.has(Wear.slot_of(id)):
@@ -536,6 +563,7 @@ func save_game() -> void:
 		"owned_reels": owned_reels.map(func(x): return String(x)),
 		"rod_reels": _keys_to_str(rod_reels),
 		"gear": _keys_to_str(gear),
+		"gear_wear": _keys_to_str(gear_wear),
 		"use_leader": use_leader,
 		"worn": _keys_to_str(worn),
 		"headlamp_on": headlamp_on,
@@ -612,6 +640,7 @@ func load_game() -> bool:
 	gear = _keys_to_sn(data.get("gear", {"tent": 1}), false)
 	for k in gear:
 		gear[k] = int(gear[k])
+	gear_wear = _keys_to_sn(data.get("gear_wear", {}), false)
 	use_leader = bool(data.get("use_leader", false))
 	worn.clear()
 	for slot in data.get("worn", {}):

@@ -699,7 +699,7 @@ def main():
                         return True
         return False
     place("church", 3, 4, (770, 1430))
-    place("house", 2, 2, (850, 1375))
+    # (the house just east of the church is the Johnsons' foundation now, a "# spot" in the map: 2026-12-21)
     place("house", 2, 2, (690, 1475))
     place("house", 2, 2, (905, 1335))
 

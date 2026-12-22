@@ -14,7 +14,8 @@ const BAY := 1.30
 const WALL_AT := Vector3(-0.375, -0.336, -0.80)
 const WALL_SIZE := 1.2
 const REGISTER_AT := Vector3(0.80, 0.0, 0.20)
-const KEEP_AT := Vector3(0.82, -1.02, -0.16)
+const KEEP_AT := Vector3(0.74, -1.17, -0.22)   # low enough that the whole head, hat and all, is in the picture
+const CHIN_UP := 16.0          # degrees: looking up at you, so the brim doesn't hide the face
 const CAM_WALL := [Vector3(0.06, 1.14, 1.60), Vector3(0.06, 0.185, -0.30)]
 const CAM_PAY := [Vector3(0.40, 1.02, 1.42), Vector3(0.40, 0.20, -0.05)]
 const FLY := 0.42
@@ -23,16 +24,22 @@ const SPOT_X := [-0.66, -0.515, -0.37, -0.225, -0.08, 0.065, 0.21, 0.355]
 const SPOT_Z := 0.34
 const ROD_Z := 0.075
 ## The shopkeep (a placeholder look: any of AnglerLook's rows).
-const KEEP_LOOK := {"body": "m", "build": "heavy", "skin": "Fair", "hair": "Short", "hair_color": "Gray",
-	"beard": "Full", "hat": "Cap", "hat_color": "Khaki", "top": "Flannel", "top_color": "Green",
+const KEEP_LOOK := {"face": "bruce", "body": "m", "build": "normal", "skin": "Fair", "hair": "Short", "hair_color": "Gray",
+	"beard": "Goatee", "hat": "Cap", "hat_color": "Khaki", "top": "Flannel", "top_color": "Blue",
 	"vest": "", "jacket": "", "bottom": "Overalls", "bottom_color": "Duck"}
 ## Harry, who runs Glen Charlie Baits in the 'Gwam's boathouse (Booker 2026-12-20): skinny,
-## glasses (added in _glasses), shaggy gray-white hair, a goatee, camo tee and a ball cap.
-const HARRY_LOOK := {"body": "m", "build": "thin", "skin": "Fair", "hair": "Medium", "hair_color": "Gray",
-	"beard": "Goatee", "hat": "Cap", "hat_color": "Khaki", "top": "Tee", "top_color": "Camo",
+## glasses (added in _glasses), shaggy gray-white hair, a brushy horseshoe moustache, camo tee and a camo ball cap.
+const HARRY_LOOK := {"face": "harry", "body": "m", "build": "thin", "skin": "Fair", "hair": "Medium", "hair_color": "Gray",
+	"beard": "Horseshoe", "hat": "Cap", "hat_color": "Camo", "top": "Tee", "top_color": "Camo",
 	"vest": "", "jacket": "", "bottom": "Pants", "bottom_color": "Jeans"}
-const GLASSES_Y := 0.075        # above the head bone, in the rig's metres
-const GLASSES_Z := 0.143        # in front of it
+## Ralph, Harry's brother, at Long Pond (Booker 2026-12-21): short hair, clean shaven, no hat or
+## glasses, a gray long sleeve with New Hampshire on it (_shirt_print).
+const RALPH_LOOK := {"face": "ralph", "body": "m", "build": "normal", "skin": "Fair", "hair": "Short", "hair_color": "Gray",
+	"beard": "", "hat": "", "top": "LongSleeve", "top_color": "Gray",
+	"vest": "", "jacket": "", "bottom": "Pants", "bottom_color": "Jeans"}
+const RALPH_AT := Vector3(0.52, -1.13, -0.22)   # out from behind the register, so his shirt shows
+const PRINT_SIZE := 0.25     # metres across (tools/gen_ralph_shirt.py draws it)
+const PRINT_Y := 1.325       # its middle, metres off the floor on the standing model
 ## The boathouse is a different room: whitewashed boards, a blue-gray counter, cooler light.
 const BOATHOUSE_WALL := Color(0.70, 0.82, 0.86)
 const BOATHOUSE_COUNTER := Color(0.55, 0.66, 0.78)
@@ -141,10 +148,16 @@ func setup(px: Vector2) -> void:
 	keep.position = KEEP_AT
 	_vp.add_child(keep)
 	keep.remove_from_group("angler")     # (your own new clothes don't go on the shopkeep)
-	keep.restyle(AnglerLook.complete(HARRY_LOOK if boathouse else KEEP_LOOK))
-	if boathouse:
+	var ralph := GameState.map_id == Story.LONG_POND
+	keep.restyle(AnglerLook.complete((RALPH_LOOK if ralph else HARRY_LOOK) if boathouse else KEEP_LOOK))
+	if ralph:
+		keep.position = RALPH_AT
+		_shirt_print(keep)
+	elif boathouse:
 		_glasses(keep)
+	if boathouse:
 		_rental_sign()
+	_chin_up(keep)
 	keep.play("idle", 0.0)
 	if keep.rod:
 		for m in keep.rod.find_children("*", "VisualInstance3D", true, false):
@@ -179,27 +192,72 @@ func _solid(parent: Node3D, mesh: Mesh, at: Vector3, col: Color, rough := 0.8) -
 	return mi
 
 
-## Wire glasses on the keeper's head (the rig has no face, so they sit where the eyes would).
+## Tips the head back in the standing clip (this angler's own copy of it).
+func _chin_up(who: Node3D) -> void:
+	var a: Animation = who.anim.get_animation("a/idle")
+	var turn := Quaternion(Vector3.RIGHT, deg_to_rad(-CHIN_UP))
+	for i in a.get_track_count():
+		if a.track_get_type(i) == Animation.TYPE_ROTATION_3D and String(a.track_get_path(i)).ends_with("mixamorig_Head"):
+			for k in a.track_get_key_count(i):
+				a.track_set_key_value(i, k, (a.track_get_key_value(i, k) as Quaternion) * turn)
+
+
+## The print on Ralph's shirt: his own copy of the shirt's mesh, with where each point falls
+## on the picture worked out from the front.
+func _shirt_print(who: Node3D) -> void:
+	var mi: MeshInstance3D = who.model.parts["Top_LongSleeve"]
+	var a := mi.mesh.surface_get_arrays(0)
+	var at: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var out: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+	var place := PackedFloat32Array()
+	for i in at.size():
+		place.append_array([at[i].x / PRINT_SIZE + 0.5, (PRINT_Y - at[i].y) / PRINT_SIZE + 0.5, 1.0 if out[i].z > 0.0 else 0.0])
+	a[Mesh.ARRAY_CUSTOM0] = place
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	mi.mesh = m
+	var mat := mi.material_override as ShaderMaterial
+	mat.set_shader_parameter("print_tex", load("res://assets/models/angler/tex/shirt_ralph.png"))
+	mat.set_shader_parameter("print_on", 1.0)
+
+
+## Wire glasses on the keeper's head, measured off this face: a ring round each eye.
 func _glasses(who: Node3D) -> void:
 	var sk: Skeleton3D = who.skeleton
-	var head := BoneAttachment3D.new()
-	head.bone_name = "mixamorig_Head"
-	sk.add_child(head)
+	var mount := BoneAttachment3D.new()
+	mount.bone_name = "mixamorig_Head"
+	sk.add_child(mount)
+	var head := Node3D.new()      # (the head is bigger than life: AnglerStyle)
+	head.scale = AnglerStyle.of(mount.bone_name)
+	mount.add_child(head)
 	var frame := Color(0.12, 0.11, 0.10)
+	# the eye on one side, in the head's own frame: its middle, and how far forward it comes
+	var into: Transform3D = who.model.life_rest(mount.bone_name).affine_inverse()
+	var mid := Vector3.ZERO
+	var n := 0
+	var front := -INF
+	for v in (who.model.parts["Body_Eyes"] as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		var q: Vector3 = into * v
+		if q.x > 0.0:
+			mid += q
+			n += 1
+			front = maxf(front, q.z)
+	mid /= maxi(n, 1)
+	var z := front + 0.014
 	for side in [-1, 1]:
 		var ring := TorusMesh.new()
-		ring.inner_radius = 0.020
-		ring.outer_radius = 0.026
+		ring.inner_radius = 0.0225
+		ring.outer_radius = 0.0265
 		ring.rings = 16
 		ring.ring_segments = 6
-		var r := _solid(head, ring, Vector3(side * 0.036, GLASSES_Y, GLASSES_Z), frame, 0.4)
+		var r := _solid(head, ring, Vector3(side * mid.x, mid.y - 0.002, z), frame, 0.4)
 		r.rotation.x = PI / 2
 		var arm := BoxMesh.new()
 		arm.size = Vector3(0.007, 0.007, 0.13)
-		_solid(head, arm, Vector3(side * 0.064, GLASSES_Y + 0.004, GLASSES_Z - 0.065), frame, 0.4)
+		_solid(head, arm, Vector3(side * (mid.x + 0.028), mid.y + 0.004, z - 0.065), frame, 0.4)
 	var bridge := BoxMesh.new()
-	bridge.size = Vector3(0.020, 0.007, 0.007)
-	_solid(head, bridge, Vector3(0, GLASSES_Y + 0.006, GLASSES_Z), frame, 0.4)
+	bridge.size = Vector3(maxf(mid.x * 2.0 - 0.046, 0.008), 0.006, 0.006)
+	_solid(head, bridge, Vector3(0, mid.y + 0.006, z), frame, 0.4)
 
 
 ## Boathouse things on the plain wall left of the first bay: a life ring and crossed oars.

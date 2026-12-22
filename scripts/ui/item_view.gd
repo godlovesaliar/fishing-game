@@ -315,6 +315,10 @@ static func _gear(n: Node3D, g: GearData) -> void:
 			_add(n, pm, Vector3.ZERO, Color(0.24, 0.4, 0.28), Vector3.ONE, Vector3(0, PI / 2, 0))
 		"sleeping_bag":
 			_add(n, _cyl(0.25, 0.25, 0.9), Vector3.ZERO, Color(0.3, 0.4, 0.6), Vector3.ONE, Vector3(0, 0, PI / 2))
+		"seine":
+			n.add_child(BaitGear.seine_rolled())
+		"minnow_trap":
+			n.add_child(BaitGear.minnow_trap())
 		"cooler":
 			_add(n, _box(Vector3(0.9, 0.5, 0.5)), Vector3.ZERO, Color(0.8, 0.25, 0.2))
 			_add(n, _box(Vector3(0.92, 0.1, 0.52)), Vector3(0, 0.3, 0), Color(0.92, 0.92, 0.9))

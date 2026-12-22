@@ -17,7 +17,6 @@
 # line dirt 1.9 -21.43,107.14 50.00,115.71
 # line trail 0.9 67.50,138.50 67.02,138.50
 # prop church 86.50,201.00 -0.60
-# prop house 99.00,194.00 -0.60
 # prop house 79.00,209.00 -0.60
 # prop house 110.00,192.00 -0.60
 # line trail 0.9 70.50,146.50 73.60,146.30 76.50,145.80
@@ -104,8 +103,10 @@
 # spot foundation 79.00,151.60 0.2 1
 # spot foundation 82.60,163.20 -0.3
 # spot foundation 90.60,165.20 0.15
+# spot foundation 98.40,192.40 0.64
 # spot mailbox 82.40,152.60 0.6
 # spot mailbox 90.40,162.60 0.4
+# spot mailbox 98.80,194.70 0.64
 # spot trailer 131.60,167.40 0.25
 # spot survey 155.00,82.00 0
 # spot hideout 163.60,97.20 0.6
@@ -116,6 +117,7 @@
 # spot eviction 92.40,161.20 -0.2
 # spot eviction 135.80,166.30 0.4
 # spot eviction 77.40,146.80 0.1
+# spot eviction 102.00,191.60 0.64
 # spot jonboat 101.50,178.50 0.7
 # spot bus_stop 113.20,182.40 -0.6
 # spot truck_wreck 36.50,110.60 0.4
@@ -309,11 +311,11 @@ TTTTTT.TT....T..v11gh2222hhh2h2hhh2h2hghhhh212l.T.TT.Th223333333333222gsssssssss
 TT.T,TTTTT.TTTT.1h1hgg2hhgohh2hghhhggh2ohhh212v...T..g223333333333222gssssssssssssssssCssCsssssTTTTTTTT,T.TT...====..T.===..TTTT.TTTTT.TT,TTTTTTTTTTTT.TTTTT..TTTTTTTTTTTTT...TTT
 TTTTTTT.TTTT,TTTT11hhho2goohh2h22ghhh2hh2hx11q...TThh22333333333322ggssssssssssssCssCssCsssssssss.T.TTTTTTT..====...T...===..TTTTTTTTTTTTT.TT.,TTT.TTT,TT,TTTTTTTTTTT,TT..,TTTTTT
 T,,TTTTTTT.T.TT..vhg2hgxh2h22g2h2h2222hhh2h1x1TT.Th222333333333322gsssCsssssssssssssssssssssssCss^^T^^^^^uuu====u.TT.T...===.TTTTTTTTTTTTT.TTTTT..TTT.T.TT.TTTT..TTTTTTTTTTTTTTTT
-TTTTTT.TTTTT,TT.Tq11hhhh2h2hhhhhhhxg2h2hhh111TT..Th22333333333322gsCssssssssssssssssssssssssssss^^T^^^^^uu====uuuTTTTTTT.===..TTT.,T.T,TTTTT.TTTTTTTTTTT.T.TTTTTTTT..TTTTTT.,TTTT
-T,TTTT,TT.T,TTTT.Tq1hh2oh2hhhhh2hhhhhghhx2h11.T.Tg2233333333333322gghgssssssssKssssssssssssssss^^^^T^^uuu====XXu^TTTTTT...===..T.TTTTTTTTTT..TTTTTTTTTTTT,.TTTTTTTT.TT.TT,.,TTTTT
-TTT,T,TTTTT,TTTTTT111hg2ggho2hhhhhgh2x2hhhh1v.T..ho23333333333322222hgsssssCsssssssssssssssss^^^T^^^^uuu====uXX^^TTTTTTTT.===..TT.,T..TTTTTTTTTTT..TTT.T.TTTTTT.TTTT,TTTT,TTT,.TT
-T.TTTTTTTTTTTTTTT.111h2h2hhh2og222hhh2h2hh11lTT..g223333333322222gggssssssssssssssssssssCsCs^^^^^^XXuu=====uu^^^^TTTTTTTT..===..TTTTTTT..TTT.TT,.TTTTTTTTTTTTTTT,TTTTTTT,,TTTTTTT
-TTT,TTTTTTTTTTTTT.vxh2hhh2hhhghh2ghh2hghh2ho1.T..h2233333332222hgssssssssssssssssssssssssCs^^^^^^^XXu====uuu^^^^TTT.TTTTTT..===.TTTTTT,T.TTTTTT,TTTTTTTTTTT.TTTTTT,TTTT.T,TT.TTTT
+TTTTTT.TTTTT,TT.Tq11hhhh2h2hhhhhhhxg2h2hhh111TT..Th22333333333322gsCssssssssssssssssssssssssssssuuTuuu^^uu====uuuTTTTTTT.===..TTT.,T.T,TTTTT.TTTTTTTTTTT.T.TTTTTTTT..TTTTTT.,TTTT
+T,TTTT,TT.T,TTTT.Tq1hh2oh2hhhhh2hhhhhghhx2h11.T.Tg2233333333333322gghgssssssssKssssssssssssssssuuuuTuuuuu====XXu^TTTTTT...===..T.TTTTTTTTTT..TTTTTTTTTTTT,.TTTTTTTT.TT.TT,.,TTTTT
+TTT,T,TTTTT,TTTTTT111hg2ggho2hhhhhgh2x2hhhh1v.T..ho23333333333322222hgsssssCsssssssssssssssss^^uTuuuuuuu====uXX^^TTTTTTTT.===..TT.,T..TTTTTTTTTTT..TTT.T.TTTTTT.TTTT,TTTT,TTT,.TT
+T.TTTTTTTTTTTTTTT.111h2h2hhh2og222hhh2h2hh11lTT..g223333333322222gggssssssssssssssssssssCsCs^^^uuuuuuu=====uu^^^^TTTTTTTT..===..TTTTTTT..TTT.TT,.TTTTTTTTTTTTTTT,TTTTTTT,,TTTTTTT
+TTT,TTTTTTTTTTTTT.vxh2hhh2hhhghh2ghh2hghh2ho1.T..h2233333332222hgssssssssssssssssssssssssCs^^^^uuuuuu====uuu^^^^TTT.TTTTTT..===.TTTTTT,T.TTTTTT,TTTTTTTTTTT.TTTTTT,TTTT.T,TT.TTTT
 TTTTTTTTT.TTT.,.TT1h1hhhxgghhh222hhh2g2hhhh1...Tsg2233333222gghTTsssssssssCssssssssssCsss^^^^^T^^uuu====uuu^^^^^^.T.,TTTTTT.===..T.TTTT..TT.TT.TTTTT,TTTT,.TTTTTTTTTTTTTTTTTTTTTT
 TT.TTTT,TTT,TTTTTTqh1h2hghhg222h2hhhhhhhhhg1TTT.sh2233332o2gT.TTTsssssssssssssssssssssss^^^^^T^^uu====uuu^^^^^^^^TTT.TTTTT...===..TT.TTT.TTTT,TT,TT.T,TTTTTT.TTTTT.T.TTT,TT.TTTTT
 TT.TTTTT,TTTTT.TTT.l11h2hxh22ggh2hh222hgh11v..T.pg2233222hgT.T.T,ssCssssCssssssssCssCss^^^^^^^uuu====uuu^^^^^^^^T..TT,TTTTTT..===.TT.TTT,T,TTTT.TTTTT.TTT.TTTT.TTTTTTTTTTTTTTTTTT

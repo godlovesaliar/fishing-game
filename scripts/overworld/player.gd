@@ -42,6 +42,8 @@ var busy_t := 0.0
 ## returns {label, ...} or {}; `world_do` does it. Set by main (HomeBase).
 var world_action: Callable
 var world_do: Callable
+## The same from the boat (marking a rock on Long Pond's chart), ahead of stepping ashore.
+var boat_action: Callable
 ## Walking up to something on your own (to chop a tree, pick a thing up): the spot to
 ## stop on (map px) and what to do on arrival. Any stick input takes back control.
 var _approach := Vector2.INF
@@ -72,6 +74,9 @@ var set_down_barrel: Callable   # (old hook, unused now: cart_square does it)
 ## Story mode's truck: Square while carrying the canoe by the truck puts it in the bed.
 ## Returns true when it did (set by main).
 var load_canoe: Callable
+## Your own jon boat floating by its trailer on the ramp: holding Square winches it on
+## (a tap boards). Called with true to ask if it could (set by main).
+var load_boat: Callable
 ## Story mode's truck, once it runs and is on this lake (set by main), and whether you're
 ## at the wheel. Square gets out (braking to a stop first if it's rolling).
 var truck: Truck
@@ -144,7 +149,11 @@ func _physics_process(dt: float) -> void:
 			if Input.is_action_just_pressed("cast") and _cast_armed:
 				_start_aim()
 			elif Input.is_action_just_pressed("interact"):
-				_leave_boat()
+				var bt: Dictionary = boat_action.call() if boat_action.is_valid() else {}
+				if bt.is_empty():
+					_leave_boat()
+				else:
+					world_do.call(bt)
 		State.DRIVE:
 			_drive_truck(dt)
 		State.AIM:
@@ -398,6 +407,9 @@ func _interact() -> void:
 	elif near_boat() and boat.kind == &"canoe":
 		_hold_t = 0.0   # a tap boards, holding lifts it out for a portage (_hold_tick)
 		_hold_target = {"kind": "canoe_board"}
+	elif near_boat() and load_boat.is_valid() and load_boat.call(true):
+		_hold_t = 0.0
+		_hold_target = {"kind": "boat_load"}
 	elif near_boat():
 		_board()
 	elif near_beached():
@@ -409,7 +421,7 @@ func _interact() -> void:
 		shop_requested.emit()
 	else:
 		var t: Dictionary = world_action.call() if world_action.is_valid() else {}
-		if HOLD_KINDS.has(String(t.get("kind", ""))) or t.get("kind", "") == "truck":
+		if HOLD_KINDS.has(String(t.get("kind", ""))) or String(t.get("kind", "")) in ["truck", "trailer"]:
 			_hold_t = 0.0   # tap or hold? (_hold_tick)
 			_hold_target = t
 		elif not t.is_empty():
@@ -448,15 +460,15 @@ func toggle_rod() -> void:
 func _hold_tick(dt: float) -> void:
 	var kind: String = _hold_target.get("kind", "")
 	var canoe: bool = kind == "canoe_board"
-	var slow: bool = canoe or kind == "truck" or kind == "canoe_load" or kind == "cart"
+	var slow: bool = canoe or kind in ["truck", "trailer", "canoe_load", "cart", "boat_load"]
 	if not Input.is_action_pressed("interact"):
 		_hold_t = -1.0
 		if kind == "cart":
 			if cart_square.is_valid():
 				cart_square.call(false)
-		elif canoe:
+		elif canoe or kind == "boat_load":
 			_board()
-		elif kind == "truck":
+		elif kind == "truck" or kind == "trailer":
 			world_do.call(_hold_target)
 		elif kind == "canoe_load":
 			_put_down_canoe()
@@ -473,7 +485,9 @@ func _hold_tick(dt: float) -> void:
 			world_do.call({"kind": "barrel_out"})   # (holding by the canoe with the barrel aboard: unload it)
 		elif canoe:
 			_lift_canoe()
-		elif kind == "truck":
+		elif kind == "boat_load":
+			load_boat.call(false)
+		elif kind == "truck" or kind == "trailer":
 			var t := _hold_target.duplicate()
 			t["hold"] = true
 			world_do.call(t)
@@ -582,7 +596,8 @@ func _leave_boat() -> void:
 
 
 func near_boat() -> bool:
-	return not in_boat and carrying == "" and not boat.ashore and not boat.carried and position.distance_to(boat.position) < BOARD_REACH
+	return not in_boat and carrying == "" and not boat.ashore and not boat.carried \
+			and position.distance_to(boat.position) < BOARD_REACH + (14.0 if Story.jon_here() else 0.0)   # (off the end of the ramp, past the trailer)
 
 
 func near_shop() -> bool:

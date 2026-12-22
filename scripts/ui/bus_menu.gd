@@ -14,8 +14,10 @@ const FROM_NEW_BEDFORD := [450.0, 570.0, 840.0, 960.0]    # 7:30, 9:30, 2:00, 4:
 const FROM_WAREHAM := [510.0, 630.0, 900.0, 1020.0]       # 8:30, 10:30, 3:00, 5:00
 const RIDE_MIN := 60.0
 const STOPS := ["New Bedford", "Mattapoisett", "Marion", "Wareham"]
+## The Long Pond bus (made up: nothing really runs up Route 18): same hours as the Wareham one.
+const STOPS_18 := ["New Bedford", "Acushnet", "Freetown", "Long Pond"]
 ## Which end of the line each lake is at.
-const END_OF := {&"turner_pond": "New Bedford", &"agawam_mill_pond": "Wareham"}
+const END_OF := {&"turner_pond": "New Bedford", &"agawam_mill_pond": "Wareham", &"long_pond": "Long Pond"}
 
 
 func page_size() -> Vector2:
@@ -23,7 +25,12 @@ func page_size() -> Vector2:
 
 
 static func times_here() -> Array:
-	return FROM_WAREHAM if END_OF.get(GameState.map_id, "New Bedford") == "Wareham" else FROM_NEW_BEDFORD
+	return FROM_NEW_BEDFORD if END_OF.get(GameState.map_id, "New Bedford") == "New Bedford" else FROM_WAREHAM
+
+
+## The stops on the line between here and `dest` (or the line this stop is on).
+static func line_of(a: StringName, b: StringName = &"") -> Array:
+	return STOPS_18 if a == &"long_pond" or b == &"long_pond" else STOPS
 
 
 ## The next departure from here today (minutes), or -1 when the last bus has gone.
@@ -45,17 +52,18 @@ func build() -> void:
 	Paper.panel(c, Rect2(0, 0, 260, 210), Paper.box(Paper.PAPER, Paper.INK, 2, 3, true))
 	Paper.panel(c, Rect2(0, 0, 260, 26), Paper.box(Color("2f5d50"), Paper.INK, 2, 3))
 	Paper.text(c, Vector2(12, 5), "BUS STOP", 12, Paper.PAPER_HI, true)
-	Paper.text(c, Vector2(150, 8), "Wareham - New Bedford", 7, Paper.PAPER_HI)
+	Paper.text(c, Vector2(150, 8), "%s - New Bedford" % line_of(GameState.map_id)[3], 7, Paper.PAPER_HI)
 	# the route: four stops on a line, this end marked
 	var here: String = END_OF.get(GameState.map_id, "New Bedford")
+	var stops := line_of(GameState.map_id)
 	var x0 := 24.0
-	var dx := (260.0 - 48.0) / float(STOPS.size() - 1)
-	var line := Paper.panel(c, Rect2(x0, 40, dx * (STOPS.size() - 1), 2), Paper.box(Paper.INK_SOFT, Paper.INK_SOFT, 0, 0))
+	var dx := (260.0 - 48.0) / float(stops.size() - 1)
+	var line := Paper.panel(c, Rect2(x0, 40, dx * (stops.size() - 1), 2), Paper.box(Paper.INK_SOFT, Paper.INK_SOFT, 0, 0))
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for i in STOPS.size():
-		var on: bool = STOPS[i] == here
+	for i in stops.size():
+		var on: bool = stops[i] == here
 		Paper.panel(c, Rect2(x0 + dx * i - 4, 37, 8, 8), Paper.box(Paper.RED if on else Paper.PAPER_HI, Paper.INK, 1, 4))
-		var l := Paper.text(c, Vector2(x0 + dx * i - 30, 48), STOPS[i], 7, Paper.RED if on else Paper.INK, on, 60)
+		var l := Paper.text(c, Vector2(x0 + dx * i - 30, 48), stops[i], 7, Paper.RED if on else Paper.INK, on, 60)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	# this stop's times, the ones gone crossed out
 	var now := WorldClock.minutes
@@ -73,7 +81,7 @@ func build() -> void:
 	var y := 108.0
 	var any := false
 	for id in GameState.unlocked_maps:
-		if id == GameState.map_id or not DB.maps.has(id):
+		if id == GameState.map_id or not DB.maps.has(id) or not (GameState.at_home() or id == GameState.HOME_MAP):   # (both lines end in New Bedford)
 			continue
 		any = true
 		var md: MapData = DB.maps[id]

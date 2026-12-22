@@ -57,7 +57,7 @@ func _process_modification_with_delta(dt: float) -> void:
 		var z := Vector3(0, -1, 0.18).normalized()
 		var y := z.cross(x).normalized()
 		z = x.cross(y).normalized()
-		var hand := Transform3D(Basis(x, y, z), grip - y * 0.085 - z * 0.03)
+		var hand := Transform3D(Basis(x, y, z), grip - (y * 0.085 + z * 0.03) * AnglerStyle.HAND)
 		var cur := sk.get_bone_global_pose(_bone(side + "Hand"))
 		var sh := sk.get_bone_global_pose(_bone(side + "Arm")).origin
 		var pole := sh + Vector3(POLE.x * out, POLE.y, POLE.z)

@@ -71,7 +71,10 @@ func _run() -> void:
 	var bank := _water_edge(map)
 	_expect(bank.x >= 0, "found a bank by shallow water to set a trap")
 	camp.set_trap(bank)
-	_expect(camp.traps.size() == 1, "minnow trap set")
+	_expect(camp.traps.is_empty(), "no trap to set until you buy one")
+	gs.gear[&"minnow_trap"] = 1
+	camp.set_trap(bank)
+	_expect(camp.traps.size() == 1 and camp.traps_loose() == 0, "minnow trap set")
 	var shiners: int = gs.lure_count(&"shiners")
 	clock.advance(6.0 * 60.0)
 	camp.check_trap(0, main.map_data.trap_bait)

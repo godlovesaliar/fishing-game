@@ -31,7 +31,14 @@ var parts := {}      # "Top_Flannel" -> MeshInstance3D
 var outfit := {}     # slot -> variant now worn
 var look := {}       # the look last applied
 var shape := ""      # the body type now loaded, e.g. "m_normal"
+var face := ""       # whose head is on it ("" the body's own)
 var _mats := {}      # part -> ShaderMaterial
+var _ybot: Array[Transform3D] = []   # the Y Bot's own rest, before any body was fitted
+var _life := {}      # bone -> its joint in the frame the meshes were built in (life-like proportions)
+## Middle of the two shoulder joints as built, and on the storybook body (AnglerPose
+## carries its hand positions over from one to the other).
+var shoulders_life := Vector3.ZERO
+var shoulders := Vector3.ZERO
 
 
 static func path_of(body_shape: String) -> String:
@@ -48,12 +55,16 @@ func _init(skel: Skeleton3D, wearing: Dictionary = {}) -> void:
 
 
 ## Swaps in the meshes of one body type (the old ones are freed).
-func _load_shape(body_shape: String) -> void:
+## `with_face`: a head of its own to go on it (AnglerLook.FACES), with its own hair and hat.
+func _load_shape(body_shape: String, with_face := "") -> void:
 	if not ResourceLoader.exists(path_of(body_shape)):
 		body_shape = "m_normal"
-	if body_shape == shape:
+	if with_face != "" and not ResourceLoader.exists(DIR + "face_%s.glb" % with_face):
+		with_face = ""
+	if body_shape == shape and with_face == face:
 		return
 	shape = body_shape
+	face = with_face
 	var layers := 1          # (the angler puts its meshes on its own render layer; keep them there)
 	for key in parts:
 		layers = (parts[key] as MeshInstance3D).layers
@@ -62,12 +73,25 @@ func _load_shape(body_shape: String) -> void:
 	_mats.clear()
 	outfit.clear()
 	_fit_skeleton()
-	var src: Node = (load(path_of(shape)) as PackedScene).instantiate()
+	var made := {}     # material name -> the material, shared by the meshes that use it
+	_hang(path_of(shape), layers, made)
+	if face != "":
+		_hang(DIR + "face_%s.glb" % face, layers, made)
+	for key in parts:
+		outfit[slot_of(key)] = ""
+
+
+## Hangs a file's meshes on the skeleton, in place of any of the same name already there.
+func _hang(path: String, layers: int, made: Dictionary) -> void:
+	var src: Node = (load(path) as PackedScene).instantiate()
 	var skins := {}
 	var shaders := {"": load(CLOTH_SHADER), "_cut": load(CUT_SHADER), "_lin": load(SKIN_SHADER), "_soft": load(SOFT_SHADER)}
-	var made := {}     # material name -> the material, shared by the meshes that use it
 	for n in src.find_children("*", "MeshInstance3D", true, false):
 		var from := n as MeshInstance3D
+		var key := String(from.name)
+		if parts.has(key):
+			(parts[key] as Node).queue_free()
+			_mats.erase(key)
 		var mi := MeshInstance3D.new()
 		mi.name = from.name
 		mi.mesh = from.mesh
@@ -79,7 +103,6 @@ func _load_shape(body_shape: String) -> void:
 			mi.skin = skins[from.skin]
 		skeleton.add_child(mi)
 		mi.skeleton = mi.get_path_to(skeleton)
-		var key := String(from.name)
 		parts[key] = mi
 		var src_mat := from.mesh.surface_get_material(0) as BaseMaterial3D
 		if src_mat == null:
@@ -91,15 +114,15 @@ func _load_shape(body_shape: String) -> void:
 		if made[mname] is ShaderMaterial:
 			_mats[key] = made[mname]
 	src.free()
-	for key in parts:
-		outfit[slot_of(key)] = ""
 
 
 ## Moves the skeleton's joints to this body's (joints.json, written by the model's
 ## build script): the Mixamo skeleton slouches and has its own proportions, and a
 ## body bent to fit it came out hollow-chested with a long forward neck. Each bone
 ## keeps the way it points at rest and the animations only turn bones (the hips alone
-## are moved), so every clip plays as before, on a skeleton that fits the body.
+## are moved), so every clip plays as before, on a skeleton that fits the body. Then
+## the bones take the storybook proportions (AnglerStyle), each joint moving with its
+## parent's stretch.
 static var _joints := {}
 
 func _fit_skeleton() -> void:
@@ -107,21 +130,44 @@ func _fit_skeleton() -> void:
 		var d = JSON.parse_string(FileAccess.get_file_as_string(DIR + "joints.json"))
 		if d is Dictionary:
 			_joints = d
+	if _ybot.is_empty():
+		for i in skeleton.get_bone_count():
+			_ybot.append(skeleton.get_bone_rest(i))
 	var at: Dictionary = _joints.get(shape, {})
-	if at.is_empty():
-		return
-	var world := {}        # bone -> its new rest in skeleton space
+	var world: Array[Transform3D] = []        # each bone's fitted rest in skeleton space
+	_life.clear()
 	for i in skeleton.get_bone_count():
 		var bone := skeleton.get_bone_name(i)
 		var parent := skeleton.get_bone_parent(i)
 		var up: Transform3D = world[parent] if parent >= 0 else Transform3D.IDENTITY
-		var rest := skeleton.get_bone_rest(i)
+		var rest := _ybot[i]
 		if at.has(bone) and parent >= 0:          # (the hips stay: the clips place them)
 			var p: Array = at[bone]
 			rest.origin = up.affine_inverse() * Vector3(p[0], p[1], p[2])
-			skeleton.set_bone_rest(i, rest)
+		world.append(up * rest)
+		_life[bone] = world[i]
+		if parent >= 0:
+			rest.origin *= AnglerStyle.of(skeleton.get_bone_name(parent))
 			skeleton.set_bone_pose_position(i, rest.origin)
-		world[i] = up * rest
+		else:
+			rest.origin.y = AnglerStyle.hips_y(rest.origin.y)
+		skeleton.set_bone_rest(i, rest)
+	var l := skeleton.find_bone("mixamorig_LeftArm")
+	var r := skeleton.find_bone("mixamorig_RightArm")
+	if l >= 0 and r >= 0:
+		shoulders_life = (world[l].origin + world[r].origin) * 0.5
+		shoulders = (skeleton.get_bone_global_rest(l).origin + skeleton.get_bone_global_rest(r).origin) * 0.5
+
+
+## Where a bone's joint is in the frame the meshes were built in (metres, T-pose).
+func life_rest(bone: String) -> Transform3D:
+	return _life.get(bone, Transform3D.IDENTITY)
+
+
+## Takes a point of that frame to `bone`'s own, stretched as the body is there: how
+## anything measured off the meshes (straps, packs, the slung rod) hangs on a bone.
+func bind_of(bone: String) -> Transform3D:
+	return Transform3D(Basis.from_scale(AnglerStyle.of(bone)), Vector3.ZERO) * life_rest(bone).affine_inverse()
 
 
 ## The game's material for one of the model's: its texture, found by name, in the
@@ -147,17 +193,13 @@ func _material(mname: String, rough: float, shaders: Dictionary) -> Material:
 	return sm
 
 
-## The model's vertices sit in the same space as the skeleton's rest pose (meters,
-## T-pose), so each bone's bind is simply the inverse of its rest.
+## The model's vertices sit in the frame of the fitted joints (meters, T-pose), so each
+## bone's bind is the inverse of its joint there, with the storybook stretch on top.
 func _rebind(skin: Skin) -> Skin:
 	var out := Skin.new()
 	for i in skin.get_bind_count():
 		var bone := String(skin.get_bind_name(i))
-		var idx := skeleton.find_bone(bone)
-		var pose := skin.get_bind_pose(i)
-		if idx >= 0:
-			pose = skeleton.get_bone_global_rest(idx).affine_inverse()
-		out.add_named_bind(bone, pose)
+		out.add_named_bind(bone, bind_of(bone) if _life.has(bone) else skin.get_bind_pose(i))
 	return out
 
 
@@ -169,7 +211,7 @@ static func slot_of(part: String) -> String:
 ## `worn` is gear put on over it (AnglerLook.dressed): {"bottom": "Waders", "jacket": "Rain"}.
 func apply(new_look: Dictionary, worn: Dictionary = {}) -> void:
 	look = AnglerLook.dressed(new_look, worn)
-	_load_shape("%s_%s" % [look.body, look.build])
+	_load_shape("%s_%s" % [look.body, look.build], look.get("face", ""))
 	for k in SLOTS:
 		wear(SLOTS[k], look[k])
 	if look.hat != "" and look.hair != "":
@@ -179,7 +221,7 @@ func apply(new_look: Dictionary, worn: Dictionary = {}) -> void:
 	wear("Feet", "Boots")
 	# bare skin shows only where nothing covers it
 	var no_jacket: bool = look.jacket == ""
-	for part in ["Body_Head", "Body_Eyes", "Body_Brows", "Body_Hands"]:
+	for part in ["Body_Head", "Body_Eyes", "Body_Brows", "Body_Lashes", "Body_Hands"]:
 		_show(part, true)
 	_show("Body_Torso", look.top == "Tank" and no_jacket)
 	_show("Body_Arms", look.top in ["Tank", "Tee"] and no_jacket)
@@ -212,6 +254,15 @@ func apply(new_look: Dictionary, worn: Dictionary = {}) -> void:
 		(_mats[key] as ShaderMaterial).set_shader_parameter("tint", c)
 		if slot in ["Hat", "Top", "Vest", "Jacket", "Bottom"]:
 			(_mats[key] as ShaderMaterial).set_shader_parameter("camo", 1.0 if camo else 0.0)
+	# the badge on a cap's front
+	var badge := AnglerLook.badge(look)
+	var cap := "Hat_" + String(look.hat)
+	if _mats.has(cap):
+		var sm := _mats[cap] as ShaderMaterial
+		sm.set_shader_parameter("badge_tile", float(badge[0]) if not badge.is_empty() else -1.0)
+		if not badge.is_empty():
+			sm.set_shader_parameter("badges", load(DIR + "tex/badges.png"))
+			sm.set_shader_parameter("badge_thread", badge[1])
 
 
 func _show(part: String, on: bool) -> void:

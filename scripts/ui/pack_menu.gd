@@ -2,7 +2,7 @@ class_name PackMenu
 extends MenuBase
 ## What you carry and what you wear, in one 3D scene (PackView).
 ##
-## Pack: your rucksack stands open on a groundsheet with what's in it laid out around it:
+## Pack: your bag (the Big Pack once you wear it, a canvas tote before) stands open on a groundsheet with what's in it laid out around it:
 ## stones, sticks and logs in piles as big as what you have, the axe, the junk you're
 ## hauling, your kept fish, food and gear. The thing picked out gets a pencil ring and
 ## lifts up; a taped note says what it is and how many. Cross eats a meal or switches
@@ -30,7 +30,7 @@ const CELL := Vector3(0.112, 0.10, 0.112)
 ## (these are built with their faces to the side: turned to look at you)
 const FACE_FRONT := ["food:trail_mix", "gear:depth_finder"]
 ## Gear kept in the pack, in the order it's laid out.
-const GEAR_ORDER := [&"tent", &"sleeping_bag", &"cook_kit", &"headlamp", &"cooler", &"depth_finder", &"wire_leader", &"firestarter"]
+const GEAR_ORDER := [&"tent", &"sleeping_bag", &"cook_kit", &"headlamp", &"cooler", &"depth_finder", &"wire_leader", &"firestarter", &"seine", &"minnow_trap"]
 const SLOTS := Wear.SLOTS
 const TURN_SPEED := 2.4
 
@@ -138,12 +138,12 @@ func _lay_out() -> void:
 			_add("food:" + String(id), f.display_name, int(Camp.food[id]), 0, f.description, "Eat")
 			cell = _lay_small("food:" + String(id), ItemView.model_for(f), cell)
 	for id in GEAR_ORDER:
-		if not GameState.has_gear(id) or (id == &"tent" and Camp.has_camp()):
-			continue   # (a pitched tent isn't in the pack)
+		if not GameState.has_gear(id) or (id == &"tent" and Camp.has_camp()) or (id == &"sleeping_bag" and not Camp.bag_loose()) or (id == &"minnow_trap" and Camp.traps_loose() <= 0):
+			continue   # (a pitched tent isn't in the pack, nor a bag laid out in it, nor traps in the water)
 		var g: GearData = DB.gear.get(id)
 		if g == null:
 			continue
-		_add("gear:" + String(id), g.display_name, int(GameState.gear[id]), 0, g.description, "Switch" if id == &"headlamp" else "")
+		_add("gear:" + String(id), g.display_name, Camp.traps_loose() if id == &"minnow_trap" else int(GameState.gear[id]), 0, g.description, "Switch" if id == &"headlamp" else "")
 		cell = _lay_small("gear:" + String(id), ItemView.model_for(g), cell)
 	if GameState.finds.has("antler"):
 		_add("antler", "Antler", 1, 0, TEXT.antler)
@@ -354,6 +354,8 @@ func _build_note() -> void:
 			Paper.text(col, Vector2.ZERO, "Meals %d / %d" % [Camp.food_count(), Camp.food_capacity()], 8, soft)
 		elif e.act == "Switch":
 			Paper.text(col, Vector2.ZERO, "On" if GameState.headlamp_on else "Off", 9, soft, true)
+		if _sel == "gear:seine":
+			Paper.text(col, Vector2.ZERO, "Condition %d%%" % roundi((1.0 - float(GameState.gear_wear.get(&"seine", 0.0))) * 100.0), 8, soft)
 		if _sel == "junk":
 			for h in HomeBase.haul:
 				Paper.text(col, Vector2.ZERO, PondContent.JUNK_NAMES.get(String(h.kind), "Junk"), 8, soft)

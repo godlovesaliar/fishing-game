@@ -5,7 +5,9 @@ extends MenuBase
 ## a plan staked outside with the woodpile beside it.
 ##   Bedroll: Cross sleeps; Triangle turns the watch to when you'll wake (dawn, noon,
 ##     dusk or night).
-##   Pack: Cross packs up camp (or takes down the rented tent).
+##   Sleeping bag: once you've bought one it's inside the door, rolled up; Cross lays it out,
+##     and it stays with the tent. No bag, no bedding: a folded jacket on the floor.
+##   Pack: Cross packs up camp (or takes down the rented tent; at home, rolls up the bag).
 ##   Plan: Cross makes this camp your home, or builds the next thing on it.
 ## The watch in the corner shows the time you'll wake, energy and fed.
 
@@ -67,6 +69,12 @@ func _shelter() -> String:
 	return "tent"
 
 
+## The same, as Camp keeps the sleeping bag: "tent", "rented" or "home".
+func _bag_place() -> String:
+	var s := _shelter()
+	return s if s in ["tent", "rented"] else "home"
+
+
 func build() -> void:
 	# wake at the next of dawn / noon / dusk / night
 	var h := WorldClock.hour()
@@ -95,10 +103,15 @@ func _lay_out() -> void:
 	var shelter := _shelter()
 	var inside_y := 0.12 if shelter == "platform" else (0.05 if shelter in ["shack", "cabin"] else 0.0)
 	var lvl: String = HomeBase.LEVELS[HomeBase.home_level].name if _home_here() else ("Rented Tent" if shelter == "rented" else "Tent")
-	view.lay("bed", view.bedroll(GameState.has_gear(&"sleeping_bag")), Vector3(-0.15, inside_y + 0.015, -0.9), Vector2(0.38, 0.68))
+	view.lay("bed", view.bedroll(Camp.bag_here(_bag_place())), Vector3(-0.15, inside_y + 0.015, -0.9), Vector2(0.38, 0.68))
 	_entries["bed"] = {"name": lvl, "sub": "Wake: %s" % WAKE_NAMES[WAKE[_wake]], "act": "sleep", "alt": "wake", "ok": true, "why": ""}
+	if Camp.bag_loose():
+		var roll := PackView.fitted(ItemView.model_for(DB.gear[&"sleeping_bag"]), Vector3(0.4, 0.24, 0.24))
+		roll.rotation.y = 0.15
+		view.lay("bag", roll, Vector3(-0.12, inside_y + 0.015, -0.2), Vector2(0.24, 0.15))
+		_entries["bag"] = {"name": "Sleeping Bag", "sub": "", "act": "lay_bag", "alt": "", "ok": true, "why": ""}
 	# the pack in the corner: packing up (not a home built round the tent, not the cabin)
-	var pack := view.part("PK_Bag")
+	var pack: Node3D = view.part("PK_Bag") if GameState.wearing(&"big_pack") else ToteBag.make()
 	pack.scale = Vector3.ONE * 0.6
 	pack.rotation.y = -0.5
 	view.lay("pack", pack, Vector3(0.42, inside_y + 0.015, -0.45), Vector2(0.2, 0.17))
@@ -106,6 +119,8 @@ func _lay_out() -> void:
 		_entries["pack"] = {"name": "Pack", "sub": "", "act": "take_down", "alt": "", "ok": true, "why": ""}
 	elif shelter in ["tent"] and Camp.has_camp() and Camp.near_camp(tile):
 		_entries["pack"] = {"name": "Pack", "sub": "", "act": "pack_up", "alt": "", "ok": true, "why": ""}
+	elif _home_here() and Camp.bag_here("home"):
+		_entries["pack"] = {"name": "Pack", "sub": "", "act": "roll_bag", "alt": "", "ok": true, "why": ""}
 	else:
 		_entries["pack"] = {"name": "Pack", "sub": "", "act": "", "alt": "", "ok": false, "why": "Home" if _home_here() else ""}
 	# the plan outside, and the woodpile beside it (Turner Pond's home base)
@@ -143,6 +158,8 @@ func _act_label(act: String) -> String:
 		"wake": return "wake time"
 		"pack_up": return "pack up"
 		"take_down": return "take down"
+		"lay_bag": return "lay out"
+		"roll_bag": return "take sleeping bag"
 		"home": return "make home"
 		"build": return "build"
 	return ""
@@ -202,7 +219,7 @@ func _do(alt: bool) -> void:
 	match act:
 		"sleep":
 			var shelter := HomeBase.sleep_mult(tile) if _home_here() else 1.0
-			var h := Camp.sleep_until(WAKE[_wake], shelter)
+			var h := Camp.sleep_until(WAKE[_wake], shelter, Camp.bag_here(_bag_place()))
 			slept.emit(h)
 			close()
 		"wake":
@@ -217,12 +234,23 @@ func _do(alt: bool) -> void:
 			Camp.pack_pup()
 			close()
 			message.emit("Tent down.")
+		"lay_bag", "roll_bag":
+			if act == "lay_bag":
+				Camp.lay_bag(_bag_place())
+				_sel = "bed"
+			else:
+				Camp.roll_bag()
+				_sel = "bag"
+			Sfx.play("rod_bail_open_01", 0.3)
+			_relay()
 		"home":
 			HomeBase.make_home(Camp.camp_tile)
 			message.emit(HomeBase.TEXT.home)
 			_relay()
 		"build":
 			if HomeBase.build(tile):
+				if Camp.bag_at == "tent":
+					Camp.bag_at = "home"   # (what was the tent's is the home's now)
 				message.emit(HomeBase.TEXT.built)
 				close()
 
@@ -266,6 +294,8 @@ func _build_note() -> void:
 			var shelter := HomeBase.sleep_mult(tile) if _home_here() else 1.0
 			if shelter > 1.0:
 				Paper.text(col, Vector2.ZERO, "Rest +%d%%" % roundi((shelter - 1.0) * 100.0), 8, soft)
+			if Camp.bag_here(_bag_place()):
+				Paper.text(col, Vector2.ZERO, "Sleeping bag: rest +%d%%" % roundi((Camp.BAG_REST - 1.0) * 100.0), 8, soft)
 			if Camp.enabled and Camp.fullness < 30.0:
 				Paper.text(col, Vector2.ZERO, "Hungry: less rest", 8, Paper.RED)
 		if e.why != "":

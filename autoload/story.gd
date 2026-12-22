@@ -83,6 +83,15 @@ const SHOP := {
 	"joe_reply": "Yeah, I'll give him a call. He'll have it up and running tomorrow, he's good for it.",
 	"joe_broke": "Look, this guy's my friend, but it's not a charity. Come back when you've got enough cash.",
 	"joe_waiting": "Yeah he's still working on it, kid. Don't worry, he's not gonna stiff ya. It'll be ready soon.",
+	# the boat trailer (trailer goal): all placeholders
+	"trailer_choice": "Ask about a trailer",
+	"trailer_ask": "[Booker: you ask Bruce about a boat trailer, now that you've got a truck and nearly the money for a boat]",
+	"trailer_reply": "[Booker: Bruce has an old trailer frame out back, but it needs two tires and a hitch; he can weld it if you find them]",
+	"weld_choice": "Weld the trailer",
+	"weld_ask": "[Booker: you bring Bruce the two tires and the hitch]",
+	"weld_reply": "[Booker: Bruce takes the money and says he'll weld it tonight, ready in the morning]",
+	"weld_broke": "[Booker: Bruce, you can't afford the welding yet]",
+	"weld_waiting": "[Booker: Bruce, the trailer isn't done yet, come back in the morning]",
 	# "Ask about the water" keeps up with the cleanup (Story.water_talk picks one).
 	# The first ask/reply are water_ask/water_reply above.
 	"water_ask_again": "[Booker: you ask Bruce about the water again (any later visit)]",
@@ -111,6 +120,37 @@ const YARD := {
 	"bye": "Have a good one!",
 }
 const RENT_PRICE := {&"jon": 18, &"canoe": 10}
+## Buying the jon boat outright, and the environmental police's tickets: Harry's lines
+## (a ticket at his lake: he won't rent to you, and you can't use the ramp, till it's paid).
+const TOW := {
+	"buy_choice": "Buy a jon boat",
+	"buy": "[Booker: Harry sells you one of his jon boats and loads it on your trailer]",
+	"buy_broke": "[Booker: Harry, you can't afford the jon boat yet]",
+	"buy_trailer": "[Booker: Harry, bring your trailer here (hitched to the truck) and he'll load the boat on it]",
+	"fine_choice": "Pay the parking ticket",
+	"fine_paid": "[Booker: Harry takes the money for your parking ticket and has a word about the ramp]",
+	"fine_broke": "[Booker: Harry, that's not enough to cover the ticket]",
+	"fine_block": "[Booker: Harry won't rent you a boat until your parking ticket is paid, or the environmental police will be on him too]",
+}
+const JON_PRICE := 220
+## The used bass boat on a trailer by Harry's shop, once the herring run's back: looking at it
+## and asking opens up Long Pond. Harry takes your jon boat in trade. One boat of your own at a
+## time: `hull` says which. Its prop hits rocks (Boat.struck): bent, then sheared off.
+const BASS_PRICE := 650
+const BASS_TRADE := 120
+const BASS_AT := Vector2(12.1, 229.0)     # the trailer's axle (tiles), and the way it points
+const BASS_YAW := -PI / 2.0
+const PROP_PRICE := 45
+const BASS := {
+	"buy_choice": "Buy the bass boat",
+	"buy": "[Booker: Harry sells you the bass boat; he keeps your jon boat in trade if you had one]",
+	"buy_broke": "[Booker: Harry, you can't afford the bass boat yet]",
+	"buy_trailer": "[Booker: Harry, bring your trailer here hitched to the truck (with your jon boat on it, if you've got one)]",
+	"prop_choice": "Fix the prop",
+	"prop": "[Booker: Harry puts a new prop on, and a word about rocks]",
+	"prop_broke": "[Booker: Harry, that's not enough for a prop]",
+	"prop_bring": "[Booker: Harry, bring the boat here and he'll fix the prop]",
+}
 ## Glen Charlie Baits, the 'Gwam's one shop, in the boathouse by the highway (Booker
 ## 2026-12-20: one shop, there). Harry runs all of it: bait, food, coffee, the pup tent and
 ## the boat rentals (his rental lines are in YARD above).
@@ -138,7 +178,50 @@ const GLEN := {
 	"news_choice": "Any news?",
 	"grindle1": "[Booker: Harry tells you about the Grindle, an old monster bowfin nobody's seen since the herring stopped coming]",
 	"grindle2": "[Booker: Harry says the old-timers said the Grindle follows the herring way up Maple Springs Brook]",
+	# Long Pond, once the herring run's back
+	"lp_choice": "Ask about the bass boat",
+	"lp_ask": "[Booker: you ask Harry about the used bass boat out front]",
+	"lp_reply": "[Booker: Harry says she's too much boat for the 'Gwam, she belongs on Long Pond in Lakeville; his brother Ralph runs the shop by the ramp; watch out for the rocks]",
 	"grindle3": "[Booker: you caught a bowfin; Harry says the Grindle only rolls on still evenings, around sundown]",
+}
+
+## Long Pond's shop: Ralph, Harry's brother. Same counter as Harry's (ShopMenu._glen_choices),
+## his own words. Whatever isn't here falls back to GLEN, YARD and TOW.
+const RALPH := {
+	"shop": "Ralph's Bait",
+	"keeper": "Ralph",
+	"hello": "[Booker: Ralph, Harry's brother, says hello]",
+	"pup_rent": "[Booker: Ralph rents you a pup tent for the night]",
+	"pup_have": "[Booker: Ralph, you already rented a tent today]",
+	"broke": "[Booker: Ralph, that's not enough money]",
+	"bye": "[Booker: Ralph says goodbye]",
+	"rent_jon": "[Booker: Ralph rents you a jon boat; watch out for the rocks]",
+	"rent_canoe": "[Booker: Ralph rents you a canoe]",
+	"rented": "[Booker: Ralph, you've already got that boat out today]",
+	"buy": "[Booker: Ralph sells you a jon boat and loads it on your trailer]",
+	"buy_broke": "[Booker: Ralph, you can't afford the jon boat yet]",
+	"buy_trailer": "[Booker: Ralph, bring your trailer here (hitched to the truck) and he'll load the boat on it]",
+	"fine_paid": "[Booker: Ralph takes the money for your parking ticket]",
+	"fine_broke": "[Booker: Ralph, that's not enough to cover the ticket]",
+	"prop": "[Booker: Ralph puts a new prop on, and a word about the rocks out there]",
+	"prop_broke": "[Booker: Ralph, that's not enough for a prop]",
+	"prop_bring": "[Booker: Ralph, bring the boat here and he'll fix the prop]",
+	"fine_block": "[Booker: Ralph won't rent you a boat until your parking ticket is paid]",
+	# the survey (Long Pond's quest): once you've hit a rock or seen the clams, ask him
+	"survey_choice": "Ask about the rocks and the clams",
+	"survey_ask": "[Booker: you tell Ralph about the rocks nobody marked, or the little clams all over the shallows]",
+	"survey_reply": "[Booker: Ralph says the environmental police want the rocks marked and the invasive clams mapped, and they'd pay whoever does it]",
+	"survey_ticket": "[Booker: Ralph adds that they'll forget about your parking ticket if you take the job]",
+	"survey_more": "Ask where to look next",
+	"survey_hint": "[Booker: Ralph remembers a spot you haven't checked yet and marks it on your map]",
+	"survey_wait": "[Booker: Ralph can't think of anywhere else today, ask him tomorrow]",
+	"survey_acre": "[Booker: Ralph on Acre Rock: a quarter mile north of Hemlock Point, just under the surface, nobody ever sees it until they hit it]",
+	"survey_show": "Show Ralph the chart",
+	"survey_done": "[Booker: Ralph looks over your finished chart, pays you from the environmental police, and says the fishing around those rocks will be easier now]",
+	# One Eyed Milton, once the chart's done (one rung at a time)
+	"news_choice": "Any news?",
+	"milton1": "[Booker: Ralph tells you about One Eyed Milton: the last guy to catch him was from Milton, he'd eye-hooked the fish, and it bit off his finger before flopping back in the water]",
+	"milton2": "[Booker: you caught a pickerel here; Ralph says Milton lives way up the Snake River marsh and only hunts early in the morning]",
 }
 
 ## The story swap, in order: Bruce tells one about Harry, then Harry tells one back
@@ -173,6 +256,16 @@ const GOALS := {
 		"steps": [["find", "Find the truck"], ["parts", "Gather the parts"], ["joe", "Have Joe fix it"]]},
 	"gwam": {"label": "Get to the 'Gwam", "body": "Bruce mentioned he used to fish at \"The 'Gwam.\" There's a bus stop at the four corners where I could grab a ride.",
 		"steps": [["bus", "Take the bus"], ["fish", "Catch a fish at the 'Gwam"]]},
+	"trailer": {"label": "Get a boat trailer", "body": "[Booker: journal entry: you've got a truck and nearly enough for a jon boat of your own, but no way to haul it; ask Bruce]",
+		"steps": [["parts", "Find the tires and a hitch"], ["weld", "Have Bruce weld it"], ["boat", "Buy a jon boat from Harry"], ["launch", "Back it down the ramp"]]},
+	"longpond": {"label": "Get to Long Pond", "body": "[Booker: journal entry: Harry told you about Long Pond in Lakeville, big water with rocks that eat props; it's up Route 18]",
+		"steps": [["go", "Ride or drive there"], ["launch", "Get a boat on the water"], ["fish", "Catch a fish at Long Pond"]]},
+	"bassboat": {"label": "Buy the bass boat", "body": "[Booker: journal entry: there's a used bass boat for sale out front of Harry's]",
+		"steps": [["ask", "Ask Harry about it"], ["buy", "Buy it"], ["launch", "Launch it"]]},
+	"survey": {"label": "Chart Long Pond", "body": "[Booker: journal entry: the environmental police want the rocks marked and the invasive clam beds mapped; Ralph's collecting it]",
+		"steps": [["rocks", "Mark the rocks (from a boat, going slow)"], ["clams", "Map the clam beds (wade in, needs waders)"], ["ralph", "Show Ralph the chart"]]},
+	"shells": {"label": "Spread some shells", "body": "[Booker: journal entry: try the Long Pond local's idea, haul empty clam shells home and spread them where the bad water came in]",
+		"steps": [["dig", "Fill 4 pails at Long Pond's clam beds"], ["spread", "Spread them along Turner's northeast shore"], ["settle", "Give them time to work"]]},
 	"hoax": {"label": "Was it a hoax?", "body": "There was some kind of rare box turtle found out here. Is that why they stopped development? Then why did they sell it to me?",
 		"steps": [["sign", "Read the research sign"], ["proof", "Find where it was staged"], ["bruce", "Show Bruce"]]},
 	"herring": {"label": "Fix the fish ladder", "body": "[Booker: journal entry: the herring ladder at the 'Gwam dam is choked; Harry says the run used to be huge]",
@@ -182,7 +275,7 @@ const GOALS := {
 	"barrel": {"label": "Get rid of the barrel", "body": "There's a pretty big barrel leaking...something up on the northeast part of the pond. Probably Synergy...",
 		"steps": [["dig", "Dig it out (shovel)"], ["wrap", "Contain it (spill kit)"], ["move", "Cart it to the bait shop lot"], ["pickup", "Hazmat pickup (every 7th day)"]]},
 }
-const GOAL_ORDER := ["bait_shop", "first_fish", "camp", "axe", "ask_water", "dam", "canoe", "barrel", "hoax", "gwam", "plants", "herring", "truck"]
+const GOAL_ORDER := ["bait_shop", "first_fish", "camp", "axe", "ask_water", "dam", "canoe", "barrel", "hoax", "gwam", "plants", "herring", "truck", "trailer", "bassboat", "longpond", "survey", "shells"]
 
 const RUMORS := {
 	"envelope": {"label": "Who sent the envelope?", "body": "Someone sent me 20 bucks and a note, and now I own a pond. What the hell?"},
@@ -196,11 +289,14 @@ const RUMORS := {
 	"grindle1": {"label": "The Grindle", "body": "[Booker: journal: Harry's story of the Grindle, a giant bowfin in the 'Gwam]"},
 	"grindle2": {"label": "Up the brook", "body": "[Booker: journal: the Grindle follows the herring up toward Maple Springs Brook]"},
 	"grindle3": {"label": "Still evenings", "body": "[Booker: journal: the Grindle only shows on still evenings around sundown]"},
+	"milton1": {"label": "One Eyed Milton", "body": "[Booker: journal: Ralph's story of One Eyed Milton, the giant pickerel that took a guy's finger]"},
+	"milton2": {"label": "Up the Snake River", "body": "[Booker: journal: Milton lives up the Snake River marsh and hunts early in the morning]"},
 }
 const BAMPY_RUNGS := ["bampy1", "bampy2", "bampy3", "bampy4", "bampy5", "bampy6"]
 
 const TIPS := {
 	"gwam_water": {"label": "A local's idea", "body": "Somebody fishing at Agawam suggested I try to grow some plants in the pond. It might help to clear up the water."},
+	"lp_shells": {"label": "Another local's idea", "body": "[Booker: journal: a guy fishing Long Pond says all those empty clam shells would sweeten the bad water at Turner]"},
 }
 
 ## Other anglers (OtherAnglers, AnglerTalk), by kind. Booker writes them all.
@@ -210,6 +306,7 @@ const ANGLERS := {
 		"chat": "Pretty good. A few nice bass.",
 		"secret": ["Green is the color!", "Red is the color!", "Can't go wrong with a plastic worm.", "I'd be using shiners if they weren't so damn expensive.", "I don't know, might try some mumpers."],   # one picked at random
 		"tip": "Ahh you're the one that bought Turner? I've fished there before. The bottom's all muck. If you got some plants growing in there, I bet it would help.",
+		"tip_shells": "[Booker: a local at Long Pond says to haul some of these empty clam shells home and spread them where Turner's bad water comes in]",
 		"bye": "Good luck!",
 	},
 	"passive": {
@@ -236,6 +333,7 @@ const FINDS := {
 	"papers": {"label": "Filing box papers", "body": "Man, the City really screwed people on this deal. I'm surprised so many people took it. Synergy must have paid them off well."},
 	"hubcap": {"label": "Old hubcap", "body": "[Booker: you pick an old hubcap out of the weeds on the shoulder of Route 6]"},
 	"grindle": {"label": "The Grindle", "body": "[Booker: journal: you finally caught the Grindle]"},
+	"milton": {"label": "One Eyed Milton", "body": "[Booker: journal: you finally caught One Eyed Milton, and you've still got all your fingers]"},
 	"hoax_proof": {"label": "Hoax proof", "body": "I found a bunch of reference photos and painting supplies. They were...painting regular box turtles. I can't believe that worked."},
 }
 
@@ -247,8 +345,11 @@ const LOOKS := {
 	"eviction1": {"pos": Vector2(92.4, 161.2), "kind": "read", "find": "eviction", "think": "eviction"},
 	"eviction2": {"pos": Vector2(135.8, 166.3), "kind": "read", "find": "eviction", "think": "eviction"},
 	"eviction3": {"pos": Vector2(77.4, 146.8), "kind": "read", "find": "eviction", "think": "eviction"},
+	"eviction4": {"pos": Vector2(102.0, 191.6), "kind": "read", "find": "eviction", "think": "eviction"},
+	# whose homes these were (Booker 2026-12-21): "home" is Kyle's, mailbox_2 is Bruce's
 	"mailbox_home": {"pos": Vector2(82.4, 152.6), "kind": "read", "think": "mailbox_home"},
 	"mailbox_2": {"pos": Vector2(90.4, 162.6), "kind": "read", "think": "mailbox_2"},
+	"mailbox_johnson": {"pos": Vector2(98.8, 194.7), "kind": "read", "think": "mailbox_johnson"},
 	"photos": {"pos": Vector2(78.2, 152.2), "kind": "search", "find": "photos", "once": true},
 	"antique_lure": {"pos": Vector2(90.9, 165.0), "kind": "search", "find": "antique_lure", "once": true},
 	"filing_box": {"pos": Vector2(132.5, 168.3), "kind": "search", "find": "papers", "once": true},
@@ -262,10 +363,11 @@ const LOOKS := {
 	"bottle2": {"pos": Vector2(130.6, 168.4), "kind": "pickup", "sell": "bottle", "once": true},
 	"bottle3": {"pos": Vector2(96.9, 121.3), "kind": "pickup", "sell": "bottle", "once": true},
 	"jon_boat": {"pos": Vector2(101.5, 178.5), "kind": "inspect", "think": "jon_boat", "flag": "saw_jon_boat"},
+	"bass_boat": {"map": GWAM, "pos": BASS_AT, "kind": "inspect", "think": "bass_boat", "flag": "saw_bass_boat"},
 }
 const LOOK_REACH := 1.3
 const LOOK_LABELS := {"read": "Read", "search": "Search", "pickup": "Pick up", "inspect": "Look"}
-const LOOK_REACH_OF := {"jon_boat": 1.8}
+const LOOK_REACH_OF := {"jon_boat": 1.8, "bass_boat": 2.2}
 ## The Turner bus stop, for the map pin when the 'Gwam opens up (map tiles).
 const BUS_STOP_AT := Vector2(113.2, 182.4)
 const SELL_PRICE := {"plate": 4, "bottle": 2}   # what Bruce pays for old finds
@@ -284,6 +386,7 @@ const THOUGHT_TEXT := {
 	"eviction": "Notice: 90 Days to Vacate. Land claimed by eminent domain. Remove all belongings.",
 	"mailbox_home": "Hmm...\"The Bookers.\" I wonder where they ended up?",
 	"mailbox_2": "These people just uprooted their whole lives...for nothing.",
+	"mailbox_johnson": "[Booker: you read the name on the mailbox by the foundation east of the church: The Johnsons]",
 	"research_sign": "\"Endangered Box Turtle breeding grounds. Do Not Enter.\" Seriously?",
 	"photos": "Photos. These people look happy.",
 	"antique_lure": "There's a lure down here. Did someone carve this?",
@@ -302,10 +405,27 @@ const THOUGHT_TEXT := {
 	"truck": "This thing is in bad shape. But if I could find a few parts...these old Lyoto's can run on just about anything...",
 	"truck_parts": "I think this is enough to get the truck running. I should check in with Bruce.",
 	"truck_ready": "Well damn, he actually came through. This will make things much easier.",
+	"trailer_want": "[Booker: thought when you've got the truck and enough cash for a jon boat, but nothing to tow it with]",
+	"trailer_parts": "[Booker: thought when you've found both trailer tires and the hitch]",
+	"trailer_ready": "[Booker: thought when Bruce has finished the trailer and it's by the lot]",
+	"jon_launched": "[Booker: thought the first time you launch your own jon boat]",
+	"bass_boat": "[Booker: thought looking at the used bass boat for sale out front of Harry's]",
+	"prop_bent": "[Booker: thought the first time you hit a rock and bend the prop]",
+	"prop_gone": "[Booker: thought when a rock takes the prop right off and you're left with the trolling motor]",
+	"rock_scrape": "[Booker: thought when the hull scrapes over a rock, going slow enough to get away with it]",
+	"lot_shut": "[Booker: thought when the ramp lot's gates are shut for the night, with or without your truck inside]",
+	"old_ramp": "[Booker: thought on finding the old overgrown boat ramp by Hathaway Brook, the way in after hours]",
+	"ticket": "[Booker: thought on finding a parking ticket from the environmental police on your windshield]",
 	"ladder": "[Booker: thought on first seeing the 'Gwam herring ladder choked with junk]",
 	"herring_done": "[Booker: thought when the last of the ladder's cleared and the water runs through]",
 	"herring_spring": "[Booker: thought the first spring the herring pour into the dam basin]",
 	"herring_young": "[Booker: thought the first fall the baby herring drop back out and the bass blow up on them]",
+	"clams": "[Booker: thought on first seeing the little clams all over the shallows at Long Pond]",
+	"acre_rock": "[Booker: thought when you finally find Acre Rock, just under the surface]",
+	"survey_all": "[Booker: thought when the last rock and clam bed are on the chart]",
+	"shells_dig": "[Booker: thought on filling the first pail of empty clam shells]",
+	"shells_spread": "[Booker: thought after spreading the last pail along Turner's shore]",
+	"shells_done": "[Booker: thought when the shells have worked and the water's a bit better]",
 	"plants_dig": "[Booker: thought on digging up the first clump of water plants at the 'Gwam]",
 	"plants_planted": "[Booker: thought after setting the last plants in Turner's muck]",
 	"plants_rooted": "[Booker: thought when the plants have taken root and are spreading]",
@@ -320,6 +440,9 @@ const THOUGHT_TEXT := {
 ## big fish in), and Harry's Grindle rumors start; the Grindle isn't in the pond till then.
 ## The spring herring count at the ladder is optional: once a spring, for cash. Map tiles.
 const GWAM := &"agawam_mill_pond"
+const LONG_POND := &"long_pond"
+const LOT_HOURS := Vector2(5.0, 20.0)      # the state ramp lot's gates are open between these hours
+const LOT_WARN := 0.75                     # hours of warning before they shut on your truck
 const LADDER_AT := Vector2(25.5, 234.5)
 const LADDER_SEEN := 3.5
 const LADDER_REACH := 1.8
@@ -354,6 +477,29 @@ const ROOT_DAYS := 5
 const PLANT_DIG_MIN := 20.0   # game minutes digging up a clump
 const PLANT_SET_MIN := 15.0   # and setting one in the muck
 
+## Long Pond's quest: one survey, the rocks from a boat and the invasive clam beds on foot in
+## waders (Booker 2026-12-21). The spots come off the map ("lake_rock", "clam_bed": read_survey).
+## Done, the rocks are buoyed and hold more and bigger fish (FishPopulation), and One Eyed
+## Milton is about.
+const ROCK_REACH := 3.6       # tiles from the boat to a rock you can mark
+const ACRE_REACH := 2.0       # (Acre Rock is truly hidden: you have to be right on it)
+const ROCK_NEAR := 4.5        # rocks this close to the one you mark go on the chart with it
+const MARK_SPEED := 26.0      # px/s: too fast to look for rocks
+const ACRE_AT := Vector2(91.43, 299.05)
+const CLAM_REACH := 2.2
+const CLAM_SEEN := 3.0
+const CLAM_MIN := 10.0        # game minutes raking up a sample
+const SURVEY_PAY := 150
+const MILTON_RUNGS := ["milton1", "milton2"]
+const MILTON_AT := Vector2(81.5, 14.5)     # up the Snake River (long_pond.tres legend_tile)
+const MILTON_HOURS := Vector2(5.0, 9.0)
+## The second treatment (the Long Pond local's tip, "lp_shells"): empty clam shells, spread
+## down the shore below the inlet the barrel leaked into. Like the plants, it takes some days.
+const SHELL_PAILS := 4
+const SHELL_BEDS := {"sb0": Vector2(79.4, 12.5), "sb1": Vector2(78.4, 22.5), "sb2": Vector2(78.4, 34.5), "sb3": Vector2(80.4, 45.5)}
+const SHELL_DAYS := 5
+const SHELL_MIN := 15.0
+
 ## Bampy's ladder (map tiles): the rusted Jeep in the woods, and the deep end of the
 ## Swimming Hole where the other Jeep sank (and where he lives).
 ## The old truck (Booker's truck loop, 2026-12-19): it sits in the woods off the old dirt
@@ -387,28 +533,54 @@ const PART_HINTS := {
 ## the truck (Square sets the cart down; by the truck, the part goes in).
 const TRUCK_HEAVY := ["battery", "tire"]
 const DELIVER_REACH := 2.6
+## The boat trailer (Booker's trailer loop): once the truck runs and you've got the price
+## of a jon boat, you want one. Bruce has a frame; find two tires and a hitch around
+## Turner, pay him to weld it, and next morning it's beside the lot. Back the truck up to
+## it to hitch it (hold Square by it). Harry sells you a jon boat onto it, and you back it
+## down the ramp yourself (Truck._tow, main.gd). Map tiles.
+const WELD_PRICE := 40
+const TRAILER_PARTS := {
+	"hitch": ["Hitch", Vector2(103.6, 179.6), "by the U.S.S. Boat", Vector2(105.0, 181.0)],
+	"tire_a": ["Trailer tire", Vector2(134.4, 168.2), "SynergyCo trailer", Vector2(133.0, 169.0)],
+	"tire_b": ["Trailer tire", Vector2(90.4, 186.4), "sand pit", Vector2(89.0, 187.5)],
+}
+const TRAILER_HOME := Vector2(78.6, 149.3)   # its tongue, by the road at the end of the lot
+const TRAILER_REACH := 1.5      # tiles from its axle or tongue
+const HITCH_SNAP := 1.4         # tiles from the ball to the tongue that it'll hook up
+const LAUNCH_WET := 0.8         # tiles past the waterline the axle has to be to float the boat
+const LOAD_REACH := 2.6         # and how close the boat has to be to winch it on
+## Parking tickets (Booker, 2026-12-21): only at a ramp or in its lot, never on the road.
+const FINE := {"ramp": 40, "lot": 25}
+const TICKET_WAIT := {"ramp": 45.0, "lot": 80.0}   # game minutes before the officer comes by
+const TICKET_HOURS := Vector2(6.0, 20.0)
+const TICKET_AWAY := 9.0        # tiles off you have to be (you'd have moved it)
 ## Where the truck parks on each lake: [tile, yaw]. Turner: the bait shop lot's first
 ## spot (the barrel's pickup is the middle one); the 'Gwam: the yard by the ramp.
 const TRUCK_PARK := {
 	&"turner_pond": [Vector2(67.8, 149.9), -PI / 2.0],
 	&"agawam_mill_pond": [Vector2(21.5, 223.4), PI],
 	&"route_turner_gwam": [Vector2(4.0, 32.9), -0.124],
+	&"long_pond": [Vector2(157.15, 335.35), PI / 2.0],
+	&"route_turner_longpond": [Vector2(39.1, 456.0), 1.438],
 }
 ## Which way each lake is from Turner (the road you drive off on), and where each lake's
 ## roads come in: map -> {edge: [tile, yaw]} (yaw as in TRUCK_PARK). Turner: New Plainville
 ## Rd heads northeast (east), Old Fall River Rd west, Shawmut Ave north; the 'Gwam: the
 ## highway along the bottom comes in from the west (from Turner).
-const LAKE_DIR := {&"agawam_mill_pond": "east"}
+const LAKE_DIR := {&"agawam_mill_pond": "east", &"long_pond": "north"}
 ## The drives between places (route maps, driven in the truck: tools/gen_route.py): which
 ## lake's road leads onto one, and where each end of it comes out.
-const ROUTE_FOR := {&"agawam_mill_pond": &"route_turner_gwam"}
-const ROUTES := {&"route_turner_gwam": {"west": &"turner_pond", "east": &"agawam_mill_pond"}}
+const ROUTE_FOR := {&"agawam_mill_pond": &"route_turner_gwam", &"long_pond": &"route_turner_longpond"}
+const ROUTES := {&"route_turner_gwam": {"west": &"turner_pond", "east": &"agawam_mill_pond"},
+	&"route_turner_longpond": {"south": &"turner_pond", "north": &"long_pond"}}
 const OPPOSITE := {"north": "south", "south": "north", "east": "west", "west": "east"}
 const TRUCK_GATES := {
 	&"turner_pond": {"east": [Vector2(172.0, 154.6), -2.817], "west": [Vector2(4.0, 216.5), -0.199],
 		"north": [Vector2(4.2, 5.0), -1.171]},
 	&"agawam_mill_pond": {"west": [Vector2(4.0, 234.2), 0.0]},
 	&"route_turner_gwam": {"west": [Vector2(4.0, 32.9), -0.124], "east": [Vector2(716.0, 27.0), -3.276]},
+	&"long_pond": {"south": [Vector2(112.4, 395.8), 1.419]},
+	&"route_turner_longpond": {"south": [Vector2(39.1, 456.0), 1.438], "north": [Vector2(34.3, 4.0), -1.351]},
 }
 const JEEP_AT := Vector2(72.4, 163.7)
 const JEEP_SEEN := 3.0
@@ -500,6 +672,22 @@ var truck_parts: Array = []        # TRUCK_PARTS ids picked up
 var truck_ready_day := -1          # the day Joe's done (from JOE_READY_MIN)
 var truck_at: StringName = &""     # the lake the truck is parked at, once it runs
 var canoe_in_bed := false          # the canoe strapped in the truck bed (it goes where the truck goes)
+var trailer := ""                  # "" (none) | "welding" | "ready"
+var trailer_parts: Array = []      # TRAILER_PARTS ids found
+var trailer_ready_day := -1
+var trailer_hitched := false       # on the truck (then it's wherever the truck is)
+var trailer_heading := 0.0         # which way it points (map angle)
+var trailer_map := &""             # left standing: which lake, and where its tongue is (tiles)
+var trailer_spot := Vector2.INF
+var jon := ""                      # your own jon boat: "" | "trailer" | "water"
+var hull := &"jon"                 # what your own boat is: "jon", or "bass" once you've traded up
+var prop := ""                     # the bass boat's: "" | "bent" | "sheared"
+var jon_map := &""                 # in the water: which lake, where (map px) and its heading
+var jon_spot := Vector2.INF
+var jon_heading := 0.0
+var fines := {}                    # map id -> dollars owed
+var ticket := false                # one on the windshield you haven't seen yet
+var parked_min := -1.0             # when you last got out of the truck (-1: already ticketed there)
 var cart_part := ""                # a heavy truck part on the hand cart, being wheeled ("" none)
 ## The hand cart: which lake it's on and where (tiles, heading as a map angle), whether
 ## you've got hold of it, or whether it's in its slot in the truck.
@@ -520,6 +708,15 @@ var cuttings := 0                  # clumps you're carrying home
 var beds := {}                     # PLANT_BEDS id -> the day it was planted
 var plants_rooted := false         # the plants took hold: one treatment
 var _grow_day := -1
+var lake_rocks: Array = []         # this map's "lake_rock" spots: [pos (tiles), half its size]
+var clam_beds: Array = []          # and its "clam_bed" spots (tiles)
+var rocks_marked: Array = []       # indices into lake_rocks on the chart (Long Pond)
+var clams_mapped: Array = []       # and into clam_beds
+var survey_hint_day := -1          # the last day Ralph pointed you somewhere
+var shells_dug: Array = []         # clam_beds indices you've filled a pail from
+var pails := 0                     # full pails you're carrying home
+var shell_beds := {}               # SHELL_BEDS id -> the day it was spread
+var shells_settled := false        # it worked: one treatment
 
 
 func active() -> bool:
@@ -676,6 +873,8 @@ func learn_tip(id: String, cue := true) -> void:
 		open_goal("plants", cue)
 		if at_gwam():
 			map_hint.emit(PLANT_PATCH_PIN, "Plants")
+	elif id == "lp_shells":
+		open_goal("shells", cue)
 
 
 func add_find(id: String, cue := true) -> void:
@@ -705,6 +904,9 @@ func entries(tab: String) -> Array:
 						if id == "truck" and s[0] == "parts" and flag("saw_truck"):
 							for pid in TRUCK_PARTS:   # each part and where to look, ticked as it's found
 								steps.append(["   %s (%s)" % [TRUCK_PARTS[pid][0], PART_HINTS[pid][0]], pid in truck_parts])
+						if id == "trailer" and s[0] == "parts" and flag("trailer_asked"):
+							for pid in TRAILER_PARTS:
+								steps.append(["   %s (%s)" % [TRAILER_PARTS[pid][0], TRAILER_PARTS[pid][2]], pid in trailer_parts])
 					out.append({"id": id, "label": GOALS[id].label, "body": GOALS[id].body, "state": goals[id].state, "steps": steps})
 		"Rumors":
 			for id in RUMORS:
@@ -735,6 +937,12 @@ func on_catch(species_id := "", legend := "", released := false) -> void:
 		return
 	if goal_open("first_fish"):
 		finish_goal("first_fish")
+	if GameState.map_id == LONG_POND:
+		tick_step("longpond", "fish")
+		if species_id == "chain_pickerel" and legend == "" and rumors.has("milton1"):
+			set_flag("lp_pickerel")   # (Ralph's last Milton rung)
+		if legend != "":
+			on_milton()
 	if GameState.map_id == &"agawam_mill_pond":
 		tick_step("gwam", "fish")
 		if species_id == "bowfin" and legend == "" and rumors.has("grindle2"):
@@ -834,6 +1042,8 @@ func legend_here() -> bool:
 		return false
 	if GameState.map_id == GWAM:
 		return flag("herring_run")
+	if GameState.map_id == LONG_POND:
+		return flag("charted")
 	return true
 
 
@@ -845,6 +1055,8 @@ func legend_can_bite() -> bool:
 		return bampy_can_bite()
 	if GameState.map_id == GWAM:
 		return grindle_can_bite()
+	if GameState.map_id == LONG_POND:
+		return milton_can_bite()
 	return true
 
 
@@ -935,10 +1147,36 @@ func on_asked_jon_boat() -> void:
 	map_hint.emit(BUS_STOP_AT, "Bus stop")
 
 
+## Long Pond opens up once the 'Gwam's herring run is back: Harry tells you about it.
+func long_pond_ready() -> bool:
+	return at_gwam() and flag("herring_run") and flag("saw_bass_boat") and not flag("longpond_unlocked")
+
+
+func on_asked_long_pond() -> void:
+	tick_step("bassboat", "ask")
+	set_flag("longpond_unlocked")
+	if not LONG_POND in GameState.unlocked_maps:
+		GameState.unlocked_maps.append(LONG_POND)
+	open_goal("longpond")
+
+
+## The shopkeeper's words at the lake you're on (away from Turner).
+func counter(base: Dictionary) -> Dictionary:
+	return base.merged(RALPH, true) if GameState.map_id == LONG_POND else base
+
+
+## Are the state ramp lot's gates shut now?
+static func lot_shut() -> bool:
+	var h := WorldClock.hour()
+	return h < LOT_HOURS.x or h >= LOT_HOURS.y
+
+
 ## Off the bus at another lake (the journal's 'Gwam goal).
 func on_arrived(map_id: StringName) -> void:
 	if map_id == &"agawam_mill_pond":
 		tick_step("gwam", "bus")
+	if map_id == LONG_POND:
+		tick_step("longpond", "go")
 	if GameState.bus_trips >= TRUCK_AFTER_TRIPS and truck == "wreck" and not goals.has("truck"):
 		open_goal("truck")
 		think_once("bus_tired")
@@ -1286,6 +1524,217 @@ func _truck_tick() -> void:
 		changed.emit()
 
 
+# ------------------------------------------------------------ the trailer and the jon boat
+
+func _tow_tick() -> void:
+	if trailer == "" and not goals.has("trailer") and truck_runs() and GameState.cash >= JON_PRICE:
+		open_goal("trailer")
+		think_once("trailer_want")
+	if trailer == "welding" and (WorldClock.day > trailer_ready_day or (WorldClock.day == trailer_ready_day and WorldClock.minutes >= JOE_READY_MIN)):
+		trailer = "ready"
+		trailer_hitched = false
+		trailer_map = GameState.HOME_MAP
+		trailer_spot = TRAILER_HOME
+		trailer_heading = 0.0
+		think_once("trailer_ready")
+		changed.emit()
+
+
+func trailer_ask_ready() -> bool:
+	return goal_open("trailer") and not flag("trailer_asked")
+
+
+func on_asked_trailer() -> void:
+	set_flag("trailer_asked")
+	for id in TRAILER_PARTS:
+		if not id in trailer_parts:
+			map_hint.emit(TRAILER_PARTS[id][3], TRAILER_PARTS[id][0] + "?")
+
+
+func weld_ready() -> bool:
+	return flag("trailer_asked") and trailer == "" and trailer_parts.size() >= TRAILER_PARTS.size()
+
+
+func pay_weld() -> bool:
+	if not weld_ready() or not GameState.spend(WELD_PRICE):
+		return false
+	trailer = "welding"
+	trailer_ready_day = WorldClock.day + 1
+	tick_step("trailer", "weld")
+	changed.emit()
+	return true
+
+
+func trailer_here() -> bool:
+	if not active() or trailer != "ready":
+		return false
+	return truck_here() if trailer_hitched else trailer_map == GameState.map_id
+
+
+func towing() -> bool:
+	return trailer == "ready" and trailer_hitched
+
+
+## The ball on the truck's bumper, the trailer's tongue and its axle (tiles).
+func ball_spot() -> Vector2:
+	return truck_spot() - Vector2.from_angle(-truck_yaw()) * (Truck.HITCH_BACK / LakeMap.TILE)
+
+
+func tongue_spot() -> Vector2:
+	return ball_spot() if trailer_hitched else trailer_spot
+
+
+func axle_spot() -> Vector2:
+	return tongue_spot() - Vector2.from_angle(trailer_heading) * (Truck.TRAILER_LEN / LakeMap.TILE)
+
+
+func can_hitch() -> bool:
+	return trailer_here() and not trailer_hitched and truck_here() and ball_spot().distance_to(trailer_spot) <= HITCH_SNAP \
+			and absf(angle_difference(-truck_yaw(), trailer_heading)) < Truck.JACKKNIFE
+
+
+func hitch() -> void:
+	trailer_hitched = true
+	changed.emit()
+
+
+func unhitch() -> void:
+	trailer_spot = ball_spot()
+	trailer_map = GameState.map_id
+	trailer_hitched = false
+	changed.emit()
+
+
+## Harry loads the boat onto your trailer.
+func buy_jon() -> bool:
+	if jon != "" or not trailer_here() or not GameState.spend(JON_PRICE):
+		return false
+	jon = "trailer"
+	tick_step("trailer", "boat")
+	changed.emit()
+	return true
+
+
+## Is the used bass boat still out front of Harry's?
+func bass_for_sale() -> bool:
+	return active() and flag("herring_run") and hull != &"bass"
+
+
+func bass_price() -> int:
+	return BASS_PRICE - (BASS_TRADE if jon != "" else 0)
+
+
+## Harry's got you and the trailer there, with nothing left in the water?
+func can_buy_bass() -> bool:
+	return bass_for_sale() and at_gwam() and trailer_here() and towing() and jon != "water"
+
+
+func buy_bass() -> bool:
+	if not can_buy_bass() or not GameState.spend(bass_price()):
+		return false
+	hull = &"bass"
+	jon = "trailer"
+	prop = ""
+	if goal_open("trailer"):
+		tick_step("trailer", "boat")
+	tick_step("bassboat", "ask")
+	tick_step("bassboat", "buy")
+	changed.emit()
+	return true
+
+
+## Your boat ran onto a rock. Returns a line for the HUD.
+func on_rock(hard: bool) -> String:
+	if active() and GameState.map_id == LONG_POND:
+		set_flag("lp_found")   # (something to ask Ralph about: survey_ask_ready)
+	if not active() or hull != &"bass":
+		return ""
+	if not hard:
+		think_once("rock_scrape")
+		return "Scraped a rock"
+	if prop == "sheared":
+		return "Hit a rock"
+	prop = "sheared" if prop == "bent" else "bent"
+	think_once("prop_gone" if prop == "sheared" else "prop_bent")
+	changed.emit()
+	return "The prop's gone" if prop == "sheared" else "Hit a rock: bent prop"
+
+
+## Is your boat at this lake (on its trailer, or in the water) for a shop to work on?
+func boat_at_shop() -> bool:
+	return (jon == "trailer" and trailer_here()) or jon_here()
+
+
+func fix_prop() -> bool:
+	if prop == "" or not boat_at_shop() or not GameState.spend(PROP_PRICE):
+		return false
+	prop = ""
+	changed.emit()
+	return true
+
+
+## Is your own boat in the water here?
+func jon_here() -> bool:
+	return active() and jon == "water" and jon_map == GameState.map_id
+
+
+func fine_here() -> int:
+	return int(fines.get(String(GameState.map_id), 0)) if active() else 0
+
+
+func pay_fine() -> bool:
+	if fine_here() <= 0 or not GameState.spend(fine_here()):
+		return false
+	fines.erase(String(GameState.map_id))
+	changed.emit()
+	return true
+
+
+static func _abs_min() -> float:
+	return WorldClock.day * 1440.0 + WorldClock.minutes
+
+
+func on_parked() -> void:
+	parked_min = _abs_min()
+
+
+func on_drove_off() -> void:
+	parked_min = -1.0
+	if ticket:
+		ticket = false
+		changed.emit()
+
+
+## The environmental police come by a truck left on the ramp or badly parked in its lot.
+## Returns a line for the HUD when you find the ticket on the windshield ("" otherwise).
+func ticket_tick(map: LakeMap) -> String:
+	if ticket and player_tile.distance_to(truck_spot()) < 2.6:
+		if not flag("ticket_seen_%d" % int(parked_min)):
+			flags["ticket_seen_%d" % int(parked_min)] = true
+			_say("ticket")
+			return "Parking ticket: $%d" % fine_here() if fine_here() > 0 else ""
+		return ""
+	if parked_min < 0.0 or ticket or GameState.at_home() or is_route(GameState.map_id) or not truck_here():
+		return ""
+	var h := WorldClock.hour()
+	if lot_shut() and RampLot.in_gated_lot(map, truck_spot()):   # (still in there when the gates shut)
+		ticket = true
+		fines[String(GameState.map_id)] = fine_here() + int(FINE.lot)
+		changed.emit()
+		return "The ramp lot's closed for the night"
+	if h < TICKET_HOURS.x or h > TICKET_HOURS.y or player_tile.distance_to(truck_spot()) < TICKET_AWAY:
+		return ""
+	if _abs_min() - parked_min < float(TICKET_WAIT.ramp):
+		return ""
+	var how := RampLot.verdict(map, truck_spot(), -truck_yaw(), axle_spot() if towing() else Vector2.INF)
+	if how == "" or _abs_min() - parked_min < float(TICKET_WAIT[how]):
+		return ""
+	ticket = true
+	fines[String(GameState.map_id)] = fine_here() + int(FINE[how])
+	changed.emit()
+	return ""
+
+
 func on_asked_boat() -> void:
 	hear_rumor("canoe")
 	open_goal("canoe")
@@ -1315,11 +1764,277 @@ func _process(dt: float) -> void:
 
 ## Checks what can be seen in the world: a tent up, a fire lit, the axe, the dam.
 ## Returns a thought to show ("" for none).
+## The old ramp by Hathaway Brook, found by getting near it: it goes on the map.
+var old_ramp_at := Vector2.INF       # set by main from the map's spots
+func _longpond_poll() -> String:
+	if old_ramp_at != Vector2.INF and not flag("old_ramp") and player_tile != Vector2.INF and player_tile.distance_to(old_ramp_at) < 5.0:
+		set_flag("old_ramp")
+		think_once("old_ramp")
+		map_hint.emit(old_ramp_at, "Old ramp")
+	if not flag("lp_found") and player_tile != Vector2.INF:
+		for c in clam_beds:
+			if player_tile.distance_to(c) < CLAM_SEEN:
+				set_flag("lp_found")
+				think_once("clams")
+				break
+	return ""
+
+
+# ------------------------------------------------------------ the survey (Long Pond's quest)
+
+## The rocks and clam beds on the map just loaded (main).
+func read_survey(map: LakeMap) -> void:
+	lake_rocks.clear()
+	clam_beds.clear()
+	for sp in map.spots:
+		if String(sp.kind) == "lake_rock":
+			lake_rocks.append([sp.pos, float(sp.args[0]) * 0.5])
+		elif String(sp.kind) == "clam_bed":
+			clam_beds.append(sp.pos)
+
+
+func survey_ask_ready() -> bool:
+	return active() and GameState.map_id == LONG_POND and flag("lp_found") and not goals.has("survey")
+
+
+## Taking the job: the environmental police let your ticket here go.
+func on_asked_survey() -> void:
+	open_goal("survey")
+	if fine_here() > 0:
+		fines.erase(String(GameState.map_id))
+	changed.emit()
+
+
+func is_acre(i: int) -> bool:
+	return (lake_rocks[i][0] as Vector2).distance_to(ACRE_AT) < 0.5
+
+
+## What Square does in the boat (tiles, px/s): mark the nearest rock not yet on the chart.
+func boat_nearest(at: Vector2, speed: float) -> Dictionary:
+	if not goal_open("survey") or GameState.map_id != LONG_POND or absf(speed) > MARK_SPEED:
+		return {}
+	var best := -1
+	var best_d := INF
+	for i in lake_rocks.size():
+		var d := at.distance_to(lake_rocks[i][0]) - float(lake_rocks[i][1])
+		if not i in rocks_marked and d < best_d and d <= (ACRE_REACH if is_acre(i) else ROCK_REACH):
+			best_d = d
+			best = i
+	return {} if best < 0 else {"kind": "rock_mark", "id": str(best), "label": "Mark rock", "pos": lake_rocks[best][0]}
+
+
+func _longpond_nearest(at: Vector2) -> Dictionary:
+	var best := {}
+	var best_d := CLAM_REACH
+	for i in clam_beds.size():
+		var d := at.distance_to(clam_beds[i])
+		if d > best_d:
+			continue
+		if goal_open("survey") and not i in clams_mapped:
+			best = {"kind": "clam_map", "id": str(i), "label": "Rake up clams", "pos": clam_beds[i]}
+		elif goal_open("shells") and not i in shells_dug and shells_dug.size() < SHELL_PAILS:
+			best = {"kind": "shell_dig", "id": str(i), "label": "Fill a pail with shells", "pos": clam_beds[i]}
+		else:
+			continue
+		best_d = d
+	return best
+
+
+func _survey_act(t: Dictionary) -> String:
+	var i := int(t.id)
+	match String(t.kind):
+		"rock_mark":
+			if i in rocks_marked:
+				return ""
+			for k in lake_rocks.size():
+				if not k in rocks_marked and (k == i or (not is_acre(k) and (lake_rocks[k][0] as Vector2).distance_to(lake_rocks[i][0]) < ROCK_NEAR)):
+					rocks_marked.append(k)
+			map_hint.emit(lake_rocks[i][0], "Rock %d" % (i + 1))
+			if is_acre(i):
+				think_once("acre_rock")
+			if rocks_marked.size() >= lake_rocks.size():
+				tick_step("survey", "rocks")
+			_survey_check()
+			return "Rocks %d/%d" % [rocks_marked.size(), lake_rocks.size()]
+		"clam_map":
+			if i in clams_mapped:
+				return ""
+			if not GameState.wearing(&"waders"):
+				return "Need waders on"
+			if WorldClock.season == 3:
+				return "Water's frozen"
+			clams_mapped.append(i)
+			WorldClock.advance(CLAM_MIN)
+			Camp.acted.emit("pickup")
+			map_hint.emit(clam_beds[i], "Clams %d" % (i + 1))
+			if clams_mapped.size() >= clam_beds.size():
+				tick_step("survey", "clams")
+			_survey_check()
+			return "Clam beds %d/%d" % [clams_mapped.size(), clam_beds.size()]
+	return ""
+
+
+func _survey_check() -> void:
+	if survey_ready():
+		think_once("survey_all")
+	changed.emit()
+
+
+## Everything's on the chart, and Ralph hasn't seen it yet.
+func survey_ready() -> bool:
+	return goal_open("survey") and not lake_rocks.is_empty() \
+			and rocks_marked.size() >= lake_rocks.size() and clams_mapped.size() >= clam_beds.size()
+
+
+## Ralph points you at a rock and a clam bed you've missed, once a day. Which of his lines:
+## "survey_hint", "survey_wait", or "survey_acre" when Acre Rock is the only rock left.
+func survey_hint() -> String:
+	var acre := false
+	var rock := -1
+	for i in lake_rocks.size():
+		if not i in rocks_marked:
+			if is_acre(i):
+				acre = true
+			elif rock < 0:
+				rock = i
+	var bed := -1
+	for i in clam_beds.size():
+		if not i in clams_mapped and bed < 0:
+			bed = i
+	if rock < 0 and bed < 0:
+		return "survey_acre" if acre else ""
+	if survey_hint_day == WorldClock.day:
+		return "survey_acre" if rock < 0 and acre else "survey_wait"
+	survey_hint_day = WorldClock.day
+	if rock >= 0:
+		map_hint.emit(lake_rocks[rock][0], "Rock %d" % (rock + 1))
+	if bed >= 0:
+		map_hint.emit(clam_beds[bed], "Clams %d" % (bed + 1))
+	return "survey_hint"
+
+
+func on_survey_shown() -> void:
+	if not survey_ready():
+		return
+	GameState.add_cash(SURVEY_PAY)
+	tick_step("survey", "ralph")
+	set_flag("charted")
+
+
+## The rocks are buoyed and the lake's charted: Long Pond's quest is done.
+func charted_here() -> bool:
+	return active() and GameState.map_id == LONG_POND and flag("charted")
+
+
+## The next Milton rung Ralph can tell ("" if nothing's new).
+func milton_next() -> String:
+	if not charted_here() or flag("milton_caught"):
+		return ""
+	if not rumors.has("milton1"):
+		return "milton1"
+	return "milton2" if flag("lp_pickerel") and not rumors.has("milton2") else ""
+
+
+func tell_milton(r: String) -> void:
+	hear_rumor(r)
+	if r == "milton2":
+		map_hint.emit(MILTON_AT, "?")
+
+
+## Milton bites once you've heard both of Ralph's rungs, early in the morning.
+func milton_can_bite() -> bool:
+	var h := WorldClock.hour()
+	return charted_here() and rumors.has("milton2") and h >= MILTON_HOURS.x and h <= MILTON_HOURS.y
+
+
+func on_milton() -> void:
+	if flag("milton_caught"):
+		return
+	set_flag("milton_caught")
+	add_find("milton")
+	for r in MILTON_RUNGS:
+		if rumors.has(r):
+			rumors[r].state = "confirmed"
+	changed.emit()
+
+
+# ------------------------------------------------------------ clam shells (treatment 2)
+
+## The water tip this lake's local has for you ("" if you've had it).
+func local_tip() -> String:
+	var id := "lp_shells" if GameState.map_id == LONG_POND else "gwam_water"
+	return id if active() and not tips.has(id) else ""
+
+
+func _shell_act(t: Dictionary) -> String:
+	if WorldClock.season == 3:
+		return "Water's frozen"
+	match String(t.kind):
+		"shell_dig":
+			var i := int(t.id)
+			if i in shells_dug or shells_dug.size() >= SHELL_PAILS:
+				return ""
+			shells_dug.append(i)
+			pails += 1
+			if tips.has("lp_shells") and tips.lp_shells.state == "heard":
+				tips.lp_shells.state = "got"
+			WorldClock.advance(SHELL_MIN)
+			Camp.drain(4.0)
+			Camp.acted.emit("pickup")
+			think_once("shells_dig")
+			if shells_dug.size() >= SHELL_PAILS:
+				tick_step("shells", "dig")
+			changed.emit()
+			return "Pails %d/%d" % [shells_dug.size(), SHELL_PAILS]
+		"shell_spread":
+			var id := String(t.id)
+			if shell_beds.has(id) or pails <= 0:
+				return ""
+			pails -= 1
+			shell_beds[id] = WorldClock.day
+			WorldClock.advance(SHELL_MIN)
+			Camp.drain(4.0)
+			if shell_beds.size() >= SHELL_BEDS.size():
+				tick_step("shells", "spread")
+				think_once("shells_spread")
+			changed.emit()
+			return "Spread %d/%d" % [shell_beds.size(), SHELL_BEDS.size()]
+	return ""
+
+
+## At home: pin where the shells go the first time you bring some back, and count the
+## treatment once the last of them has had its days (the pond not frozen).
+func _shells_tick() -> void:
+	if not goal_open("shells"):
+		return
+	if pails > 0 and not flag("shell_pins"):
+		set_flag("shell_pins")
+		for id in SHELL_BEDS:
+			map_hint.emit(SHELL_BEDS[id], "Shells %d" % (SHELL_BEDS.keys().find(id) + 1))
+	if shells_settled or shell_beds.size() < SHELL_BEDS.size() or WorldClock.season == 3:
+		return
+	var last := 0
+	for id in shell_beds:
+		last = maxi(last, int(shell_beds[id]))
+	if WorldClock.day - last >= SHELL_DAYS:
+		shells_settled = true
+		treatments += 1
+		if tips.has("lp_shells"):
+			tips.lp_shells.state = "applied"
+		tick_step("shells", "settle")
+		finish_goal("shells")
+		think_once("shells_done")
+		changed.emit()
+
+
 func poll() -> String:
 	if not active() or goals.is_empty():
 		return ""
+	_tow_tick()
 	if at_gwam():
 		return _gwam_poll()
+	if GameState.map_id == LONG_POND:
+		return _longpond_poll()
 	if not GameState.at_home():
 		return ""   # (every spot below is on Turner Pond)
 	if goal_open("camp"):
@@ -1343,6 +2058,7 @@ func poll() -> String:
 	_pickup_day()
 	ensure_cart()
 	_plants_tick()
+	_shells_tick()
 	_truck_tick()
 	if flag("saw_truck") and truck == "wreck" and not flag("part_pins"):
 		_pin_parts()
@@ -1362,6 +2078,8 @@ func poll() -> String:
 func nearest(at: Vector2) -> Dictionary:
 	if at_gwam():
 		return _gwam_nearest(at)
+	if active() and GameState.map_id == LONG_POND:
+		return _longpond_nearest(at)
 	if not active() or not GameState.at_home():
 		return {}
 	var best := {"d": INF}   # (filled in place: a lambda can't reassign the locals it sees)
@@ -1378,7 +2096,7 @@ func nearest(at: Vector2) -> Dictionary:
 		consider.call("dam_log", "", "Pry log" if GameState.has_gear(&"pry_bar") else "Wedged log", DAM_LOG, DAM_REACH)
 	for id in LOOKS:
 		var lk: Dictionary = LOOKS[id]
-		if not (lk.get("once", false) and id in taken):
+		if not lk.has("map") and not (lk.get("once", false) and id in taken):
 			consider.call("look", id, LOOK_LABELS[lk.kind], lk.pos, float(LOOK_REACH_OF.get(id, LOOK_REACH)))
 	if truck == "wreck":
 		consider.call("truck_look", "", "Look", TRUCK_WRECK_AT, TRUCK_REACH)
@@ -1389,10 +2107,18 @@ func nearest(at: Vector2) -> Dictionary:
 					if id in TRUCK_HEAVY:
 						lbl = _cart_label()
 					consider.call("truck_part", id, lbl, part_pos(id), PART_REACH)
+	if flag("trailer_asked") and trailer == "":
+		for id in TRAILER_PARTS:
+			if not id in trailer_parts:
+				consider.call("trailer_part", id, "Pick up", TRAILER_PARTS[id][1], PART_REACH)
 	if goal_open("plants") and cuttings > 0:
 		for id in PLANT_BEDS:
 			if not beds.has(id):
 				consider.call("plant_set", id, "Plant", PLANT_BEDS[id], PLANT_REACH)
+	if goal_open("shells") and pails > 0:
+		for id in SHELL_BEDS:
+			if not shell_beds.has(id):
+				consider.call("shell_spread", id, "Spread shells", SHELL_BEDS[id], PLANT_REACH)
 	match barrel:
 		"buried":
 			if flag("barrel_found"):
@@ -1511,6 +2237,17 @@ func act(t: Dictionary) -> String:
 				think_once("truck_parts")
 			changed.emit()
 			return "%s %d/%d" % [TRUCK_PARTS[id][0], truck_parts.size(), TRUCK_PARTS.size()]
+		"trailer_part":
+			var pid := String(t.id)
+			if pid in trailer_parts:
+				return ""
+			trailer_parts.append(pid)
+			Camp.acted.emit("pickup")
+			if trailer_parts.size() >= TRAILER_PARTS.size():
+				tick_step("trailer", "parts")
+				think_once("trailer_parts")
+			changed.emit()
+			return "%s %d/%d" % [TRAILER_PARTS[pid][0], trailer_parts.size(), TRAILER_PARTS.size()]
 		"barrel_load":
 			if not cart_held:
 				return "Bring the hand cart" if has_cart() else "Need a hand cart"
@@ -1531,6 +2268,10 @@ func act(t: Dictionary) -> String:
 			return _ladder_act(t)
 		"plant_dig", "plant_set":
 			return _plant_act(t)
+		"rock_mark", "clam_map":
+			return _survey_act(t)
+		"shell_dig", "shell_spread":
+			return _shell_act(t)
 	return ""
 
 
@@ -1635,6 +2376,8 @@ func look(id: String) -> String:
 		old_finds[lk.sell] = int(old_finds.get(lk.sell, 0)) + 1
 		said = "Old %s" % lk.sell
 	match id:
+		"bass_boat":
+			open_goal("bassboat")
 		"research_sign":
 			open_goal("hoax")
 			tick_step("hoax", "sign")
@@ -1801,6 +2544,8 @@ func _gwam_nearest(at: Vector2) -> Dictionary:
 			consider.call("ladder_baffle", "", "Fix baffle" if plank == "carried" else "Broken baffle", BAFFLE_AT, LADDER_REACH)
 		if not flag("grate_clear"):
 			consider.call("ladder_grate", "", "Clear grate", GRATE_AT, 2.0)
+	elif bass_for_sale() and at.distance_to(BASS_AT) < 3.0:
+		consider.call("look", "bass_boat", "Look", BASS_AT, LOOK_REACH_OF.bass_boat)
 	elif count_ready():
 		consider.call("herring_count", "", "Count herring", LADDER_AT, LADDER_REACH)
 	if goal_open("plants"):
@@ -1924,9 +2669,13 @@ func on_grindle() -> void:
 # ------------------------------------------------------------ save
 
 func to_dict() -> Dictionary:
+	var live := boat_ref != null and is_instance_valid(boat_ref) and active() and boat_ref.position.x > -1000.0
+	if live and jon == "water" and boat_map == jon_map and boat_ref.kind == hull:
+		jon_spot = boat_ref.position
+		jon_heading = boat_ref.heading
 	# (only the home canoe: away, the boat is the boatyard's, also while a bus or truck back
 	# home saves on the way; in the truck bed it's off the map)
-	if boat_ref and is_instance_valid(boat_ref) and active() and boat_map == GameState.HOME_MAP and not canoe_in_bed:
+	if live and boat_map == GameState.HOME_MAP and not canoe_in_bed:
 		canoe_spot = boat_ref.position
 		canoe_heading = boat_ref.heading
 		canoe_ashore = boat_ref.ashore or boat_ref.carried
@@ -1941,10 +2690,17 @@ func to_dict() -> Dictionary:
 		"truck": truck, "truck_parts": truck_parts.duplicate(), "truck_ready_day": truck_ready_day,
 		"truck_at": String(truck_at), "canoe_in_bed": canoe_in_bed, "cart_part": cart_part,
 		"cart": [String(cart_map), cart_spot.x, cart_spot.y, cart_yaw, cart_held, cart_in_truck] if cart_spot != Vector2.INF else [String(cart_map), cart_held, cart_in_truck],
+		"trailer": trailer, "trailer_parts": trailer_parts.duplicate(), "trailer_ready_day": trailer_ready_day,
+		"trailer_at": [String(trailer_map), trailer_spot.x if trailer_spot != Vector2.INF else 0.0, trailer_spot.y if trailer_spot != Vector2.INF else 0.0, trailer_heading, trailer_hitched],
+		"hull": String(hull), "prop": prop,
+		"jon": [jon, String(jon_map), jon_spot.x if jon_spot != Vector2.INF else 0.0, jon_spot.y if jon_spot != Vector2.INF else 0.0, jon_heading],
+		"fines": fines.duplicate(), "ticket": ticket, "parked_min": parked_min,
 		"part_spots": _vec_dict(part_spots), "truck_parked": _park_dict(),
 		"asked_water": asked_water, "harry_swap": harry_swap,
 		"ladder_taken": ladder_taken.duplicate(), "ladder_binned": ladder_binned, "plank": plank, "count_year": count_year,
 		"plants_dug": plants_dug.duplicate(), "cuttings": cuttings, "beds": beds.duplicate(), "plants_rooted": plants_rooted,
+		"rocks_marked": rocks_marked.duplicate(), "clams_mapped": clams_mapped.duplicate(), "survey_hint_day": survey_hint_day,
+		"shells": [shells_dug.duplicate(), pails, shell_beds.duplicate(), shells_settled],
 		"trip": trip.duplicate(true), "trip_last": trip_last.duplicate()}
 
 
@@ -1973,6 +2729,14 @@ func from_dict(d: Dictionary) -> void:
 	cuttings = int(d.get("cuttings", 0))
 	beds = (d.get("beds", {}) as Dictionary).duplicate()
 	plants_rooted = bool(d.get("plants_rooted", false))
+	rocks_marked = Array(d.get("rocks_marked", [])).map(func(v): return int(v))   # (JSON brings numbers back as floats)
+	clams_mapped = Array(d.get("clams_mapped", [])).map(func(v): return int(v))
+	survey_hint_day = int(d.get("survey_hint_day", -1))
+	var sh: Array = d.get("shells", [[], 0, {}, false])
+	shells_dug = Array(sh[0]).map(func(v): return int(v))
+	pails = int(sh[1])
+	shell_beds = (sh[2] as Dictionary).duplicate()
+	shells_settled = bool(sh[3])
 	if tips.has("gwam_water") and not goals.has("plants"):
 		goals["plants"] = {"state": "open", "steps": [], "day": WorldClock.day}   # (a save from before the plants)
 	largemouth = int(d.get("largemouth", 0))
@@ -2011,6 +2775,24 @@ func from_dict(d: Dictionary) -> void:
 	elif barrel == "carried" or cart_part != "":
 		cart_held = true   # (a save from before the cart was a thing: you were pushing it)
 		cart_map = &"turner_pond"
+	trailer = String(d.get("trailer", ""))
+	trailer_parts = Array(d.get("trailer_parts", []))
+	trailer_ready_day = int(d.get("trailer_ready_day", -1))
+	var ta: Array = d.get("trailer_at", ["", 0.0, 0.0, 0.0, false])
+	trailer_map = StringName(ta[0])
+	trailer_spot = Vector2(float(ta[1]), float(ta[2]))
+	trailer_heading = float(ta[3])
+	trailer_hitched = bool(ta[4])
+	var jb: Array = d.get("jon", ["", "", 0.0, 0.0, 0.0])
+	jon = String(jb[0])
+	hull = StringName(d.get("hull", "jon"))
+	prop = String(d.get("prop", ""))
+	jon_map = StringName(jb[1])
+	jon_spot = Vector2(float(jb[2]), float(jb[3]))
+	jon_heading = float(jb[4])
+	fines = (d.get("fines", {}) as Dictionary).duplicate()
+	ticket = bool(d.get("ticket", false))
+	parked_min = float(d.get("parked_min", -1.0))
 	part_spots = {}
 	truck_parked = {}
 	trip = d.get("trip", {})

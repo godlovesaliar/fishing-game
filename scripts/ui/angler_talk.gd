@@ -25,10 +25,11 @@ func build() -> void:
 	Paper.text(c, Vector2(12, 26), _said, 8, Paper.INK, false, 236)
 	var y := 66.0
 	var opts: Array = [["How's the fishing?", func(): _say(kind, "chat")]]
-	if npc.get("local", false) and Story.active() and not Story.tips.has("gwam_water"):
+	if npc.get("local", false) and Story.local_tip() != "":
+		var tip := Story.local_tip()
 		opts.append(["Ask about clearing up the water", func():
-			_said = OtherAnglers._line("friendly", "tip")
-			Story.learn_tip("gwam_water")
+			_said = OtherAnglers._line("friendly", "tip" if tip == "gwam_water" else "tip_shells")
+			Story.learn_tip(tip)
 			refresh()])
 	elif kind == "friendly" and int(npc.get("caught", 0)) > 0:
 		opts.append(["Ask what they're using", func(): _say(kind, "secret")])

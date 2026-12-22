@@ -187,32 +187,48 @@ func _base(at: Vector3) -> float:
 	return floor_y if inside else gy(at.x, at.z)
 
 
-## A bedroll: the sleeping bag if you have one, else a blanket on the floor.
+## Where you sleep: your sleeping bag laid out if it's here, else just the tent floor with
+## a jacket folded up for a pillow.
 func bedroll(bag: bool) -> Node3D:
 	var root := Node3D.new()
+	if not bag:
+		_soft(root, Vector3(0.36, 0.05, 0.24), Vector3(0, 0.025, -0.46), Color(0.55, 0.22, 0.2))
+		_soft(root, Vector3(0.33, 0.045, 0.21), Vector3(0.01, 0.07, -0.465), Color(0.49, 0.19, 0.18))
+		_soft(root, Vector3(0.05, 0.02, 0.2), Vector3(-0.08, 0.095, -0.46), Color(0.8, 0.77, 0.68))   # (the collar)
+		return root
+	var blue := Color(0.2, 0.32, 0.5)
+	_soft(root, Vector3(0.55, 0.09, 1.2), Vector3(0, 0.045, 0), blue)
+	for i in 5:   # quilted across
+		_soft(root, Vector3(0.53, 0.035, 0.19), Vector3(0, 0.095, -0.12 + i * 0.165), blue.lightened(0.06))
+	_soft(root, Vector3(0.56, 0.03, 0.22), Vector3(0, 0.105, -0.27), Color(0.75, 0.62, 0.3))   # its top turned back
+	_soft(root, Vector3(0.36, 0.08, 0.17), Vector3(0, 0.12, -0.48), Color(0.8, 0.77, 0.68))    # a pillow
+	return root
+
+
+## A soft-edged slab `sz` big, its middle at `at`.
+func _soft(root: Node3D, sz: Vector3, at: Vector3, col: Color) -> void:
+	var c := CapsuleMesh.new()
+	c.radius = 0.5
+	c.height = 2.0
+	c.radial_segments = 20
+	c.rings = 6
 	var b := BoxMesh.new()
-	b.size = Vector3(0.55, 0.09 if bag else 0.03, 1.2)
+	b.size = Vector3(sz.x * 0.96, sz.y * 0.5, sz.z * 0.96)
 	var mi := MeshInstance3D.new()
 	mi.mesh = b
-	mi.material_override = _mat(Color(0.2, 0.32, 0.5) if bag else Color(0.55, 0.22, 0.2))
-	mi.position.y = b.size.y * 0.5
+	mi.position = at
+	mi.material_override = _mat(col)
 	root.add_child(mi)
-	if bag:   # the bag's top turned back
-		var fold := BoxMesh.new()
-		fold.size = Vector3(0.56, 0.02, 0.22)
-		var fm := MeshInstance3D.new()
-		fm.mesh = fold
-		fm.material_override = _mat(Color(0.75, 0.62, 0.3))
-		fm.position = Vector3(0, b.size.y + 0.01, -0.25)
-		root.add_child(fm)
-	var p := BoxMesh.new()   # a pillow (a rolled-up jacket)
-	p.size = Vector3(0.36, 0.08, 0.16)
-	var pm := MeshInstance3D.new()
-	pm.mesh = p
-	pm.material_override = _mat(Color(0.8, 0.77, 0.68))
-	pm.position = Vector3(0, b.size.y + 0.03, -0.48)
-	root.add_child(pm)
-	return root
+	# rolled edges all round
+	for s in [-1.0, 1.0]:
+		for e in [[Vector3(s * sz.x * 0.47, 0, 0), sz.z, Vector3(PI / 2.0, 0, 0)], [Vector3(0, 0, s * sz.z * 0.47), sz.x, Vector3(0, 0, PI / 2.0)]]:
+			var tube := MeshInstance3D.new()
+			tube.mesh = c
+			tube.scale = Vector3(sz.y, float(e[1]) * 0.5, sz.y)
+			tube.rotation = e[2]
+			tube.position = at + e[0]
+			tube.material_override = mi.material_override
+			root.add_child(tube)
 
 
 ## The building plan, pinned to a board on a stake.

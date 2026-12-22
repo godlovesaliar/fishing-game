@@ -1,7 +1,7 @@
 class_name PackView
 extends TextureRect
 ## The pack menu's 3D scene (models in assets/models/pack/pack.glb, built by
-## tools/blender/build_pack.py): a canvas groundsheet with your rucksack stood on it and
+## tools/blender/build_pack.py): a canvas groundsheet with your bag stood on it and
 ## what you carry laid out around it, and your angler standing behind in what they wear. Opening it throws
 ## the flap back and everything comes out of the bag to its place. `gear` lifts the
 ## camera off the groundsheet and up to the angler (the Gear view).
@@ -10,7 +10,6 @@ extends TextureRect
 
 const MODEL := "res://assets/models/pack/pack.glb"
 const BAG_AT := Vector3(0.0, 0.0, -0.31)
-const BAG_SIZE := 0.86
 const MOUTH := Vector3(0.0, 0.34, -0.31)
 const FLAP_AT := Vector3(0.0, 0.40, -0.0893)    # its hinge, from the bag's bottom centre
 const FLAP_OPEN := -3.75
@@ -96,12 +95,14 @@ func setup(px: Vector2) -> void:
 	var bag := Node3D.new()
 	bag.position = BAG_AT
 	bag.rotation.y = 0.06
-	bag.scale = Vector3.ONE * (1.0 if GameState.wearing(&"big_pack") else BAG_SIZE)
 	_vp.add_child(bag)
-	bag.add_child(part("PK_Bag"))
-	_flap = part("PK_Flap")
-	_flap.position = FLAP_AT
-	bag.add_child(_flap)
+	if GameState.wearing(&"big_pack"):
+		bag.add_child(part("PK_Bag"))
+		_flap = part("PK_Flap")
+		_flap.position = FLAP_AT
+		bag.add_child(_flap)
+	else:
+		bag.add_child(ToteBag.make())   # (what you carry things in until you buy the pack)
 	angler = load("res://scripts/iso/angler.gd").new()
 	angler.scale = Vector3.ONE * (Angler.RIG_HEIGHT / Angler.HEIGHT)
 	angler.position = ANGLER_AT
@@ -269,10 +270,11 @@ func _process(dt: float) -> void:
 
 
 func _apply(dt: float) -> void:
-	if _flap == null:
+	if _cam == null or _ring == null:
 		return
 	var k := 1.0 - exp(-dt * 7.0)
-	_flap.rotation.x = FLAP_OPEN * _ease(_t / 0.45)
+	if _flap:
+		_flap.rotation.x = FLAP_OPEN * _ease(_t / 0.45)
 	for key in _things:
 		var th: Dictionary = _things[key]
 		var f := _ease((_t - 0.22 - float(th.i) * STAGGER) / FLY)

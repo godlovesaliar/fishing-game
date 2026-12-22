@@ -10,7 +10,7 @@ const RIG := BASE + "_Basic Locomotion Pack/Y Bot.fbx"
 ## name -> [file, loop]
 const ANIMS := {
 	"idle": ["_Basic Locomotion Pack/idle.fbx", true],
-	"walk": ["_Basic Locomotion Pack/walking.fbx", true],
+	"walk": ["stroll.res", true],         # Mixamo's walk, calmed down (tools/bake_stroll.gd)
 	"jog": ["Jog Forward.fbx", true],
 	"cast": ["Fishing Cast.fbx", false],
 	"hold": ["Fishing Idle.fbx", true],
@@ -41,7 +41,7 @@ const ACTIONS := {
 	"land": [["land"], 1.1],                     # lifting a fish out of the water
 }
 ## Chores AnglerPose works out itself (no clip): kind -> seconds.
-const CHORES := {"chop": 3.0 * AnglerPose.CHOP_SWING, "pickup": 0.85, "place": 1.0}
+const CHORES := {"chop": 3.0 * AnglerPose.CHOP_SWING, "pickup": 0.85, "place": 1.0, "net": AnglerPose.NET_LEN}
 ## Render layer the angler lives on: the world cameras skip it and a second,
 ## unfiltered pass draws it over the painterly world (main.gd), so it stays crisp.
 const LAYER := 1 << 9
@@ -53,8 +53,11 @@ const CRISP := false
 const OCCLUDER := 1 << 10
 const HEIGHT := 0.78           # world units tall (a tile is about 2.5 game meters)
 const RIG_HEIGHT := 1.8
-const WALK_SPEED := 1.45       # rig units per second the walk cycle covers
-const JOG_SPEED := 3.2         # and the jog cycle
+const WALK_SPEED := 1.74 * AnglerStyle.LEG   # rig units per second the walk cycle covers
+const JOG_SPEED := 3.2 * AnglerStyle.LEG     # and the jog cycle
+## Past this pace (world units per second) a walk breaks into the jog clip: a full push of
+## the stick is quicker than anyone walks, and the feet slid along under it.
+const HUSTLE := 1.08
 # Fishing Cast timing (seconds): back cast reaches the top, the forward swing, the
 # follow-through, then the animation reels in until the end.
 const CAST_TOP := 1.45
@@ -76,6 +79,7 @@ var pose: AnglerPose     # arms, hands and rod on top of the clips (scripts/iso/
 var model: AnglerModel   # body and clothes; model.wear(slot, variant) swaps an outfit piece
 var state := ""
 var _action_t := 0.0
+var _pace := 0.0         # the walking pace, smoothed
 var show_rod := true
 var worn := {}          # gear over the saved look (see restyle)
 ## The rod slung across the back instead of in the hand: the player's choice (Square,
@@ -184,6 +188,9 @@ func _load_animations() -> void:
 		var file: String = ANIMS[key][0]
 		if not ResourceLoader.exists(BASE + file):
 			continue
+		if file.ends_with(".res"):      # (baked for this skeleton already)
+			lib.add_animation(key, load(BASE + file))
+			continue
 		var scn: Node = (load(BASE + file) as PackedScene).instantiate()
 		var players := scn.find_children("*", "AnimationPlayer", true, false)
 		if players.is_empty():
@@ -238,7 +245,7 @@ func _pin_hips(a: Animation, drop := 0.0) -> void:
 			var first: Vector3 = a.track_get_key_value(i, 0)
 			for k in a.track_get_key_count(i):
 				var v: Vector3 = a.track_get_key_value(i, k)
-				a.track_set_key_value(i, k, Vector3(first.x, v.y - drop, first.z))
+				a.track_set_key_value(i, k, Vector3(first.x, AnglerStyle.hips_y(v.y - drop), first.z))
 
 
 ## Colors the one-piece Y Bot by which bone moves each vertex: flannel shirt, waders,
@@ -252,6 +259,7 @@ func _dress() -> void:
 	else:
 		_dress_mannequin()
 	pose = AnglerPose.new()
+	pose.model = model
 	pose.name = "AnglerPose"
 	skeleton.add_child(pose)
 	back_mount = BoneAttachment3D.new()
@@ -396,14 +404,17 @@ func play(name: String, blend := 0.25, speed := 1.0) -> void:
 	anim.speed_scale = speed
 
 
-## Walking at `pace` world units per second (0 = standing).
-func locomote(pace: float, holding_rod: bool, jogging := false) -> void:
+## Walking at `pace` world units per second (0 = standing), the clip run at the speed
+## that keeps the feet from sliding. `loaded` (the canoe, the cart) never breaks into a jog.
+func locomote(pace: float, holding_rod: bool, jogging := false, loaded := false) -> void:
+	_pace = lerpf(_pace, pace, 0.25) if pace > 0.05 else 0.0
 	if _action_t > 0.0:
 		return
-	if pace > 0.05 and jogging and anim.has_animation("a/jog"):
-		play("jog", 0.2, clampf(pace / (JOG_SPEED * HEIGHT / RIG_HEIGHT), 0.6, 1.4))
+	var k := HEIGHT / RIG_HEIGHT
+	if pace > 0.05 and not loaded and anim.has_animation("a/jog") and (jogging or _pace > HUSTLE * (0.88 if state == "jog" else 1.0)):
+		play("jog", 0.2, clampf(_pace / (JOG_SPEED * k), 0.85, 2.0))
 	elif pace > 0.05:
-		play("walk", 0.2, clampf(pace / (WALK_SPEED * HEIGHT / RIG_HEIGHT), 0.6, 2.0 if jogging else 1.25))
+		play("walk", 0.2, clampf(_pace / (WALK_SPEED * k), 0.6, 1.7))
 	else:
 		play("hold" if holding_rod else "idle", 0.35)
 

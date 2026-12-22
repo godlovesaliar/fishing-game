@@ -57,7 +57,7 @@ func _layout() -> void:
 
 
 func build() -> void:
-	shop_name = "Bruce's Baits" if GameState.at_home() else String(Story.GLEN.shop)
+	shop_name = "Bruce's Baits" if GameState.at_home() else String(Story.counter(Story.GLEN).shop)
 	mode = WALL
 	cart.clear()
 	_on_counter = false
@@ -125,7 +125,7 @@ func _stock_list() -> void:
 		if g.story_only and (not Story.active() or (g.needs_flag != "" and not Story.flag(g.needs_flag))):
 			continue   # (the cleanup's tools: story mode, and some only once you need them)
 		var b: String = {"terminal": "Jigs & Plastics", "clothing": "Clothing", "tool": "Tools"}.get(g.category, "Camp & Food")
-		_list(by_bay, b, "gear", g, g.price, not g.consumable)
+		_list(by_bay, b, "gear", g, g.price, not g.consumable and g.max_owned == 1)
 	for f in DB.by_price(DB.food):
 		if not f.sold:
 			continue   # (a fish sandwich: you make it at camp)
@@ -161,7 +161,7 @@ func _owned(key: String) -> bool:
 	match e.kind:
 		"rod": return id in GameState.owned_rods
 		"reel": return id in GameState.owned_reels
-		"gear": return e.once and GameState.has_gear(id)
+		"gear": return GameState.gear_full(id)
 	return false
 
 
@@ -213,6 +213,8 @@ func refusal(key: String) -> String:
 				eats += int(cart[k])
 		if Camp.food_count() + eats >= Camp.food_capacity():
 			return "Pack full"
+	if e.kind == "gear" and not e.res.consumable and not e.once and GameState.gear_count(e.res.id) + n >= e.res.max_owned:
+		return "That's all you need"
 	if n >= STACK_MAX:
 		return "That's all"
 	if n == 0 and e.kind != "rod" and view.free_spot() < 0:
@@ -688,7 +690,7 @@ func _start_talk(returning := false) -> void:
 	var S: Dictionary = Story.SHOP
 	if not GameState.at_home():
 		if not returning:
-			_lines = [[Story.GLEN.keeper, Story.GLEN.hello, null]]
+			_lines = [[Story.counter(Story.GLEN).keeper, Story.counter(Story.GLEN).hello, null]]
 		if Story.active() and GameState.map_id == &"agawam_mill_pond":
 			Story.set_flag("met_harry")   # (now Bruce can be asked about him)
 		_make_choices()
@@ -743,6 +745,16 @@ func _make_choices() -> void:
 				_say_lines([[S.you, S.joe_ask, null], [S.keeper, S.joe_reply, func(): Story.pay_joe()]])])
 	elif Story.truck == "towed":
 		_choices.append(["Ask about the truck", func(): _say_lines([[S.keeper, S.joe_waiting, null]])])
+	if Story.trailer_ask_ready():
+		_choices.append([S.trailer_choice, func(): _say_lines([[S.you, S.trailer_ask, null], [S.keeper, S.trailer_reply, func(): Story.on_asked_trailer()]])])
+	if Story.weld_ready():
+		_choices.append(["%s ($%d)" % [S.weld_choice, Story.WELD_PRICE], func():
+			if GameState.cash < Story.WELD_PRICE:
+				_say_lines([[S.you, S.weld_ask, null], [S.keeper, S.weld_broke, null]])
+			else:
+				_say_lines([[S.you, S.weld_ask, null], [S.keeper, S.weld_reply, func(): Story.pay_weld()]])])
+	elif Story.trailer == "welding":
+		_choices.append(["Ask about the trailer", func(): _say_lines([[S.keeper, S.weld_waiting, null]])])
 	if Story.met_keeper and not Story.flag("canoe_found"):
 		_choices.append(["Ask about a boat", func(): _say_lines([[S.you, S.boat_ask, null], [S.keeper, S.boat_reply, func(): Story.on_asked_boat()]])])
 	if not GameState.creel.is_empty():
@@ -754,15 +766,57 @@ func _make_choices() -> void:
 ## Glen Charlie Baits' counter (Harry, in the boathouse): look at the wall, rent a boat for
 ## the day, rent a pup tent for the night, sell fish, leave.
 func _glen_choices() -> void:
-	var G: Dictionary = Story.GLEN
-	var Y: Dictionary = Story.YARD
+	var G: Dictionary = Story.counter(Story.GLEN)
+	var Y: Dictionary = Story.counter(Story.YARD)
+	var T: Dictionary = Story.counter(Story.TOW)
 	_choices = [["Look around", func(): _end_talk()]]
+	if Story.fine_here() > 0:
+		_choices.append(["%s ($%d)" % [T.fine_choice, Story.fine_here()], func():
+			if GameState.cash < Story.fine_here():
+				_say_lines([[G.keeper, T.fine_broke, null]])
+			else:
+				_say_lines([[G.keeper, T.fine_paid, func():
+					Story.pay_fine()
+					GameState.save_game()]])])
+	var A: Dictionary = Story.counter(Story.BASS)
+	if Story.bass_for_sale() and Story.at_gwam() and Story.flag("longpond_unlocked"):
+		_choices.append(["%s ($%d%s)" % [A.buy_choice, Story.bass_price(), " and your jon boat" if Story.jon != "" else ""], func():
+			if not Story.can_buy_bass():
+				_say_lines([[G.keeper, A.buy_trailer, null]])
+			elif GameState.cash < Story.bass_price():
+				_say_lines([[G.keeper, A.buy_broke, null]])
+			else:
+				_say_lines([[G.keeper, A.buy, func():
+					Story.buy_bass()
+					GameState.save_game()]])])
+	if Story.active() and Story.prop != "":
+		_choices.append(["%s ($%d)" % [A.prop_choice, Story.PROP_PRICE], func():
+			if not Story.boat_at_shop():
+				_say_lines([[G.keeper, A.prop_bring, null]])
+			elif GameState.cash < Story.PROP_PRICE:
+				_say_lines([[G.keeper, A.prop_broke, null]])
+			else:
+				_say_lines([[G.keeper, A.prop, func():
+					Story.fix_prop()
+					GameState.save_game()]])])
+	if Story.active() and Story.trailer == "ready" and Story.jon == "":
+		_choices.append(["%s ($%d)" % [T.buy_choice, Story.JON_PRICE], func():
+			if not (Story.trailer_here() and Story.towing()):
+				_say_lines([[G.keeper, T.buy_trailer, null]])
+			elif GameState.cash < Story.JON_PRICE:
+				_say_lines([[G.keeper, T.buy_broke, null]])
+			else:
+				_say_lines([[G.keeper, T.buy, func():
+					Story.buy_jon()
+					GameState.save_game()]])])
 	for kind in [&"jon", &"canoe"]:
 		var price: int = Story.RENT_PRICE[kind]
 		var label := "Rent the jon boat ($%d)" % price if kind == &"jon" else "Rent a canoe ($%d)" % price
 		var k: StringName = kind
 		_choices.append([label, func():
-			if GameState.has_rental() and GameState.rental == k:
+			if Story.fine_here() > 0:
+				_say_lines([[G.keeper, T.fine_block, null]])
+			elif GameState.has_rental() and GameState.rental == k:
 				_say_lines([[G.keeper, Y.rented, null]])
 			elif GameState.cash < price:
 				_say_lines([[G.keeper, G.broke, null]])
@@ -779,11 +833,14 @@ func _glen_choices() -> void:
 				_say_lines([[G.keeper, G.pup_rent, func(): _make_choices(); _update()]])
 			else:
 				_say_lines([[G.keeper, G.broke, null]])])
-	if Story.swap_turn() == "harry":
+	if Story.long_pond_ready():
+		_choices.append([G.lp_choice, func(): _say_lines([[G.you, G.lp_ask, null], [G.keeper, G.lp_reply, null],
+			[Story.SHOP.unlocked, DB.maps[Story.LONG_POND].display_name, func(): Story.on_asked_long_pond()]])])
+	if Story.at_gwam() and Story.swap_turn() == "harry":
 		var first := Story.harry_swap == 1
 		_choices.append([G.bruce_choice if first else G.bruce_more, func():
 			_say_lines([[G.you, G.bruce_ask, null], [G.keeper, Story.swap_line(), func(): Story.on_swap_told()]])])
-	elif Story.active() and Story.swap_done():
+	elif Story.at_gwam() and Story.swap_done():
 		_choices.append([G.bruce_choice, func(): _say_lines([[G.keeper, G.bruce_done, null]])])
 	# the herring run: ask about the choked ladder once you've seen it, then the Grindle
 	if Story.ladder_ask_ready():
@@ -796,6 +853,23 @@ func _glen_choices() -> void:
 		if rung == "grindle1":
 			said.push_front([G.keeper, G.ladder_thanks, null])   # (thanks for the ladder, then the story)
 		_choices.append([G.news_choice, func(): _say_lines(said)])
+	# Long Pond's survey: Ralph gives it, points you at spots, and pays for the finished chart
+	if Story.survey_ask_ready():
+		_choices.append([G.survey_choice, func():
+			var talk := [[G.you, G.survey_ask, null], [G.keeper, G.survey_reply, null]]
+			if Story.fine_here() > 0:
+				talk.append([G.keeper, G.survey_ticket, null])
+			talk[-1][2] = func(): Story.on_asked_survey(); GameState.save_game()
+			_say_lines(talk)])
+	elif Story.survey_ready() and GameState.map_id == Story.LONG_POND:
+		_choices.append([G.survey_show, func(): _say_lines([[G.keeper, G.survey_done, func():
+			Story.on_survey_shown()
+			GameState.save_game()]])])
+	elif Story.goal_open("survey") and GameState.map_id == Story.LONG_POND:
+		_choices.append([G.survey_more, func(): _say_lines([[G.keeper, G[Story.survey_hint()], null]])])
+	var milton := Story.milton_next()
+	if milton != "":
+		_choices.append([G.news_choice, func(): _say_lines([[G.keeper, G[milton], func(): Story.tell_milton(milton)]])])
 	if not GameState.creel.is_empty():
 		_choices.append(["Sell fish ($%d)" % GameState.creel_value(), func(): sell_fish(); _make_choices(); _update()])
 	_choices.append(["Leave", func(): _say_lines([[G.keeper, G.bye, func(): close()]])])

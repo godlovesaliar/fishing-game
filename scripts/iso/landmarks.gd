@@ -54,6 +54,9 @@ func build(world: IsoWorld) -> void:
 			"boatyard": _boatyard(p, Vector2(a[0], a[1]) if a.size() > 1 else Vector2(8, 5))
 			"yard_office": _yard_office(p, a[0] if a.size() > 0 else 0.0)
 			"ramp": _ramp(p, a[0] if a.size() > 0 else 0.0, a[1] if a.size() > 1 else 5.0, a[2] if a.size() > 2 else 2.5)
+			"lake_rock": _lake_rock(p, a[0], a[1])
+			"lot_gate": _lot_gate(p)
+			"clam_bed": _clam_bed(p)
 			"lot": _lot_lines(p, Vector2(a[0], a[1]) if a.size() > 1 else Vector2(6, 5))
 	_plane = _plane_model()
 	_plane.visible = false
@@ -143,10 +146,12 @@ func _root(p: Vector2, yaw: float, occlude := false) -> Node3D:
 # ------------------------------------------------------------ the neighborhood
 
 ## A cellar hole: low concrete walls round a sunken floor, steps up to a door that isn't
-## there, a chimney stub, weeds. The one at the top of the yellow path was your home.
-func _foundation(p: Vector2, yaw: float, home: bool) -> void:
+## there, a chimney stub, weeds. The shop owners' old homes (Booker 2026-12-21), in map order:
+## Kyle's (top of the yellow path, `swings`), Glenn's, Bruce's (by the crayfish pond), and the
+## Johnsons' (Harry and Ralph) up on the road east of the church.
+func _foundation(p: Vector2, yaw: float, swings: bool) -> void:
 	var n := _root(p, yaw)
-	var size := Vector2(2.6, 1.9) if home else Vector2(2.2, 1.7)
+	var size := Vector2(2.6, 1.9) if swings else Vector2(2.2, 1.7)
 	var wall := 0.12
 	var h := 0.22
 	var con := CONCRETE.darkened(_rng.randf() * 0.12)
@@ -167,7 +172,7 @@ func _foundation(p: Vector2, yaw: float, home: bool) -> void:
 	for k in 10:
 		var at := Vector3(_rng.randf_range(-size.x / 2, size.x / 2), 0.0, _rng.randf_range(-size.y / 2, size.y / 2))
 		_box(n, Vector3(0.04, 0.18 + _rng.randf() * 0.18, 0.04), at + Vector3(0, 0.05, 0), Color(0.34, 0.42, 0.2), Vector3(0, 0, _rng.randf_range(-0.3, 0.3)))
-	if home:
+	if swings:
 		# a rusted swing-set frame still standing in what was the yard
 		var y := Node3D.new()
 		y.position = Vector3(size.x / 2 + 0.7, 0, -0.2)
@@ -406,6 +411,8 @@ func _process(dt: float) -> void:
 		return
 	if not _cars.is_empty():
 		_drive_cars(dt)
+	if not _gate_arms.is_empty():
+		_swing_gates(dt)
 	if _plane_t < 0.0:
 		_plane_wait -= dt
 		if _plane_wait > 0.0 or WorldClock.daylight() < 0.5 or not GameState.at_home():   # (Turner only, Booker)
@@ -555,7 +562,7 @@ func _mw_sign(p: Vector2, yaw: float) -> void:
 		_box(n, Vector3(0.06, 0.62, 0.06), Vector3(x, 0.31, 0), OLD_WOOD)
 	_box(n, Vector3(0.84, 0.36, 0.04), Vector3(0, 0.6, 0.03), MW_GREEN)
 	var t := Label3D.new()
-	t.text = "PUBLIC ACCESS\nAGAWAM MILL POND"
+	t.text = "PUBLIC ACCESS\n" + _lake_name()
 	t.font_size = 22
 	t.pixel_size = 0.0024
 	t.modulate = Color(0.95, 0.93, 0.85)
@@ -591,7 +598,7 @@ func _launch_sign(p: Vector2, yaw: float) -> void:
 	_box(n, Vector3(0.06, 0.5, 0.06), Vector3(0, 0.25, 0), OLD_WOOD)
 	_box(n, Vector3(0.42, 0.24, 0.03), Vector3(0, 0.5, 0.03), MW_GREEN)
 	var t := Label3D.new()
-	t.text = "SPECTACLE POND"
+	t.text = "SPECTACLE POND" if GameState.map_id != &"long_pond" else "TAMARACK PARK"
 	t.font_size = 20
 	t.pixel_size = 0.002
 	t.modulate = Color(0.95, 0.93, 0.85)
@@ -645,6 +652,127 @@ func _ramp(p: Vector2, yaw: float, length: float, width: float) -> void:
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mi.material_override = m
 	add_child(mi)
+
+
+func _lake_name() -> String:
+	return String(DB.maps[GameState.map_id].display_name).to_upper() if DB.maps.has(GameState.map_id) else ""
+
+
+## A boulder in the lake, `size` tiles across. `high` is meters over the water; a negative one
+## is that far under it, a dark shape you only see from close by. The big flat one has bushes.
+func _lake_rock(p: Vector2, size: float, high: float) -> void:
+	var n := Node3D.new()
+	n.position = Vector3(p.x, 0.0, p.y)
+	n.rotation.y = _rng.randf() * TAU
+	add_child(n)
+	var top := high * 0.4
+	var grey := Color(0.62, 0.58, 0.53).lerp(Color(0.5, 0.49, 0.47), _rng.randf())
+	var parts := 1 if size < 1.0 else 5
+	for k in parts:
+		var a := k * TAU / 4.0 + _rng.randf() * 0.5
+		var off := Vector3.ZERO if k == 0 else Vector3(cos(a), 0, sin(a)) * size * 0.27
+		var r := size * (0.5 if parts == 1 else 0.36 if k == 0 else 0.25)
+		var m := CylinderMesh.new()   # (a chunky, tapered block: flat on top)
+		var h := 0.7
+		m.height = h
+		m.bottom_radius = r * 1.1
+		m.top_radius = r * _rng.randf_range(0.6, 0.85) if high < 0.6 or parts > 1 else r * 0.25
+		m.radial_segments = 7
+		m.rings = 0
+		var mi := MeshInstance3D.new()
+		mi.mesh = m
+		mi.material_override = _mat(grey.darkened(_rng.randf() * 0.12) if high > 0.0 else Color(0.2, 0.2, 0.17))
+		mi.position = off + Vector3(0, top - h * 0.5 - (0.0 if k == 0 else _rng.randf() * 0.08), 0)
+		mi.rotation = Vector3(_rng.randf_range(-0.1, 0.1), _rng.randf() * TAU, _rng.randf_range(-0.1, 0.1))
+		n.add_child(mi)
+	if parts > 1 and high > 0.6:
+		for k in 5:
+			var a2 := _rng.randf() * TAU
+			var s := SphereMesh.new()
+			s.radius = _rng.randf_range(0.09, 0.17)
+			s.height = s.radius * 1.5
+			s.radial_segments = 7
+			s.rings = 4
+			var b := MeshInstance3D.new()
+			b.mesh = s
+			b.material_override = _mat(Color(0.33, 0.5, 0.2).lerp(Color(0.5, 0.62, 0.24), _rng.randf()))
+			b.position = Vector3(cos(a2) * size * 0.34, top + 0.05, sin(a2) * size * 0.34)
+			n.add_child(b)
+
+
+## Asian clams on a sandy shallow: a scatter of thumbnail shells, tan and white.
+func _clam_bed(p: Vector2) -> void:
+	var n := Node3D.new()
+	add_child(n)
+	var laid := 0
+	for k in 600:   # (washed up along the waterline, where you can see them)
+		var at := p + Vector2.from_angle(_rng.randf() * TAU) * sqrt(_rng.randf()) * 3.2
+		var gh := w.ground_h(at.x, at.y)
+		if gh < -0.05 or gh > 0.14:
+			continue
+		laid += 1
+		if laid > 60:
+			break
+		var c := Color(0.86, 0.8, 0.64).lerp(Color(0.96, 0.95, 0.9), _rng.randf())
+		_box(n, Vector3(0.07, 0.025, 0.055), Vector3(at.x, gh + 0.015, at.y), c, Vector3(_rng.randf_range(-0.4, 0.4), _rng.randf() * TAU, 0))
+
+
+var _gate_arms: Array = []       # [pivot, open yaw, shut yaw]
+
+## The state ramp's entrance (Booker's street view shots): a pair of chain-link swing gates with
+## stop signs between yellow posts, fence each side, the gray attendant's shed and a picnic table.
+func _lot_gate(p: Vector2) -> void:
+	var steel := Color(0.66, 0.68, 0.7)
+	var n := _root(p, 0.0)
+	for s in [-1.0, 1.0]:
+		_cyl(n, 0.07, 0.55, Vector3(0.0, 0.27, s * 1.75), Color(0.93, 0.7, 0.12))
+		var arm := Node3D.new()
+		arm.position = Vector3(0.0, 0.0, s * 1.65)
+		n.add_child(arm)
+		var L := 1.6
+		for y in [0.1, 0.5]:
+			_box(arm, Vector3(0.035, 0.035, L), Vector3(0, y, -s * L * 0.5), steel)
+		for k in 4:
+			_box(arm, Vector3(0.03, 0.42, 0.03), Vector3(0, 0.3, -s * L * k / 3.0), steel)
+		for k in 9:
+			_box(arm, Vector3(0.008, 0.4, 0.008), Vector3(0, 0.3, -s * (0.1 + k * 0.17)), steel.darkened(0.15), Vector3(0.5 * (1 if k % 2 == 0 else -1), 0, 0))
+		var sign_ := _cyl(arm, 0.16, 0.02, Vector3(0.03, 0.34, -s * L * 0.55), Color(0.75, 0.1, 0.1), Vector3(0, 0, PI * 0.5), 8)
+		sign_.name = "Stop"
+		for f in [1.0, -1.0]:
+			var t := Label3D.new()
+			t.text = "STOP"
+			t.font_size = 22
+			t.pixel_size = 0.0035
+			t.outline_size = 0
+			t.position = Vector3(0.03 + f * 0.014, 0.34, -s * L * 0.55)
+			t.rotation.y = PI * 0.5 * f
+			arm.add_child(t)
+		_gate_arms.append([arm, s * 1.5, 0.0])
+		for k in 5:   # the fence on out to the trees
+			_box(n, Vector3(0.04, 0.55, 0.04), Vector3(0, 0.27, s * (2.0 + k * 0.92)), steel)
+		for y in [0.08, 0.52]:
+			_box(n, Vector3(0.025, 0.025, 3.7), Vector3(0, y, s * 3.85), steel)
+		_box(n, Vector3(0.008, 0.42, 3.7), Vector3(0, 0.3, s * 3.85), steel.darkened(0.25)).transparency = 0.6
+	var shed := Node3D.new()
+	shed.position = Vector3(1.5, 0, 3.5)
+	n.add_child(shed)
+	_box(shed, Vector3(1.0, 0.8, 0.8), Vector3(0, 0.4, 0), Color(0.6, 0.64, 0.67))
+	for s in [-1.0, 1.0]:
+		_box(shed, Vector3(1.12, 0.04, 0.56), Vector3(0, 0.93, s * 0.22), Color(0.25, 0.26, 0.29), Vector3(s * 0.6, 0, 0))
+	_box(shed, Vector3(0.96, 0.24, 0.3), Vector3(0, 0.86, 0), Color(0.6, 0.64, 0.67))
+	_box(shed, Vector3(0.02, 0.6, 0.46), Vector3(0.505, 0.32, 0), Color(0.93, 0.94, 0.94))
+	_box(shed, Vector3(0.22, 0.24, 0.02), Vector3(-0.1, 0.5, -0.405), Color(0.2, 0.24, 0.28))
+	_box(n, Vector3(0.8, 0.04, 0.3), Vector3(1.6, 0.32, 4.7), OLD_WOOD)   # the picnic table
+	for s in [-1.0, 1.0]:
+		_box(n, Vector3(0.8, 0.03, 0.12), Vector3(1.6, 0.18, 4.7 + s * 0.3), OLD_WOOD)
+		_box(n, Vector3(0.05, 0.32, 0.6), Vector3(1.6 + s * 0.28, 0.16, 4.7), OLD_WOOD.darkened(0.1))
+	_swing_gates(100.0)
+
+
+func _swing_gates(dt: float) -> void:
+	var shut := Story.active() and Story.lot_shut()
+	for g in _gate_arms:
+		g[0].rotation.y = move_toward(g[0].rotation.y, g[2] if shut else g[1], dt * 0.8)
 
 
 ## Painted stall lines on the ramp lot: two rows of long trailer stalls, facing a middle aisle.

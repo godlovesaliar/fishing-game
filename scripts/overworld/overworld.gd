@@ -103,7 +103,10 @@ func prompts() -> Array:
 			return [["steer", "Steer"], ["throttle", "Gas / brake"], ["interact", "Get out"], ["pack", "Pack"]]
 		Player.State.BOAT:
 			var p := [["steer", "Steer"], ["throttle", "Throttle" if boat.motor else "Paddle"], ["cast", "Cast"]]
-			if player.near_shore_from_boat():
+			var bt: Dictionary = player.boat_action.call() if player.boat_action.is_valid() else {}
+			if not bt.is_empty():
+				p.append(["interact", String(bt.label)])
+			elif player.near_shore_from_boat():
 				p.append(["interact", "Step ashore"])
 			p.append(["tackle", "Tackle"])
 			p.append(["pack", "Pack"])
@@ -120,7 +123,8 @@ func prompts() -> Array:
 	elif player.near_boat() and boat.kind == &"canoe":
 		p2.append(["interact", "Board  ·  hold: barrel out" if Story.barrel == "canoe" else "Board  ·  hold: carry"])
 	elif player.near_boat():
-		p2.append(["interact", "Board boat"])
+		var load: bool = player.load_boat.is_valid() and player.load_boat.call(true)
+		p2.append(["interact", "Board boat" + ("  ·  hold: onto trailer" if load else "")])
 	elif player.near_beached():
 		p2.append(["interact", "Barrel out" if Story.barrel == "canoe" else "Carry canoe"])
 	elif player.near_shop():

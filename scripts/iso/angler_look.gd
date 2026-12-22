@@ -23,8 +23,8 @@ const ROWS := [
 	{"key": "build", "label": "Build", "options": [["thin", "Thin"], ["normal", "Normal"], ["heavy", "Heavy"]]},
 	{"key": "skin", "label": "Skin", "options": [["Light", "Light"], ["Fair", "Fair"], ["Tan", "Tan"], ["Brown", "Brown"], ["Dark", "Dark"]]},
 	{"key": "hair", "label": "Hair", "color": "hair_color", "options": [["", "Bald"], ["Short", "Short"], ["Medium", "Medium"], ["Long", "Long"], ["Ponytail", "Ponytail"], ["Bun", "Bun"]]},
-	{"key": "beard", "label": "Facial hair", "color": "hair_color", "options": [["", "None"], ["Stubble", "Stubble"], ["Moustache", "Moustache"], ["Goatee", "Goatee"], ["Full", "Full beard"]]},
-	{"key": "hat", "label": "Hat", "color": "hat_color", "options": [["", "None"], ["Cap", "Ball cap"], ["CapBack", "Backward cap"], ["Bucket", "Fisherman's"], ["Beanie", "Beanie"]]},
+	{"key": "beard", "label": "Facial hair", "color": "hair_color", "options": [["", "None"], ["Stubble", "Stubble"], ["Moustache", "Moustache"], ["Horseshoe", "Horseshoe"], ["Goatee", "Goatee"], ["Full", "Full beard"]]},
+	{"key": "hat", "label": "Hat", "color": "hat_color", "options": [["", "None"], ["Cap", "Ball cap"], ["CapBack", "Backward cap"], ["CapSide", "Sideways cap"], ["Trucker", "Trucker cap"], ["TruckerBack", "Backward trucker"], ["TruckerSide", "Sideways trucker"], ["Bucket", "Fisherman's"], ["Beanie", "Beanie"]]},
 	{"key": "top", "label": "Shirt", "color": "top_color", "options": [["Tank", "Tank top"], ["Tee", "T-shirt"], ["Flannel", "Flannel"], ["LongSleeve", "Long sleeve"]]},
 	{"key": "vest", "label": "Vest", "color": "vest_color", "options": [["", "None"], ["Fishing", "Fishing vest"]]},
 	{"key": "bottom", "label": "Bottoms", "color": "bottom_color", "options": [["Pants", "Pants"], ["Shorts", "Shorts"], ["Overalls", "Overalls"]]},
@@ -46,7 +46,10 @@ const _BRIGHT := [["White", Color(1.0, 1.0, 1.0)], ["Gray", Color(0.55, 0.56, 0.
 ## style -> [colour name, colour]; the first is the default
 const CLOTH := {
 	"Cap": [["Red", Color(0.82, 0.21, 0.17)], ["Navy", Color(0.20, 0.25, 0.42)], ["Green", Color(0.27, 0.45, 0.28)],
-		["Khaki", Color(0.80, 0.72, 0.54)], ["Blaze", Color(1.0, 0.42, 0.10)], ["Black", Color(0.18, 0.18, 0.19)]],
+		["Khaki", Color(0.80, 0.72, 0.54)], ["Blaze", Color(1.0, 0.42, 0.10)], ["Black", Color(0.18, 0.18, 0.19)],
+		["Gray", Color(0.60, 0.61, 0.62)], ["Faded", Color(0.50, 0.60, 0.72)], ["Camo", Color(1.0, 1.0, 1.0)]],
+	"Trucker": [["Navy", Color(0.20, 0.27, 0.46)], ["Red", Color(0.76, 0.20, 0.17)], ["Green", Color(0.25, 0.43, 0.29)],
+		["Brown", Color(0.45, 0.32, 0.22)], ["Black", Color(0.18, 0.18, 0.19)], ["Gold", Color(0.90, 0.66, 0.22)]],
 	"Bucket": [["Khaki", Color(0.82, 0.75, 0.58)], ["Olive", Color(0.50, 0.53, 0.36)], ["Tan", Color(0.70, 0.58, 0.42)], ["Navy", Color(0.22, 0.27, 0.42)]],
 	"Beanie": [["Blaze", Color(1.0, 0.42, 0.10)], ["Gray", Color(0.55, 0.56, 0.57)], ["Red", Color(0.78, 0.18, 0.16)],
 		["Navy", Color(0.20, 0.25, 0.42)], ["Green", Color(0.27, 0.45, 0.28)]],
@@ -62,6 +65,19 @@ const CLOTH := {
 	"Waders": [["Olive", Color(0.46, 0.49, 0.33)], ["Tan", Color(0.66, 0.58, 0.44)], ["Brown", Color(0.45, 0.36, 0.26)], ["Gray", Color(0.47, 0.48, 0.47)]],
 	"Overalls": [["Denim", Color(0.38, 0.48, 0.66)], ["Dark", Color(0.22, 0.28, 0.42)], ["Duck", Color(0.70, 0.52, 0.32)]],
 }
+
+## The badge on the front of a cap goes with its colour: [tile in tex/badges.png, thread
+## colour]. A clear thread colour keeps the badge's own paint.
+const BADGES := {
+	"Cap": {"Red": [0, Color(0.96, 0.94, 0.88)], "Navy": [3, Color(0.93, 0.90, 0.82)], "Green": [2, Color(0.95, 0.90, 0.74)],
+		"Khaki": [4, Color(0, 0, 0, 0)], "Blaze": [1, Color(0.16, 0.15, 0.15)], "Black": [5, Color(0, 0, 0, 0)],
+		"Gray": [0, Color(0.16, 0.20, 0.32)], "Faded": [6, Color(0, 0, 0, 0)], "Camo": [1, Color(1.0, 0.50, 0.14)]},
+	"Trucker": {"Navy": [0, Color(0.17, 0.23, 0.42)], "Red": [5, Color(0, 0, 0, 0)], "Green": [2, Color(0.18, 0.34, 0.22)],
+		"Brown": [4, Color(0, 0, 0, 0)], "Black": [7, Color(0.15, 0.15, 0.16)], "Gold": [1, Color(0.30, 0.20, 0.10)]},
+}
+## Faces of their own, one glb each (assets/models/angler/face_<name>.glb): the bait shop
+## owners. Set by whoever dresses them, never offered on the Create an Angler screen.
+const FACES := ["bruce", "harry", "ralph"]
 
 const DEFAULT := {"body": "m", "build": "normal", "skin": "Fair", "hair": "Short", "hair_color": "Brown",
 	"beard": "Stubble", "hat": "Cap", "hat_color": "Red", "top": "Flannel", "top_color": "Red",
@@ -105,6 +121,8 @@ static func complete(look: Dictionary) -> Dictionary:
 		var k: String = row.key
 		if look.has(k) and _values(row).has(String(look[k])):
 			out[k] = String(look[k])
+	if FACES.has(String(look.get("face", ""))):
+		out.face = String(look.face)
 	for k in ["hair_color", "hat_color", "top_color", "vest_color", "jacket_color", "bottom_color"]:
 		if look.has(k):
 			out[k] = String(look[k])
@@ -145,9 +163,17 @@ static func palette(color_key: String, look: Dictionary) -> Array:
 	if color_key == "hair_color":
 		return HAIR
 	var style: String = look.get(color_key.trim_suffix("_color"), "")
-	if style == "CapBack":
-		style = "Cap"
-	return CLOTH.get(style, [])
+	return CLOTH.get(cap_kind(style), [])
+
+
+## A cap is the same cap whichever way round it is worn: "TruckerBack" -> "Trucker".
+static func cap_kind(style: String) -> String:
+	return style.trim_suffix("Back").trim_suffix("Side") if style.begins_with("Cap") or style.begins_with("Trucker") else style
+
+
+## The badge for the cap worn: [tile, thread colour], or [] for none.
+static func badge(look: Dictionary) -> Array:
+	return (BADGES.get(cap_kind(String(look.get("hat", ""))), {}) as Dictionary).get(look.get("hat_color", ""), [])
 
 
 static func color_names(color_key: String, look: Dictionary) -> Array:

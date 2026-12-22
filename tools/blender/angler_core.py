@@ -30,6 +30,46 @@ BODIES = {
     "f_normal": _recipe("f", "", 0.0), "f_thin": _recipe("f", "minweight", 1.3), "f_heavy": _recipe("f", "maxweight", 2.2),
 }
 
+# Faces: MakeHuman targets laid over the head alone, on top of any body. The bodies are an
+# even mix of MakeHuman's three peoples, which gave every face the same in-between
+# features; HEAD says what the usual head is made of instead (the body stays the mix, so
+# no garment has to change).
+def _both(**kw):
+    return {"%s-%s" % (s, n.replace("_", "-")): k for n, k in kw.items() for s in ("l", "r")}
+
+
+def _head(sex, african=0.10, asian=0.05):
+    g = "male" if sex == "m" else "female"
+    third = 1.0 / 3.0
+    return {"african-%s-young" % g: african - third, "asian-%s-young" % g: asian - third,
+            "caucasian-%s-young" % g: 1.0 - african - asian - third}
+
+
+def _old(age=1.0, **more):
+    """A weathered working man's head (Booker, 2026-12-21): deep-set hooded eyes over
+    bags, a heavy brow, a big nose with a bump in it, thin lips and laugh lines."""
+    r = _head("m", 0.0, 0.0)
+    r["caucasian-male-young"] -= age
+    r["caucasian-male-old"] = age
+    r.update(_both(eye_bag_incr=0.6, eye_bag_out=0.5, eye_eyefold_angle_down=0.7, eye_eyefold_down=0.35, eye_epicanthus_out=0.6,
+                   eye_corner2_down=0.25, eye_height2_decr=0.30))
+    r.update({"eyebrows-trans-forward": 0.6, "eyebrows-trans-down": 0.35, "nose-hump-incr": 0.5, "nose-volume-incr": 0.4,
+              "nose-point-down": 0.3, "mouth-laugh-lines-out": 0.8, "mouth-upperlip-volume-decr": 0.5, "mouth-lowerlip-volume-decr": 0.3})
+    for k, x in more.items():
+        for n in ([k.replace("_", "-")] if not k.startswith("both_") else ["%s-%s" % (s, k[5:].replace("_", "-")) for s in ("l", "r")]):
+            r[n] = r.get(n, 0.0) + x
+    return r
+
+
+HEAD = {"m": _head("m"), "f": _head("f")}
+# The bait shop owners, each with a face of their own (AnglerLook "face").
+OWNERS = {
+    "bruce": _old(nose_scale_horiz_incr=0.5, nose_width3_incr=0.5, head_square=0.4, both_cheek_volume_incr=0.15, chin_width_incr=0.4),
+    # Harry and Ralph are brothers: the same long nose and jaw
+    "harry": _old(nose_hump_incr=0.5, nose_scale_vert_incr=0.5, head_rectangular=0.4, both_cheek_volume_decr=0.5, both_cheek_bones_incr=0.5, chin_prominent_incr=0.4),
+    "ralph": _old(0.9, nose_hump_incr=0.4, nose_scale_vert_incr=0.4, head_rectangular=0.3, chin_prominent_incr=0.4, chin_width_incr=0.4, eyebrows_trans_down=0.15),
+}
+
 # the child each bone points at (its tail); bones not listed keep their parent's turn
 CHILD = {"Hips": "Spine", "Spine": "Spine1", "Spine1": "Spine2", "Spine2": "Neck", "Neck": "Head",
          "Foot": "ToeBase", "UpLeg": "Leg", "Leg": "Foot", "Shoulder": "Arm", "Arm": "ForeArm", "ForeArm": "Hand",
@@ -101,11 +141,25 @@ class Base:
             self._targets[name] = d
         return self._targets[name]
 
-    def shaped(self, recipe):
+    def shaped(self, recipe, face=None):
+        """The mesh with a body's targets on it, and `face`'s on the head alone."""
         v = self.v.copy()
         for name, k in recipe.items():
             v += self.target(name) * k
+        if face:
+            on = self.head_mask()[:, None]
+            for name, k in face.items():
+                v += self.target(name) * k * on
         return v
+
+    def head_mask(self):
+        """1 on the head (and the eyes and lashes in it), fading out down the neck."""
+        x = np.clip((self.w[:, self.bone_i[P + "Head"]] - 0.15) / 0.75, 0.0, 1.0)
+        m = x * x * (3.0 - 2.0 * x)
+        for g, idx in self.groups.items():
+            if g.startswith("helper-") and any(k in g for k in ("eye", "teeth", "tongue")):
+                m[idx] = 1.0
+        return m
 
     def _pos(self, spec, v):
         if spec["strategy"] == "CUBE":

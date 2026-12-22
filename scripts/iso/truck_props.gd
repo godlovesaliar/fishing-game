@@ -33,6 +33,16 @@ const CART_IN_BED := Vector3(-0.37, 0.41, -0.09)
 const BARREL_IN_BED := Vector3(-0.80, 0.41, 0.0)
 
 var w: IsoWorld
+## The boat trailer (Truck has its sizes): where its axle and hull bunks are in the model,
+## metres, as TownKit.trailer builds one for a hull TRAILER_L long.
+const TownKit := preload("res://scripts/iso/town_kit.gd")
+const TRAILER_L := 3.6
+const TRAILER_AXLE := -0.29
+const JON_ON_TRAILER := Vector3(0.0, 1.1, 0.1)
+const TICKET_AT := Vector3(0.42, 0.64, 0.14)   # tucked on the windshield (truck-local)
+static var _trailer_mesh: ArrayMesh
+var _trailer: Node3D
+var _ramps: Array = []
 var _truck: Node3D         # the running truck (follows the one you drive on the map)
 var _body: Node3D          # its model, leaning on the springs
 var _lean := Vector2.ZERO  # (pitch, roll), eased
@@ -45,6 +55,7 @@ var _light := 0.0          # headlights now, 0 to 1
 
 func build(world: IsoWorld) -> void:
 	w = world
+	_ramps = RampLot.ramps(w.map)
 	Story.changed.connect(refresh)
 	refresh()
 
@@ -54,12 +65,25 @@ func refresh() -> void:
 		ch.queue_free()
 	if not Story.active():
 		return
+	if GameState.map_id == Story.GWAM and Story.bass_for_sale():
+		var sale := trailer_model(true, &"bass")
+		_put(sale, Story.BASS_AT, Story.BASS_YAW)
+		_sale_sign(sale)
 	if GameState.at_home() and Story.truck == "wreck":
 		_put(_model(WRECK), Story.TRUCK_WRECK_AT, WRECK_YAW)
 		if Story.flag("saw_truck"):
 			for id in Story.TRUCK_PARTS:
 				if not id in Story.truck_parts and id != Story.cart_part:
 					_put(part_model(id), Story.part_pos(id), float(hash(id) % 628) / 100.0)
+	if GameState.at_home() and Story.flag("trailer_asked") and Story.trailer == "":
+		for id in Story.TRAILER_PARTS:
+			if not id in Story.trailer_parts:
+				_put(part_model("hitch" if id == "hitch" else "tire"), Story.TRAILER_PARTS[id][1], float(hash(id) % 628) / 100.0)
+	_trailer = null
+	if Story.trailer_here():
+		_trailer = trailer_model(Story.jon == "trailer", Story.hull)
+		_put(_trailer, Story.axle_spot(), 0.0)
+		_place_trailer()
 	_truck = null
 	_body = null
 	_wheels = []
@@ -85,6 +109,8 @@ func refresh() -> void:
 				b.position = BARREL_IN_BED
 				b.rotation.y = 0.6
 				t.add_child(b)
+			if Story.ticket:
+				_box_mesh(t, Vector3(0.012, 0.11, 0.075), TICKET_AT, Vector3(0, 0, 0.75), Color(0.98, 0.86, 0.3))
 			_add_wheels()
 			_add_lights()
 
@@ -94,6 +120,77 @@ func _process(dt: float) -> void:
 	if w == null or w.player_model == null or w.ow == null:
 		return
 	_follow_truck(w.ow.player.truck, dt)
+	_place_trailer()
+
+
+## Height of the ground, or of the launch ramp's slab where it runs under the water.
+func _wheel_h(p: Vector2) -> float:
+	return RampLot.slab_y(_ramps, p) if RampLot.past_shore(_ramps, p) > 0.0 else w.surface_h(p.x, p.y)
+
+
+## The trailer stands on its axle with its tongue on the truck's ball (or its jack), so
+## it tips as it goes down a ramp.
+func _place_trailer() -> void:
+	if _trailer == null or not is_instance_valid(_trailer):
+		return
+	var tongue := Story.tongue_spot()
+	var heading := Story.trailer_heading
+	var t: Truck = w.ow.player.truck
+	if Story.trailer_hitched and t and t.towing:
+		tongue = Truck.ball(t.position, t.heading) / LakeMap.TILE
+		heading = t.trailer_heading
+	var length := Truck.TRAILER_LEN / LakeMap.TILE
+	var axle := tongue - Vector2.from_angle(heading) * length
+	var y := _wheel_h(axle)
+	var wet := RampLot.past_shore(_ramps, axle)   # (backed in deep enough, the frame goes under and the boat floats)
+	if wet > 0.3:
+		y -= clampf(wet - 0.3, 0.0, 1.0) * 0.35
+	_trailer.position = Vector3(axle.x, y + LIFT, axle.y)
+	_trailer.rotation = Vector3(0.0, -heading, atan2(_wheel_h(tongue) - y, length))
+
+
+## The cardboard sign in the windshield of the bass boat out front of Harry's.
+func _sale_sign(at: Node3D) -> void:
+	for s in [-1.0, 1.0]:
+		var t := Label3D.new()
+		t.text = "FOR SALE\n$%d" % Story.BASS_PRICE
+		t.font_size = 40
+		t.pixel_size = 0.0032
+		t.modulate = Color(0.75, 0.1, 0.08)
+		t.outline_modulate = Color(0.95, 0.93, 0.85)
+		t.outline_size = 14
+		t.position = Vector3(0.25, 0.5, s * 0.66)
+		t.rotation.y = 0.0 if s > 0.0 else PI
+		at.add_child(t)
+
+
+## The trailer, its axle at the origin and its tongue toward +X, with the jon boat on it.
+static func trailer_model(boat: bool, hull := &"jon") -> Node3D:
+	if _trailer_mesh == null:
+		var m := TownKit.MB.new()
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 7
+		TownKit.trailer(m, rng, TRAILER_L, 1.5)
+		_trailer_mesh = m.commit()
+	var root := Node3D.new()
+	var turn := Node3D.new()
+	turn.rotation.y = PI / 2.0   # (TownKit models point down +Z)
+	turn.scale = Vector3.ONE * IsoWorld.BOAT_SCALE
+	root.add_child(turn)
+	if hull == &"bass":
+		turn.add_child(IsoWorld.BassBoat.on_trailer(boat))
+		return root
+	var mi := MeshInstance3D.new()
+	mi.mesh = _trailer_mesh
+	mi.material_override = TownKit.material()
+	mi.position.z = -TRAILER_AXLE
+	turn.add_child(mi)
+	if boat and ResourceLoader.exists(IsoWorld.BOAT_MODEL):
+		var b := (load(IsoWorld.BOAT_MODEL) as PackedScene).instantiate() as Node3D
+		b.position = JON_ON_TRAILER + Vector3(0, 0, -TRAILER_AXLE)
+		b.rotation.y = -PI / 2.0   # (the boat's model points down +X)
+		turn.add_child(b)
+	return root
 
 
 ## Four wheels under the body (they stay on the ground while the body leans on its
@@ -155,6 +252,11 @@ func _follow_truck(t: Truck, dt: float) -> void:
 	var gy := w.surface_h(at.x, at.y)   # (the road's drawn on top of the ground)
 	_truck.position = Vector3(at.x, lerpf(_truck.position.y, gy, clampf(dt * 12.0, 0.0, 1.0)), at.y)
 	_truck.rotation.y = -t.heading
+	var f := Vector2.from_angle(t.heading) * 0.58   # (nose up when it backs down a ramp)
+	var tip := 0.0
+	if RampLot.past_shore(_ramps, at - f) > -1.5:
+		tip = atan2(_wheel_h(at + f) - _wheel_h(at - f), 1.16)
+	_truck.rotation.z = lerpf(_truck.rotation.z, tip, clampf(dt * 8.0, 0.0, 1.0))
 	var k := clampf(absf(t.speed) / Truck.MAX_SPEED, 0.0, 1.0)
 	var want := Vector2(clampf(t.accel_now / 900.0, -0.05, 0.05), clampf(-t.steer * k * 0.07, -0.07, 0.07))
 	if t.flat:
@@ -308,6 +410,10 @@ static func part_model(id: String) -> Node3D:
 			t.rings = 16
 			add.call(t, Vector3(0, 0.045, 0), Vector3.ZERO, Color(0.07, 0.07, 0.07), 0.95)
 			add.call(cyl.call(0.075, 0.07), Vector3(0, 0.045, 0), Vector3.ZERO, Color(0.62, 0.6, 0.56), 0.5)
+		"hitch":   # a rusty ball mount: the bar, the drop and the ball
+			add.call(box.call(Vector3(0.24, 0.05, 0.05)), Vector3(0, 0.03, 0), Vector3.ZERO, Color(0.42, 0.26, 0.17))
+			add.call(box.call(Vector3(0.09, 0.03, 0.09)), Vector3(0.13, 0.06, 0), Vector3.ZERO, Color(0.36, 0.23, 0.16))
+			add.call(cyl.call(0.035, 0.07), Vector3(0.14, 0.1, 0), Vector3.ZERO, Color(0.6, 0.6, 0.58), 0.4)
 		"gas_can":   # a red jerry can on its side
 			add.call(box.call(Vector3(0.22, 0.17, 0.09)), Vector3(0, 0.085, 0), Vector3.ZERO, Color(0.72, 0.12, 0.08), 0.6)
 			add.call(cyl.call(0.02, 0.06), Vector3(0.08, 0.19, 0), Vector3(0, 0, -0.5), Color(0.15, 0.15, 0.15))

@@ -392,7 +392,11 @@ func _place_angler() -> void:
 		if iso.is_canoe():
 			# the angler fishes from the stern seat
 			boat.position.x -= signf(uw.dir) * CanoePaddle.SEAT.x * IsoWorld.BOAT_SCALE * PEOPLE_SCALE
-		base.y -= 8.0
+		if iso.is_bass():   # (up on the bow's casting deck)
+			boat.position.x -= signf(uw.dir) * IsoWorld.BassBoat.STAND.x * IsoWorld.BOAT_SCALE * PEOPLE_SCALE
+			base.y -= (IsoWorld.BassBoat.STAND.y * IsoWorld.BOAT_SCALE * PEOPLE_SCALE - 0.07) / S
+		else:
+			base.y -= 8.0
 	elif uw.on_dock:
 		_box(scene, Vector3(60.0 * S, 0.06, 1.0), px(Vector2(base.x, UnderwaterView.SURF_Y - 4.0), -0.25), IsoWorld.C_PLANK)
 		for dx in [-24.0, 20.0]:

@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="GearData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/gear_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"seine"
+display_name = "Seine Net"
+description = "[Booker: the seine net, tossed in the shallows for bait; it slowly wears out]"
+category = "tool"
+price = 30
+consumable = false
+pack_count = 1
+max_owned = 1
+starter = false

@@ -10,7 +10,7 @@ signal done
 
 const SCREEN := Vector2(480, 270)
 const TIME := 3.6
-const STOPS := ["New Bedford", "Mattapoisett", "Marion", "Wareham"]
+var stops: Array = BusMenu.STOPS
 
 var from_end := "New Bedford"
 var to_name := ""
@@ -89,13 +89,13 @@ func _draw() -> void:
 		var wx := 50.0 + i * 46.0 + fmod(_t * 18.0, 46.0)
 		draw_line(Vector2(wx, y + 40), Vector2(wx + 14, y + 40), Color(1, 1, 1, 0.15), 1.0)
 	draw_line(Vector2(x0, y), Vector2(x1, y), Paper.PAPER, 2.0)
-	var dx := (x1 - x0) / float(STOPS.size() - 1)
-	for i in STOPS.size():
+	var dx := (x1 - x0) / float(stops.size() - 1)
+	for i in stops.size():
 		var p := Vector2(x0 + dx * i, y)
 		draw_circle(p, 4.0, Paper.PAPER)
 		draw_circle(p, 2.5, Color(0.05, 0.06, 0.07))
-		var w := font.get_string_size(STOPS[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x
-		draw_string(font, p + Vector2(-w * 0.5, 16), STOPS[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Paper.PAPER)
+		var w := font.get_string_size(stops[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x
+		draw_string(font, p + Vector2(-w * 0.5, 16), stops[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Paper.PAPER)
 	# the bus, rolling from your end to the other
 	var bx := lerpf(x0, x1, _k) if from_end == "New Bedford" else lerpf(x1, x0, _k)
 	var bob := sin(_t * 14.0) * 0.6

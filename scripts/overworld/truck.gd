@@ -23,6 +23,18 @@ const HALF_W := 6.0
 const GROUND := {"road": 1.0, "dirt": 0.7, "grass": 0.45, "bog": 0.25}
 ## Drawn paths wide enough to drive (foot trails and deer paths aren't).
 const WIDE_PATHS := ["road", "dirt", "gravel"]
+## Towing the boat trailer. It hangs off the ball behind the bumper and follows round;
+## backing up it swings the other way, faster the more it's turned, until it jackknifes
+## and you have to pull forward to straighten out.
+const HITCH_BACK := 16.0      # px from the middle of the truck back to the ball
+const TRAILER_LEN := 28.0     # and from the ball back to the trailer's axle
+const TRAILER_TAIL := 9.0     # axle to the tail lights
+const TRAILER_HALF_W := 5.0
+const TOW_RADIUS := 34.0      # turns wider with it on
+const TOW_SPEED := 0.8        # share of top speed
+const TOW_ACCEL := 0.7
+const TOW_REVERSE := 20.0     # and backs up at a walk
+const JACKKNIFE := 1.15       # rad between truck and trailer
 
 var map: LakeMap
 var heading := 0.0
@@ -37,6 +49,11 @@ var grip := 1.0
 var flat := false
 ## Called with "north", "east", "south" or "west" when the truck rolls off the map on a road.
 var off_edge: Callable
+var towing := false
+var trailer_heading := 0.0
+var jackknifed := false       # just hit the limit backing up (main.gd says so and clears it)
+var _ramps: Array = []
+var _ramps_read := false
 
 
 ## One frame at the wheel. `throttle` and `turn` are -1..1 (up is gas, right is right).
@@ -46,25 +63,26 @@ func drive(dt: float, throttle: float, turn: float) -> void:
 	steer = move_toward(steer, turn, STEER_RATE * dt * (1.5 if turn == 0.0 else 1.0))   # (it self-centers a bit quicker)
 	ground = ground_at(position)
 	var g: float = GROUND[ground]
-	var top := MAX_SPEED * g * (Story.FLAT_SPEED if flat else 1.0)
+	var top := MAX_SPEED * g * (Story.FLAT_SPEED if flat else 1.0) * (TOW_SPEED if towing else 1.0)
+	var pull := ACCEL * (TOW_ACCEL if towing else 1.0)
 	var before := speed
 	if throttle > 0.0:
 		if speed < -1.0:
 			speed = move_toward(speed, 0.0, BRAKE * grip * dt)
 		elif speed < top * throttle:
-			speed = move_toward(speed, top * throttle, ACCEL * lerpf(0.6, 1.0, g) * dt)
+			speed = move_toward(speed, top * throttle, pull * lerpf(0.6, 1.0, g) * dt)
 		else:
 			speed = move_toward(speed, top * throttle, (COAST + 60.0 * (1.0 - g)) * dt)   # (off the road you lose it)
 	elif throttle < 0.0:
 		if speed > 1.0:
 			speed = move_toward(speed, 0.0, BRAKE * grip * -throttle * dt)
 		else:
-			speed = move_toward(speed, REVERSE_MAX * throttle, ACCEL * 0.8 * dt)
+			speed = move_toward(speed, (TOW_REVERSE if towing else REVERSE_MAX) * throttle, pull * 0.8 * dt)
 	else:
 		speed = move_toward(speed, 0.0, (COAST + 50.0 * (1.0 - g)) * dt)
 	accel_now = (speed - before) / maxf(dt, 0.0001)
 	var cap := lerpf(MAX_YAW, MAX_YAW * 0.45, clampf(absf(speed) / MAX_SPEED, 0.0, 1.0)) * lerpf(0.75, 1.0, grip)
-	var yaw := clampf(speed / TURN_RADIUS * (steer + (0.18 if flat else 0.0)), -cap, cap)
+	var yaw := clampf(speed / turn_radius() * (steer + (0.18 if flat else 0.0)), -cap, cap)
 	_move(dt, yaw)
 	bump = move_toward(bump, 0.0, dt * 2.5)
 
@@ -77,7 +95,7 @@ func coast(dt: float) -> void:
 ## Braking to a stop (Square at speed: you get out once it's stopped).
 func brake(dt: float) -> void:
 	speed = move_toward(speed, 0.0, BRAKE * dt)
-	_move(dt, clampf(speed / TURN_RADIUS * steer, -MAX_YAW, MAX_YAW))
+	_move(dt, clampf(speed / turn_radius() * steer, -MAX_YAW, MAX_YAW))
 
 
 func _move(dt: float, yaw: float) -> void:
@@ -89,6 +107,9 @@ func _move(dt: float, yaw: float) -> void:
 		if off_edge.is_valid():
 			off_edge.call(edge)
 		return
+	if towing:
+		_tow(next, h)
+		return
 	if fits(next, h):
 		position = next
 		heading = h
@@ -97,6 +118,74 @@ func _move(dt: float, yaw: float) -> void:
 		_hit(0.4)
 	else:
 		_hit(1.0)
+
+
+var _gate := Vector2.INF
+var _gate_read := false
+
+
+func turn_radius() -> float:
+	return TOW_RADIUS if towing else TURN_RADIUS
+
+
+## The ball on the back bumper, for the truck at `p` facing `h` (map px).
+static func ball(p: Vector2, h: float) -> Vector2:
+	return p - Vector2.from_angle(h) * HITCH_BACK
+
+
+## The trailer's axle now (map px).
+func trailer_axle() -> Vector2:
+	return ball(position, heading) - Vector2.from_angle(trailer_heading) * TRAILER_LEN
+
+
+## One step with the trailer on: its wheels only roll the way it points, so it turns by
+## however far the ball moves sideways to it.
+func _tow(next: Vector2, h: float) -> void:
+	var moved := ball(next, h) - ball(position, heading)
+	var side := Vector2(-sin(trailer_heading), cos(trailer_heading))
+	var th := wrapf(trailer_heading + moved.dot(side) / TRAILER_LEN, -PI, PI)
+	var bend := absf(angle_difference(h, th))
+	if bend > JACKKNIFE and bend > absf(angle_difference(heading, trailer_heading)):
+		if speed < 0.0:
+			speed = 0.0
+			jackknifed = true
+			return
+		th = trailer_heading
+	if not fits(next, h):
+		_hit(1.0)
+		return
+	# going ahead it follows your tracks (a wheel over the verge is fine); backing up it
+	# leads the way, so all of it has to clear. Already in a tangle, it can always move.
+	var full := speed < 0.0
+	if not _trailer_fits(next, h, th, full) and _trailer_fits(position, heading, trailer_heading, full):
+		_hit(0.7)
+		return
+	position = next
+	heading = h
+	trailer_heading = th
+
+
+func _trailer_fits(p: Vector2, h: float, th: float, full: bool) -> bool:
+	var d := Vector2.from_angle(th)
+	var s := d.orthogonal() * TRAILER_HALF_W
+	var axle := ball(p, h) - d * TRAILER_LEN
+	var pts := [axle]
+	if full:
+		pts = [axle + s, axle - s, axle - d * TRAILER_TAIL + s, axle - d * TRAILER_TAIL - s]
+	for q in pts:
+		if not map.in_bounds(LakeMap.to_tile(q)):
+			continue   # (still coming in off the edge of the map)
+		if past_shore(q) == -INF and not drivable(q):
+			return false
+	return true
+
+
+## Tiles past the waterline on a launch ramp (RampLot.past_shore) of a point (map px).
+func past_shore(p: Vector2) -> float:
+	if not _ramps_read:
+		_ramps_read = true
+		_ramps = RampLot.ramps(map)
+	return RampLot.past_shore(_ramps, p / LakeMap.TILE)
 
 
 func _hit(k: float) -> void:
@@ -136,15 +225,33 @@ func drivable(p: Vector2) -> bool:
 	var t := LakeMap.to_tile(p)
 	if not map.in_bounds(t):
 		return false
+	if _at_gate(p):
+		return false
 	var pa := map.path_at(p / LakeMap.TILE)
 	if pa == LakeMap.ON_ROAD:
 		return true
 	var c := map.char_at(t)
-	if map.is_water(t) or LakeMap.BLOCKING.contains(c):
+	if map.is_water(t):   # (the back wheels can go a little way down a launch ramp)
+		var wet := past_shore(p)
+		return wet > -INF and wet <= RampLot.TRUCK_WET
+	if LakeMap.BLOCKING.contains(c):
 		return false
 	if pa >= 0 and WIDE_PATHS.has(String(map.lines[pa].kind)):
 		return true
 	return not "TC".contains(c)
+
+
+## The ramp lot's fence, and its gates when they're shut for the night.
+func _at_gate(p: Vector2) -> bool:
+	if not _gate_read:
+		_gate_read = true
+		_gate = RampLot.gate(map)
+	if _gate == Vector2.INF:
+		return false
+	var d := p / LakeMap.TILE - _gate
+	if absf(d.x) > 0.2 or absf(d.y) > RampLot.GATE_REACH:
+		return false
+	return absf(d.y) > 1.7 or (Story.active() and Story.lot_shut())
 
 
 func on_road(p: Vector2) -> bool:

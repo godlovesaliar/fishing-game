@@ -4,7 +4,7 @@ extends Node3D
 ## rolled at its pull-offs (Story.trip): a bait stand, a farm stand, a hitchhiking angler,
 ## a hubcap in the weeds. Rebuilt when the story moves (a find picked up, a stand used).
 
-const TOWN_NAMES := ["FAIRHAVEN", "MATTAPOISETT", "MARION", "WAREHAM"]
+const TOWN_NAMES := ["FAIRHAVEN", "MATTAPOISETT", "MARION", "WAREHAM", "ACUSHNET", "FREETOWN"]
 
 var w: IsoWorld
 var _rng := RandomNumberGenerator.new()
@@ -24,7 +24,7 @@ func refresh() -> void:
 	var slot := 0
 	for sp in w.ow.map.spots:
 		if sp.kind == "town_sign":
-			_town_sign(sp.pos, int(sp.args[1]) if sp.args.size() > 1 else 0)
+			_town_sign(sp.pos, int(sp.args[1]) if sp.args.size() > 1 else 0, sp.args[0] if sp.args.size() > 0 else 0.0)
 		elif sp.kind == "pulloff":
 			var e := Story.trip_event_at(slot)
 			var yaw: float = sp.args[0] if sp.args.size() > 0 else 0.0
@@ -43,7 +43,7 @@ func _place(n: Node3D, p: Vector2, yaw: float) -> void:
 	add_child(n)
 
 
-func _town_sign(p: Vector2, i: int) -> void:
+func _town_sign(p: Vector2, i: int, yaw := 0.0) -> void:
 	var n := Node3D.new()
 	TruckProps._box_mesh(n, Vector3(0.05, 0.9, 0.05), Vector3(0, 0.45, -0.35), Vector3.ZERO, Color("8a8a86"))
 	TruckProps._box_mesh(n, Vector3(0.05, 0.9, 0.05), Vector3(0, 0.45, 0.35), Vector3.ZERO, Color("8a8a86"))
@@ -58,7 +58,7 @@ func _town_sign(p: Vector2, i: int) -> void:
 		l.position = Vector3(0.025 * side, 0.82, 0)
 		l.rotation.y = PI * 0.5 * side
 		n.add_child(l)
-	_place(n, p + Vector2(0, -2.2), 0.0)
+	_place(n, p + (Vector2(0, -2.2) if yaw == 0.0 else Vector2.ZERO), yaw)
 
 
 func _bait_stand(p: Vector2, yaw: float) -> void:

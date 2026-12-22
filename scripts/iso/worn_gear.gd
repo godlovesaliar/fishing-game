@@ -31,14 +31,13 @@ static func dress(angler: Angler, worn: Dictionary) -> void:
 		_fanny(angler)
 
 
-## A holder that rides on `bone` but is placed in the skeleton's rest frame (metres, feet
+## A holder that rides on `bone` but is placed in the frame the meshes were built in (metres, feet
 ## at y 0, facing +Z).
 static func _holder(angler: Angler, mount: BoneAttachment3D, n: String) -> Node3D:
 	var h := Node3D.new()
 	h.name = n
 	mount.add_child(h)
-	var b := angler.skeleton.find_bone(mount.bone_name)
-	h.transform = angler.skeleton.get_bone_global_rest(b).affine_inverse()
+	h.transform = angler.model.bind_of(mount.bone_name)      # (stretched as the body is there)
 	return h
 
 
@@ -53,12 +52,11 @@ static func _model(id: String) -> Node3D:
 
 static func _quiver(angler: Angler) -> void:
 	var h := _holder(angler, angler.back_mount, "WornBack")
-	var sk := angler.skeleton
 	var d := AnglerPose.STOW_DIR.normalized()
 	var out := Vector3(0, 0, -1)
 	out = (out - d * out.dot(d)).normalized()
 	# the same line the stowed rod lies on; the sleeves stand 3 cm off the panel
-	var at := sk.get_bone_global_rest(sk.find_bone("mixamorig_Spine2")).origin + AnglerPose.STOW_AT
+	var at := angler.model.life_rest("mixamorig_Spine2").origin + AnglerPose.STOW_AT
 	var frame := Transform3D(Basis(out, d, out.cross(d)), at)
 	var q := _model("rod_quiver")
 	q.transform = frame * Transform3D(Basis.IDENTITY, Vector3(-0.030, 0, 0))

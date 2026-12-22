@@ -26,13 +26,13 @@ static func _grip() -> Transform3D:
 	var thumb := Vector3(0, 1, 0)                          # in the rod frame
 	var fingers := Vector3(-1, 0, -1).normalized()
 	var palm := thumb.cross(fingers)                       # out of the palm, toward the rod
-	var wrist := -palm * 0.028 - fingers * 0.088 + Vector3(0, 0.006, 0)
+	var wrist := (-palm * 0.028 - fingers * 0.088) * AnglerStyle.HAND + Vector3(0, 0.006, 0)
 	return Transform3D(Basis(thumb, fingers, palm), wrist).affine_inverse()
 
 
 ## The left hand on the reel knob: the knob sits in the curled fingers.
-const KNOB_REACH := 0.118     # wrist to knob along the fingers
-const KNOB_PALM := 0.018      # and out of the palm
+const KNOB_REACH := 0.118 * AnglerStyle.HAND     # wrist to knob along the fingers
+const KNOB_PALM := 0.018 * AnglerStyle.HAND      # and out of the palm
 
 ## Resting fishing pose: where the rod hand grips (skeleton space) and the rod angle.
 const BASE_GRIP := Vector3(-0.10, 1.16, 0.36)
@@ -46,6 +46,7 @@ var weight_target := 0.0
 var left_weight := 0.0     # left hand on the reel
 var left_target := 0.0
 var rod: FishingRod
+var model: AnglerModel     # the body, for its proportions
 var show_rod := true
 ## Stowed, the rod rides across the back (handle by the right hip, tip over the left
 ## shoulder, reel turned outward) instead of in the hand. STOW_AT is where the grip
@@ -137,7 +138,10 @@ var paddle: CanoePaddle
 var paddle_target := 0.0
 var paddle_weight := 0.0
 var _hold_at := {"Right": 0.0, "Left": 0.0}     # how far down the shaft each hand holds
-const POLE_PADDLE := Vector3(0.6, 0.25, -0.25)  # elbows low and out (mirrored for the right)
+const POLE_LOWER := Vector3(0.5, -0.35, -0.45)   # the shaft arm's elbow: out, low and behind (from the shoulder, mirrored for the right)
+const POLE_GRIP := Vector3(0.75, -0.45, 0.25)    # the grip arm's: out to its own side, clear of the chest it reaches across
+
+const SHAFT_TURN := deg_to_rad(65.0)
 
 var _bones := {}
 
@@ -159,6 +163,16 @@ const SWING_HIT := 0.72
 const WIND_DIR := Vector3(-0.8, 0.55, -0.25)
 const HIT_DIR := Vector3(0.25, -0.55, 0.85)
 const PICK_REACH := Vector3(-0.1, 0.22, 0.42)   # the right hand's grab, on the ground in front
+
+
+## "net": the seine, slung from the right hip out over the water, then hauled in hand over
+## hand (NetThrow draws it, from `net_grip`, the hands' middle in skeleton space).
+const NET_WIND := 0.75          # seconds: swung back by now...
+const NET_RELEASE := 1.0        # ...let go by now
+const NET_HAUL := 2.2           # hauling starts
+const NET_IN := 4.2             # ashore
+const NET_LEN := 4.8
+var net_grip := Vector3(0, 1.0, 0.3)
 
 
 func _ready() -> void:
@@ -292,7 +306,7 @@ func _process_modification_with_delta(dt: float) -> void:
 		rod_xf = rod_xf.interpolate_with(_stowed_rod(sk), smoothstep(0.0, 1.0, _stow_w))
 
 	if w > 0.0:
-		_reach(sk, "RightArm", "RightForeArm", "RightHand", rod_xf * GRIP.affine_inverse(), turn * (POLE_R + pole_shift))
+		_reach(sk, "RightArm", "RightForeArm", "RightHand", rod_xf * GRIP.affine_inverse(), turn * (_chest(POLE_R) + pole_shift))
 		_curl(sk, "Right", w)
 		# thumb along the top of the grip, toward the tip
 		_aim_bone(sk, "RightHandThumb1", (rod_xf.basis.y * 0.9 - rod_xf.basis.z * 0.3 - rod_xf.basis.x * 0.1).normalized(), w)
@@ -312,7 +326,7 @@ func _process_modification_with_delta(dt: float) -> void:
 			var z := x.cross(y)
 			var target := Transform3D(Basis(x, y, z), knob - y * KNOB_REACH - z * KNOB_PALM)
 			var cur := sk.get_bone_global_pose(_bone("LeftHand"))
-			_reach(sk, "LeftArm", "LeftForeArm", "LeftHand", cur.interpolate_with(target, lw), turn * (POLE_L + pole_shift))
+			_reach(sk, "LeftArm", "LeftForeArm", "LeftHand", cur.interpolate_with(target, lw), turn * (_chest(POLE_L) + pole_shift))
 			_curl(sk, "Left", lw)
 			_aim_bone(sk, "LeftHandThumb1", (-axis * 0.7 + y * 0.5).normalized(), lw)
 		rod.visible = show_rod
@@ -332,6 +346,8 @@ func _process_modification_with_delta(dt: float) -> void:
 			chore = ""
 		elif chore == "chop":
 			_chop(sk)
+		elif chore == "net":
+			_net(sk)
 		else:
 			_pickup(sk)
 
@@ -345,7 +361,7 @@ func _portage_arms(sk: Skeleton3D, w: float) -> void:
 		var x := Vector3(0, 0, -out)      # thumb side forward (the left hand's thumb side is -X)
 		var z := Vector3(out, 0, 0)       # back of the hand out, palm in against the hull
 		var y := z.cross(x)               # fingers up over the gunwale
-		var target := Transform3D(Basis(x, y, z), grip - y * 0.085 - z * 0.03)
+		var target := Transform3D(Basis(x, y, z), grip - (y * 0.085 + z * 0.03) * AnglerStyle.HAND)
 		var sh := sk.get_bone_global_pose(_bone(hand + "Arm")).origin
 		var cur := sk.get_bone_global_pose(_bone(hand + "Hand"))
 		_reach(sk, hand + "Arm", hand + "ForeArm", hand + "Hand", cur.interpolate_with(target, w), sh + PORTAGE_ELBOW * Vector3(out, 1, 1))
@@ -447,7 +463,7 @@ func _on_shaft(sk: Skeleton3D, hand: String, pt: Vector3, along: Vector3) -> Tra
 	z = (z - along * z.dot(along))
 	z = z.normalized() if z.length() > 0.001 else Vector3.FORWARD
 	var y := z.cross(x)
-	return Transform3D(Basis(x, y, z), pt - y * 0.085 - z * 0.03)
+	return Transform3D(Basis(x, y, z), pt - (y * 0.085 + z * 0.03) * AnglerStyle.HAND)
 
 
 ## Felling: the torso winds up to the right, both hands bring the axe round from over
@@ -497,6 +513,39 @@ func _chop(sk: Skeleton3D) -> void:
 		_curl(sk, hand, w)
 
 
+## Tossing the seine: gathered up in both hands, swung back past the right hip, slung out
+## over the water, then drawn in hand over hand, leaning back on it.
+func _net(sk: Skeleton3D) -> void:
+	var w := _chore_w(0.3)
+	var t := chore_t
+	var back := smoothstep(0.1, NET_WIND, t)
+	var out := smoothstep(NET_WIND, NET_RELEASE + 0.05, t)
+	out *= out
+	var rest := smoothstep(NET_RELEASE + 0.25, NET_HAUL - 0.2, t)
+	var pull := smoothstep(NET_HAUL - 0.2, NET_HAUL + 0.2, t) * (1.0 - smoothstep(NET_IN, NET_IN + 0.3, t))
+	var beat := (t - NET_HAUL) * TAU / 0.8
+	var twist := lerpf(lerpf(0.0, -0.75, back), 0.35, out) * (1.0 - rest) + 0.12 * sin(beat) * pull
+	for b in ["Spine", "Spine1", "Spine2"]:
+		_rot_global(sk, b, Vector3.UP, twist * 0.33 * w)
+	_rot_global(sk, "Spine1", Vector3.RIGHT, (0.12 * back + 0.16 * out * (1.0 - rest) - 0.2 * pull) * w)
+	_squat(sk, (0.32 * back * (1.0 - out) + 0.12 + 0.2 * pull) * w)
+	var shl := sk.get_bone_global_pose(_bone("LeftArm")).origin
+	var shr := sk.get_bone_global_pose(_bone("RightArm")).origin
+	var mid := (shl + shr) * 0.5
+	var g := Vector3(0, -0.36, 0.30).lerp(Vector3(-0.36, -0.38, 0.06), back)
+	g = g.lerp(Vector3(0.04, 0.02, 0.46), out).lerp(Vector3(0, -0.30, 0.34), rest)
+	net_grip = mid + g
+	for hand in ["Left", "Right"]:
+		var s := 1.0 if hand == "Left" else -1.0
+		var pt := mid + g + Vector3(s * 0.07, 0, 0)
+		pt += Vector3(0, 0.05 * cos(beat) * s, 0.12 * sin(beat) * s) * pull     # one hand reaches as the other draws
+		var target := _on_shaft(sk, hand, pt, Vector3.UP)
+		var cur := sk.get_bone_global_pose(_bone(hand + "Hand"))
+		var sh := shl if hand == "Left" else shr
+		_reach(sk, hand + "Arm", hand + "ForeArm", hand + "Hand", cur.interpolate_with(target, w), sh + Vector3(0.4 * s, -0.5, -0.2))
+		_curl(sk, hand, w)
+
+
 ## Picking something up: squat, bend over, the right hand down to it, and back up.
 func _pickup(sk: Skeleton3D) -> void:
 	var k := chore_t / chore_len
@@ -513,7 +562,7 @@ func _pickup(sk: Skeleton3D) -> void:
 		# palm down over it, fingers forward
 		var y := Vector3(0.0, -0.55, 0.85).normalized()
 		var z := Vector3(0.0, -0.85, -0.55).normalized()
-		var target := Transform3D(Basis(y.cross(z), y, z), to - y * 0.07)
+		var target := Transform3D(Basis(y.cross(z), y, z), to - y * 0.07 * AnglerStyle.HAND)
 		var cur := sk.get_bone_global_pose(_bone("RightHand"))
 		_reach(sk, "RightArm", "RightForeArm", "RightHand", cur.interpolate_with(target, reach), sh + Vector3(-0.5, -0.2, -0.1))
 		_curl(sk, "Right", reach * 0.6)
@@ -547,25 +596,22 @@ func _paddle_arms(sk: Skeleton3D, dt: float) -> void:
 		var d: float = _hold_at[hand]
 		var k := d / CanoePaddle.LOWER
 		var sh := sk.get_bone_global_pose(_bone(hand + "Arm")).origin
-		# round the shaft: thumb toward the grip, palm turned to the shaft from the shoulder's side
+		# round the shaft: thumb toward the grip, the hand most of the way in line with the forearm
 		var pt := xf.origin + down * d
+		var ahead := pt - sh
+		ahead = (ahead - down * ahead.dot(down)).normalized()
 		var x := -down if right else down
-		var z := pt - sh
-		z = (z - down * z.dot(down)).normalized()
-		var y := z.cross(x)
-		var on_shaft := Transform3D(Basis(x, y, z), pt - y * 0.085 - z * 0.03)
-		# over the grip: palm down on its top, fingers folded over the far side
-		var gx := xf.basis.x
-		var gy := down.cross(gx)
-		if gy.z < 0.0:
-			gx = -gx
-			gy = -gy
-		var on_grip := Transform3D(Basis(gx, gy, down), xf.origin - down * 0.035 - gy * 0.07)
+		var y := ahead.cross(x).rotated(x, SHAFT_TURN)
+		var z := x.cross(y)
+		var on_shaft := Transform3D(Basis(x, y, z), pt - (y * 0.085 + z * 0.03) * AnglerStyle.HAND)
+		# over the grip: palm down on its top, knuckles ahead and turned with the forearm
+		var gy := Vector3.BACK - down * down.z
+		gy = gy.normalized().slerp(ahead, 0.6)
+		var on_grip := Transform3D(Basis(gy.cross(down), gy, down), xf.origin - (down * 0.035 + gy * 0.07) * AnglerStyle.HAND)
 		var target := on_grip.interpolate_with(on_shaft, k)
 		target.origin += (sh - target.origin).normalized() * 0.10 * sin(PI * k)
-		var cur := sk.get_bone_global_pose(_bone(hand + "Hand"))
-		var pole := POLE_PADDLE * Vector3(-1.0 if right else 1.0, 1, 1)
-		_reach(sk, hand + "Arm", hand + "ForeArm", hand + "Hand", cur.interpolate_with(target, w), pole)
+		var pole := POLE_GRIP.lerp(POLE_LOWER, k) * Vector3(-1.0 if right else 1.0, 1, 1)
+		_arm(sk, hand, target, pole, w)
 		_curl(sk, hand, w)
 
 
@@ -577,8 +623,19 @@ func _stowed_rod(sk: Skeleton3D) -> Transform3D:
 	var out := Vector3(0, 0, -1)                              # away from the back
 	out = (out - d * out.dot(d)).normalized()
 	var z := -out if (rod == null or rod.spinning) else out   # the reel (under a spinning rod, on top of a baitcaster) faces out
-	var rest := Transform3D(Basis(d.cross(z), d, z), sk.get_bone_global_rest(b).origin + STOW_AT + stow_shift)
-	return sk.get_bone_global_pose(b) * sk.get_bone_global_rest(b).affine_inverse() * rest
+	var lie := Basis(d.cross(z), d, z)
+	if model == null:
+		return sk.get_bone_global_pose(b) * sk.get_bone_global_rest(b).affine_inverse() * Transform3D(lie, sk.get_bone_global_rest(b).origin + STOW_AT + stow_shift)
+	# (the place on the back stretches with the back; the rod doesn't)
+	var joint := model.life_rest("mixamorig_Spine2")
+	var on_back := model.bind_of("mixamorig_Spine2") * (joint.origin + STOW_AT + stow_shift)
+	return sk.get_bone_global_pose(b) * Transform3D(joint.basis.inverse() * lie, on_back)
+
+
+## A place measured in front of a life-like chest, moved to this body's shoulders and
+## the length of its arms.
+func _chest(at: Vector3) -> Vector3:
+	return at if model == null else model.shoulders + (at - model.shoulders_life) * AnglerStyle.ARM
 
 
 ## The fishing rod frame from the aim angles.
@@ -590,7 +647,7 @@ func _aimed_rod() -> Transform3D:
 	var x := d.cross(up)
 	# raise the hands as the rod comes up, and bring them in toward the chest
 	var rise := sin(pitch) - sin(BASE_PITCH)
-	var p := BASE_GRIP + Vector3(0.02 * rise, 0.16 * rise, -0.08 * rise)
+	var p := _chest(BASE_GRIP + Vector3(0.02 * rise, 0.16 * rise, -0.08 * rise))
 	p.z += lean * -0.25
 	p.y += _sit_drop + SIT_RAISE * _sit_w
 	# seated, the whole aim swings round with the torso
@@ -663,6 +720,55 @@ func _curl(sk: Skeleton3D, side: String, w: float) -> void:
 		var t := _bone(side + b)
 		if t >= 0:
 			sk.set_bone_pose_rotation(t, sk.get_bone_pose_rotation(t).slerp(sk.get_bone_rest(t).basis.get_rotation_quaternion(), w))
+
+
+## An arm posed from scratch, blended in by `w`: the hand on `target` (skeleton space), the
+## elbow toward `pole` (from the shoulder). Unlike _reach, which keeps whatever roll the
+## clip left in the arm, the elbow folds the way an elbow does and the forearm takes most
+## of the hand's turn, so the wrist never wrings.
+func _arm(sk: Skeleton3D, side: String, target: Transform3D, pole: Vector3, w: float) -> void:
+	var u := _bone(side + "Arm")
+	var l := _bone(side + "ForeArm")
+	var h := _bone(side + "Hand")
+	if u < 0 or l < 0 or h < 0:
+		return
+	var was := [sk.get_bone_pose_rotation(u), sk.get_bone_pose_rotation(l), sk.get_bone_pose_rotation(h)]
+	var a := sk.get_bone_global_pose(u).origin
+	var l1 := sk.get_bone_pose_position(l).length()
+	var l2 := sk.get_bone_pose_position(h).length()
+	var to := target.origin - a
+	var d := clampf(to.length(), absf(l1 - l2) + 0.02, (l1 + l2) * 0.995)
+	var dir := to.normalized()
+	var cos_a := clampf((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), -1.0, 1.0)
+	var pv := (pole - dir * pole.dot(dir)).normalized()
+	var elbow := a + dir * (l1 * cos_a) + pv * (l1 * sqrt(1.0 - cos_a * cos_a))
+	var wrist := a + dir * d
+	# at rest (arms out, palms down) the elbow would fold forward: that side of each bone
+	# faces the way it folds now
+	var up_y := (elbow - a).normalized()
+	var fore_y := (wrist - elbow).normalized()
+	var fold := (dir - up_y * dir.dot(up_y)).normalized()
+	var fold_fore := (-pv - fore_y * (-pv).dot(fore_y)).normalized()
+	var ub := _faced(sk, u, up_y, fold)
+	var lb := _faced(sk, l, fore_y, fold_fore)
+	# how far the hand is turned about the forearm, past where it rests
+	var hb := lb * sk.get_bone_rest(h).basis.orthonormalized()
+	var q := (target.basis.orthonormalized() * hb.inverse()).get_rotation_quaternion()
+	var turn := wrapf(2.0 * atan2(Vector3(q.x, q.y, q.z).dot(fore_y), q.w), -PI, PI)
+	lb = Basis(fore_y, turn * 0.6) * lb
+	var parent := sk.get_bone_global_pose(sk.get_bone_parent(u)).basis.orthonormalized()
+	var now := [parent.inverse() * ub, ub.inverse() * lb, lb.inverse() * target.basis.orthonormalized()]
+	for i in 3:
+		sk.set_bone_pose_rotation([u, l, h][i], (was[i] as Quaternion).slerp((now[i] as Basis).get_rotation_quaternion(), w))
+
+
+## An arm bone's frame (skeleton space) pointing along `y`, the side that faces ahead at
+## rest turned to `front`.
+func _faced(sk: Skeleton3D, bone: int, y: Vector3, front: Vector3) -> Basis:
+	var rest := sk.get_bone_global_rest(bone).basis.orthonormalized()
+	var ry := rest.y
+	var rf := (Vector3.BACK - ry * ry.z).normalized()
+	return Basis(y.cross(front), y, front) * Basis(ry.cross(rf), ry, rf).inverse() * rest
 
 
 ## Two-bone IK: upper arm, forearm and hand so the hand lands on `target` (skeleton

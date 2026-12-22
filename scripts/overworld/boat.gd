@@ -15,8 +15,15 @@ const KINDS := {
 		"loud_speed": 38.0, "weed_drag": 0.45, "pivot": 0.35, "half_len": 13.0, "half_beam": 5.0},
 	&"canoe": {"name": "Canoe", "motor": false, "max_speed": 40.0, "accel": 30.0, "turn_rate": 2.1, "draft_m": 0.2,
 		"loud_speed": 1000.0, "weed_drag": 0.7, "pivot": 0.8, "half_len": 13.0, "half_beam": 3.5},
+	# fast, slow to turn, deeper, fouls in the weeds, and its prop finds the rocks
+	&"bass": {"name": "Bass Boat", "motor": true, "max_speed": 124.0, "accel": 50.0, "turn_rate": 1.9, "draft_m": 0.8,
+		"loud_speed": 34.0, "weed_drag": 0.28, "pivot": 0.25, "half_len": 15.5, "half_beam": 6.5, "skeg": true},
 }
 ## Seconds to swing the paddle across to the other side.
+## Hitting a rock faster than this (px/s) hurts a boat that has a deep lower unit (`skeg`).
+const HIT_SPEED := 34.0
+## Top speed with a bent prop, and with none (just the trolling motor).
+const PROP_LEFT := {"": 1.0, "bent": 0.42, "sheared": 0.13}
 const SWITCH_TIME := 0.55
 ## Paddling straight, the paddle changes sides after this many strokes.
 const STROKES_A_SIDE := 3
@@ -60,6 +67,10 @@ var heading := -PI / 2.0
 var speed := 0.0
 var sprite: Sprite2D
 var _wake: Array = []   # [pos, age]
+var skeg := false        # its prop hangs deep enough to hit the rocks under the surface
+var _hit_wait := 0.0
+## It ran onto a rock at `at` (map tiles): `hard` when it was going fast enough to do damage.
+signal struck(at: Vector2, hard: bool)
 
 
 func _ready() -> void:
@@ -78,6 +89,7 @@ func setup(k: StringName) -> void:
 	var d: Dictionary = KINDS[k]
 	display_name = d.name
 	motor = d.motor
+	skeg = d.get("skeg", false)
 	for key in ["max_speed", "accel", "turn_rate", "draft_m", "loud_speed", "weed_drag", "pivot", "half_len", "half_beam"]:
 		set(key, d[key])
 	if sprite:
@@ -146,7 +158,7 @@ func drive_tank(dt: float, input: Vector2) -> void:
 	var turn := input.x if absf(input.x) > 0.2 else 0.0
 	var moving := clampf(absf(speed) / (max_speed * 0.3), pivot, 1.0)
 	heading = wrapf(heading + turn * turn_rate * moving * dt * (1.0 if speed >= 0.0 else -1.0), -PI, PI)
-	var target := max_speed * throttle * cover_mult
+	var target := max_speed * throttle * cover_mult * prop_left()
 	if throttle < 0.0:
 		target *= 0.4
 	if not motor:
@@ -154,6 +166,11 @@ func drive_tank(dt: float, input: Vector2) -> void:
 	var rate := accel if absf(target) > absf(speed) else accel * 0.9
 	speed = move_toward(speed, target, rate * dt)
 	_move(dt)
+
+
+## What's left of the top speed after the rocks (only your own bass boat has a prop to lose).
+func prop_left() -> float:
+	return float(PROP_LEFT.get(Story.prop, 1.0)) if skeg else 1.0
 
 
 func coast(dt: float) -> void:
@@ -166,6 +183,14 @@ func coast(dt: float) -> void:
 func _move(dt: float) -> void:
 	var dir := Vector2.from_angle(heading)
 	var next := position + dir * speed * dt
+	_hit_wait = maxf(0.0, _hit_wait - dt)
+	if skeg and _hit_wait <= 0.0 and absf(speed) > 4.0:
+		var r := _rock_under(next + dir * signf(speed) * half_len)
+		if r != Vector2.INF:
+			_hit_wait = 2.5
+			var hard := absf(speed) > HIT_SPEED
+			speed *= 0.15 if hard else 0.6
+			struck.emit(r, hard)
 	if _hull_ok(next):
 		position = next
 	elif not _slide(dir, dt):
@@ -188,9 +213,46 @@ func _hull_ok(p: Vector2, h: float = INF) -> bool:
 		var t := LakeMap.to_tile(p + off)
 		if not map.is_water(t) or map.depth_at_tile(t) < draft_m:
 			return false
+		if _on_rock((p + off) / LakeMap.TILE):
+			return false
 		if HomeBase.jam_blocks((p + off) / LakeMap.TILE):
 			return false   # (the culvert jam)
 	return true
+
+
+## Rocks that stand out of the water stop any boat ("lake_rock x,y size height" in the map).
+## The ones just under the surface don't: a jon boat floats over them.
+var _rocks: Array = []
+var _all_rocks: Array = []
+var _rocks_read := false
+func _read_rocks() -> void:
+	if _rocks_read:
+		return
+	_rocks_read = true
+	for sp in map.spots:
+		if sp.kind == "lake_rock":
+			_all_rocks.append([sp.pos, sp.args[0] * 0.5])
+			if sp.args[1] > 0.0:
+				_rocks.append(_all_rocks[-1])
+
+
+## The rock (seen or hidden) the bow, middle or stern is about to be on, or Vector2.INF.
+func _rock_under(bow: Vector2) -> Vector2:
+	_read_rocks()
+	var mid := position
+	for r in _all_rocks:
+		for p in [bow, mid, mid * 2.0 - bow]:
+			if (p / LakeMap.TILE).distance_to(r[0]) < r[1] + half_beam / LakeMap.TILE * 0.6:
+				return r[0]
+	return Vector2.INF
+
+
+func _on_rock(t: Vector2) -> bool:
+	_read_rocks()
+	for r in _rocks:
+		if t.distance_squared_to(r[0]) < r[1] * r[1]:
+			return true
+	return false
 
 
 ## Blocked head-on: glance off along the shore instead of stopping dead, and if the

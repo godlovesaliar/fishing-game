@@ -1179,7 +1179,7 @@ func _build_shop_parts() -> void:
 	add_child(sign)
 	if not GameState.at_home():   # (another lake's bait shop: its name on the board)
 		var name_l := Label3D.new()
-		name_l.text = String(Story.GLEN.shop).to_upper()
+		name_l.text = String(Story.counter(Story.GLEN).shop).to_upper()
 		name_l.font_size = 30
 		name_l.pixel_size = 0.0036
 		name_l.modulate = Color(0.2, 0.32, 0.22)
@@ -1211,6 +1211,8 @@ const BOAT_SEAT := Vector3(-0.93, 0.11, 0.3)    # on the stern bench, left hand 
 ## The canoe (tools/blender/build_canoe.py), where the map's boat is one: same scale
 ## and axes, with its paddle (scripts/iso/canoe_paddle.gd has the spots aboard).
 const CANOE_MODEL := "res://assets/models/boat/canoe.glb"
+## The bass boat is built in code, same scale and axes.
+const BassBoat := preload("res://scripts/iso/bass_boat.gd")
 var _boat_spot := BOAT_SEAT
 var _boat_prop: Node3D
 var _boat_built := false
@@ -1221,14 +1223,18 @@ func is_canoe() -> bool:
 	return ow != null and ow.boat.kind == &"canoe" and ResourceLoader.exists(CANOE_MODEL)
 
 
+func is_bass() -> bool:
+	return ow != null and ow.boat.kind == &"bass"
+
+
 ## Where the angler fishes from (on his feet in the jon boat, still seated in the
 ## canoe) and sits to drive, in boat metres.
 func boat_stand() -> Vector3:
-	return CanoePaddle.SEAT if is_canoe() else BOAT_STAND
+	return CanoePaddle.SEAT if is_canoe() else BassBoat.STAND if is_bass() else BOAT_STAND
 
 
 func boat_seat() -> Vector3:
-	return CanoePaddle.SEAT if is_canoe() else BOAT_SEAT
+	return CanoePaddle.SEAT if is_canoe() else BassBoat.SEAT if is_bass() else BOAT_SEAT
 var _wake: BoatWake            # prop wash, wake and bow spray
 
 
@@ -1253,6 +1259,12 @@ func rebuild_boat() -> void:
 func _make_boat() -> Node3D:
 	var root := Node3D.new()
 	LookMask.tag(root)
+	if is_bass():
+		var bb := BassBoat.model()
+		bb.scale = Vector3.ONE * BOAT_SCALE
+		root.add_child(bb)
+		_boat_built = true
+		return root
 	var canoe := is_canoe()
 	var path := CANOE_MODEL if canoe else BOAT_MODEL
 	if ResourceLoader.exists(path):
@@ -1344,12 +1356,19 @@ func _process(dt: float) -> void:
 		if _paddle:
 			# the canoe is tippier, and heels toward the paddle on each pull
 			roll = sin(_t * 1.3) * 0.016 + b.paddle_side * b.stroke_power * 0.03 * maxf(0.0, sin(b.stroke * TAU))
-		boat_model.rotation = Vector3(roll, -b.heading, sin(_t * 1.1) * 0.015)
+		var pitch := sin(_t * 1.1) * 0.015
+		if b.skeg:   # (up on plane: the bow lifts as it gets going, and a bent prop shakes it)
+			pitch += 0.07 * clampf(absf(b.speed) / b.max_speed, 0.0, 1.0)
+			if Story.prop == "bent" and absf(b.speed) > 6.0:
+				roll += sin(_t * 41.0) * 0.012
+		boat_model.rotation = Vector3(roll, -b.heading, pitch)
 		if _wake == null:
 			_wake = BoatWake.new()
 			add_child(_wake)
 			if _paddle:
 				_wake.set_hull(0.86, 0.05, false)
+			elif is_bass():
+				_wake.set_hull(1.08, 0.4, true)
 		_wake.position = Vector3(bpos.x, 0.04, bpos.z)
 		_wake.rotation.y = -b.heading
 		_wake.drive(absf(b.speed) / maxf(b.max_speed, 1.0), dt)
@@ -1405,7 +1424,7 @@ func _process(dt: float) -> void:
 				if not player_model.busy():
 					player_model.play(seated, 0.3)
 			elif player_model.state != "cast":
-				player_model.locomote(0.0 if p.in_boat else pace, p.in_boat, p.jogging)
+				player_model.locomote(0.0 if p.in_boat else pace, p.in_boat, p.jogging, p.carrying != "")
 	if _paddle:
 		var paddling: bool = driving and player_model.state == "paddle"
 		_paddle.tick(dt, b, paddling)

@@ -35,6 +35,8 @@ func refresh() -> void:
 		if GameState.map_id == Story.GWAM:
 			_herring_ladder()
 			_plant_patches()
+		elif GameState.map_id == Story.LONG_POND and Story.active():
+			_rock_buoys()
 		return   # (Bruce's shop, the dam, the barrel: all Turner Pond)
 	_shop(Story.shop_level())
 	if not Story.active():
@@ -44,6 +46,7 @@ func refresh() -> void:
 	_trophy_wall()
 	_looks()
 	_plant_beds()
+	_shell_beds()
 	if Story.barrel == "gone" and not _frogs_back and w.content:
 		_frogs_back = true
 		for k in 3:
@@ -535,6 +538,60 @@ func _plant_beds() -> void:
 			for k in 3:
 				var off := Vector2(cos(k * 2.3 + 1.0), sin(k * 2.3 + 1.0)) * 0.34
 				_clump(at + off, 0.65, hash(id) + k + 1)
+
+
+## Long Pond's marked rocks: a white can buoy with the orange bands and diamond of a state
+## hazard marker, floating just off each one on the chart (rocks close together share one).
+func _rock_buoys() -> void:
+	var put: Array = []
+	for i in Story.rocks_marked:
+		if i >= Story.lake_rocks.size():
+			continue
+		var rock: Vector2 = Story.lake_rocks[i][0]
+		if put.any(func(p): return p.distance_to(rock) < 2.6):
+			continue
+		put.append(rock)
+		var at := rock + Vector2(0.75, 0.65).normalized() * (float(Story.lake_rocks[i][1]) + 0.35)
+		var n := Node3D.new()
+		n.position = Vector3(at.x, 0.0, at.y)
+		n.rotation = Vector3(0.07, i * 1.3, -0.05)
+		add_child(n)
+		var orange := Color(0.95, 0.34, 0.04)
+		var white := Color(0.78, 0.78, 0.75)   # (brighter burns out in the sun)
+		_mesh(_cyl(0.1, 0.56, 12), Vector3(0, 0.2, 0), Vector3.ZERO, white, n)
+		for y in [0.04, 0.45]:
+			_mesh(_cyl(0.106, 0.075, 12), Vector3(0, y, 0), Vector3.ZERO, orange, n)
+		for k in 4:
+			var side := Node3D.new()
+			side.rotation.y = k * PI / 2.0
+			n.add_child(side)
+			for d in [[0.125, orange, 0.102], [0.07, white, 0.106]]:   # (the diamond, hollow)
+				var b := BoxMesh.new()
+				b.size = Vector3(d[0], d[0], 0.006)
+				_mesh(b, Vector3(0, 0.26, d[2]), Vector3(0, 0, PI / 4.0), d[1], side)
+
+
+## The clam shells spread along Turner's northeast shore, pale at the waterline.
+func _shell_beds() -> void:
+	for id in Story.shell_beds:
+		var at: Vector2 = Story.SHELL_BEDS.get(id, Vector2.INF)
+		if at == Vector2.INF:
+			continue
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash(id)
+		var laid := 0
+		for k in 700:
+			var p := at + Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * 1.9
+			var gh := w.ground_h(p.x, p.y)
+			if gh < -0.06 or gh > 0.12:
+				continue
+			laid += 1
+			if laid > 70:
+				break
+			var b := BoxMesh.new()
+			b.size = Vector3(0.075, 0.025, 0.06)
+			_mesh(b, Vector3(p.x, maxf(gh, -0.01) + 0.015, p.y), Vector3(rng.randf_range(-0.4, 0.4), rng.randf() * TAU, 0),
+				Color(0.86, 0.8, 0.66).lerp(Color(0.97, 0.96, 0.92), rng.randf()))
 
 
 ## A clump of pickerelweed standing out of the water: stalks with long heart-ish leaves,

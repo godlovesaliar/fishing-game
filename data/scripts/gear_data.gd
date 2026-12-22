@@ -12,6 +12,8 @@ extends Resource
 ## Consumables (wire leaders) come in packs and are used up; everything else is owned once.
 @export var consumable: bool = false
 @export var pack_count: int = 1
+## How many you can own at once (two minnow traps).
+@export var max_owned: int = 1
 ## Starting gear.
 @export var starter: bool = false
 ## Story mode only (the cleanup's tools); a Story flag that must be set before the shop

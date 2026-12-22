@@ -11,18 +11,18 @@ extends Node3D
 
 const MODEL := "res://assets/models/boat/paddle.glb"
 const LENGTH := 1.45          # grip to blade tip, down the paddle's -Y
-const LOWER := 0.55           # the lower hand's hold, down the shaft from the grip
+const LOWER := 0.50           # the lower hand's hold, down the shaft from the grip
 const SEAT := Vector3(-1.30, 0.11, 0.0)    # where the angler sits (feet-level origin): hip joints over the middle of the stern seat, to paddle and to fish
 ## Lying along the floor to starboard, grip under the bow seat, blade aft.
 const REST := Transform3D(Basis(Vector3(0.096, 0, 0.995), Vector3(0.995, 0, -0.096), Vector3(0, 1, 0)), Vector3(1.50, 0.135, 0.10))
-## One stroke: [phase, grip, where the blade tip points], as (ahead, up, out to the
+## One stroke: [phase, grip, where the blade tip is], as (ahead, up, out to the
 ## paddle's side) from SEAT. 0 the catch, 0.5 the end of the pull, then the recovery.
 const KEYS := [
-	[0.00, Vector3(0.28, 0.90, 0.16), Vector3(0.62, -0.48, 0.62)],
-	[0.25, Vector3(0.32, 0.92, 0.22), Vector3(0.20, -0.55, 0.56)],
-	[0.50, Vector3(0.22, 0.80, 0.26), Vector3(-0.45, -0.40, 0.58)],
-	[0.65, Vector3(0.20, 0.62, 0.14), Vector3(-0.45, -0.02, 0.85)],
-	[0.85, Vector3(0.26, 0.64, 0.02), Vector3(0.28, 0.02, 1.05)],
+	[0.00, Vector3(0.45, 0.95, 0.10), Vector3(0.88, -0.28, 0.72)],
+	[0.25, Vector3(0.44, 0.93, 0.13), Vector3(0.44, -0.35, 0.81)],
+	[0.50, Vector3(0.40, 0.80, 0.14), Vector3(-0.35, -0.21, 0.85)],
+	[0.65, Vector3(0.40, 0.72, 0.04), Vector3(-0.18, 0.35, 1.31)],
+	[0.85, Vector3(0.38, 0.80, 0.00), Vector3(0.74, 0.24, 1.30)],
 ]
 ## Across the knees in front of the paddler.
 const LAP_GRIP := Vector3(0.26, 0.60, -0.34)

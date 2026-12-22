@@ -65,6 +65,8 @@ func generate(lake: LakeMap, data: MapData, p_day: int, season: int) -> void:
 	var hs: String = Story.herring_season()
 	if hs != "":
 		_add_herring(lake, data, rng, hs == "young", weight_k)
+	if Story.charted_here():
+		_add_rock_fish(lake, data, rng)
 	# The map's legendary fish lives in its spot (until caught that day), once the story
 	# lets it (Story.legend_here: never in Free Fish; the Grindle once the herring are back).
 	if data.legend_species and Story.legend_here():
@@ -188,6 +190,36 @@ func _add_herring(lake: LakeMap, data: MapData, rng: RandomNumberGenerator, youn
 						"depth": clampf(depth + rng.randf_range(-0.3, 0.5), 0.4, maxf(0.5, d - 0.3)),
 						"phase": rng.randf() * TAU,
 					})
+
+
+## Long Pond once it's charted (Story.charted_here): the buoyed rocks hold extra schools,
+## and the fish on them run bigger.
+const ROCK_FISH := [&"largemouth", &"black_crappie", &"yellow_perch", &"white_perch", &"chain_pickerel"]
+const ROCK_SCHOOLS := Vector2i(3, 5)
+const ROCK_RING := 4.0         # tiles round the rock
+const ROCK_WEIGHT := 1.18
+
+
+func _add_rock_fish(lake: LakeMap, data: MapData, rng: RandomNumberGenerator) -> void:
+	var kinds: Array = data.species.filter(func(sp): return StringName(sp.id) in ROCK_FISH)
+	if kinds.is_empty():
+		return
+	for r in Story.lake_rocks:
+		for i in rng.randi_range(ROCK_SCHOOLS.x, ROCK_SCHOOLS.y):
+			var at: Vector2 = r[0] + Vector2.from_angle(rng.randf() * TAU) * (float(r[1]) + 0.4 + rng.randf() * ROCK_RING)
+			var t := Vector2i(at.floor())
+			var d := lake.depth_at_tile(t)
+			if not lake.is_water(t) or d < 0.8:
+				continue
+			var sp: FishSpecies = kinds[rng.randi() % kinds.size()]
+			for k in rng.randi_range(1, 3):
+				fish.append({
+					"species": sp,
+					"weight": sp.roll_weight(rng) * ROCK_WEIGHT,
+					"home": at * LakeMap.TILE + Vector2(rng.randf_range(-7, 7), rng.randf_range(-7, 7)),
+					"depth": rng.randf_range(0.4, maxf(0.5, d - 0.3)),
+					"phase": rng.randf() * TAU,
+				})
 
 
 ## Where a bit of food is now: baitfish schools roam wide, the rest stay close.
