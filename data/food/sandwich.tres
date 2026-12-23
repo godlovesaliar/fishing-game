@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"sandwich"
 display_name = "Sandwich"
-description = "Turkey and cheese, a little squashed."
+description = "Don't trust the origin, but trust the calories."
 price = 4
 fullness = 25.0
 energy = 5.0

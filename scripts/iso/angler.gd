@@ -71,6 +71,9 @@ const C_SKIN := Color(0.95, 0.76, 0.62)
 const C_JOINTS := Color(0.3, 0.27, 0.24)
 const C_CAP := Color(0.85, 0.36, 0.28)
 
+## A foot came down, walking or jogging.
+signal stepped
+
 var rig: Node3D
 var skeleton: Skeleton3D
 var anim: AnimationPlayer
@@ -93,6 +96,9 @@ var fishing := false     # aimed rod, hands on grip and reel (the side view; hol
 var portage := false     # the canoe up on his shoulders: hands on the gunwales (AnglerPose)
 var seated := false      # in the canoe: hips and legs stay in the seated pose under whatever the clip does (cast, hold)
 var _rod_key := ""
+var _feet := Vector2i(-1, -1)   # the foot bones, left and right
+var _stride := 0.0              # how far the left foot was ahead of the right last frame
+var _step_due := true           # the leading foot is still swinging forward
 var headlamp: SpotLight3D
 var lamp_fill: OmniLight3D
 ## Headlamp tuning (world units; a tile is 1 unit, the angler 0.78 tall)
@@ -141,6 +147,7 @@ func _ready() -> void:
 	add_child(rig)
 	skeleton = rig.get_node("Skeleton3D")
 	anim = rig.get_node("AnimationPlayer")
+	_feet = Vector2i(skeleton.find_bone("mixamorig_LeftFoot"), skeleton.find_bone("mixamorig_RightFoot"))
 	_load_animations()
 	_dress()
 	if anim.has_animation("a/paddle"):
@@ -500,7 +507,23 @@ func cancel_chore() -> void:
 	play("idle", 0.25)
 
 
+## Emits `stepped` as each foot lands: the moment the leading foot stops gaining on the other.
+func _watch_feet() -> void:
+	if _feet.x < 0 or _feet.y < 0 or not state in ["walk", "jog"]:
+		_step_due = true
+		_stride = 0.0
+		return
+	var s := skeleton.get_bone_global_pose(_feet.x).origin.z - skeleton.get_bone_global_pose(_feet.y).origin.z
+	if s * _stride < 0.0:
+		_step_due = true   # the feet passed each other
+	elif _step_due and absf(s) < absf(_stride):
+		_step_due = false
+		stepped.emit()
+	_stride = s
+
+
 func _process(dt: float) -> void:
+	_watch_feet()
 	if _action_t > 0.0:
 		_action_t -= dt
 		if _action_t <= 0.0:
@@ -740,6 +763,7 @@ func _make_axe() -> Node3D:
 
 ## Chips fly off the trunk where the axe bit.
 func _chips(_at: Vector3) -> void:
+	Sfx.play("chop_axe_01", 0.55, 0.1)
 	if not pose.axe or not is_inside_tree():
 		return
 	var head: Vector3 = pose.axe.global_transform * Vector3(0, 0.68, 0.12)

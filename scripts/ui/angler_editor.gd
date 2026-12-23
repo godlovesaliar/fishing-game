@@ -303,7 +303,7 @@ func _shown(color_key: String) -> Color:
 
 func _change(key: String, dir: int) -> void:
 	look = AnglerLook.step(look, key, dir)
-	Sfx.play("rod_bail_open_01", 0.25)
+	Sfx.play("ui_move_01", 0.25)
 	_refresh()
 
 
@@ -314,13 +314,13 @@ func _recolor(key: String, dir: int) -> void:
 	if look[key] == "" and row.color != "hair_color":
 		return
 	look = AnglerLook.step(look, row.color, dir)
-	Sfx.play("rod_bail_open_01", 0.25)
+	Sfx.play("ui_move_01", 0.25)
 	_refresh()
 
 
 func _randomize() -> void:
 	look = AnglerLook.random(_rng)
-	Sfx.play("rod_bail_close_01", 0.35)
+	Sfx.play("ui_select_01", 0.35)
 	_refresh()
 
 
@@ -328,7 +328,7 @@ func _close(keep: bool) -> void:
 	if _leaving:
 		return
 	_leaving = true
-	Sfx.play("rod_bail_close_01", 0.5)
+	Sfx.play("ui_select_01" if keep else "ui_back_01", 0.4)
 	if keep:
 		AnglerLook.save(look)
 	get_tree().call_group("angler", "restyle")

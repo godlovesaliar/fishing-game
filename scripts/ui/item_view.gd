@@ -255,11 +255,8 @@ static func _lure(n: Node3D, l: LureData) -> void:
 		for k in 9:
 			_add(n, _sph(0.06), Vector3(k * 0.09 - 0.36, sin(k * 0.8) * 0.06, 0), a)
 		return
-	if id == "bread":   # a sliced loaf: a domed brown crust, white at the cut end, a bag tie
-		_add(n, _box(Vector3(0.9, 0.3, 0.44)), Vector3(0, -0.06, 0), Color(0.55, 0.35, 0.18))
-		_add(n, _sph(0.5), Vector3(0, 0.08, 0), Color(0.6, 0.39, 0.2), Vector3(0.9, 0.36, 0.44))
-		_add(n, _box(Vector3(0.02, 0.32, 0.4)), Vector3(0.455, -0.03, 0), a)
-		_add(n, _box(Vector3(0.05, 0.1, 0.1)), Vector3(-0.5, 0.0, 0), Color(0.85, 0.25, 0.2))
+	if id == "bread":   # a sliced loaf in its bag
+		n.add_child(BreadLoaf.make())
 		return
 	if id == "shiners" or id == "mumpers":
 		_add(n, _sph(0.2), Vector3.ZERO, a, Vector3(1.8, 0.6, 0.45))

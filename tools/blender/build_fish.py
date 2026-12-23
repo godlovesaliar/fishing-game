@@ -496,7 +496,8 @@ def build_fish(name, sp):
 	cw = w // 4
 	pad = 5 * SS * W // 512
 	paint_fan(img, hmap, (pad, hm + pad, cw - 2 * pad, hs - 2 * pad), sp["pectoral"])
-	paint_fan(img, hmap, (cw + pad, hm + pad, cw - 2 * pad, hs - 2 * pad), sp["pelvic"])
+	if sp["pelvic"]:
+		paint_fan(img, hmap, (cw + pad, hm + pad, cw - 2 * pad, hs - 2 * pad), sp["pelvic"])
 	if sp.get("barbels"):
 		img[hm + hs // 2:, 2 * cw + cw // 4:3 * cw - cw // 4, :3] = col(sp.get("swatch", (0.1, 0.1, 0.1)))
 		img[hm + hs // 2:, 2 * cw + cw // 4:3 * cw - cw // 4, 3] = 1.0
@@ -527,6 +528,8 @@ def build_fish(name, sp):
 	m = Mesh()
 	e = sp.get("sect", 0.9)
 	st = [k * xpe for k in (0.01, 0.03, 0.06, 0.095, 0.135, 0.18, 0.23, 0.285, 0.34, 0.40, 0.46, 0.52, 0.58, 0.64, 0.70, 0.76, 0.82, 0.87, 0.92, 0.96, 0.985, 1.0)]
+	if sp.get("rings"):        # a body that snakes needs even rings all the way down
+		st = sorted(set(st[:7] + [xpe * k for k in np.linspace(0.23, 0.985, sp["rings"])] + [xpe]))
 	z0 = float(top(0.0) + bot(0.0)) / 2
 	# The mouth is cut in: forward of its corner the head keeps only what lies above
 	# the mouth line (flat underneath, the roof of the mouth), and the lower jaw is a
@@ -617,7 +620,7 @@ def build_fish(name, sp):
 		xa = max(0.0, min(f["x0"] for f in fins) - 0.012)
 		xb = xpe - 0.02
 		prev = None
-		for x in np.linspace(xa, xb, 9):
+		for x in np.linspace(xa, xb, sp.get("rings", 9)):
 			zin = float(edge(x)) - sign * min(0.02, 0.35 * float(top(x) - bot(x)) / 2)
 			cur = (m.add((x, 0.0, zin)), m.add((x, 0.0, zout)), uv(x, zin), uv(x, zout))
 			if prev:
@@ -651,6 +654,8 @@ def build_fish(name, sp):
 		out, dn = math.radians(pc.get("out", 32)), math.radians(pc.get("down", 18))
 		card(0, (x, s * float(wid(x)) * pc.get("on", 0.86), z),
 			(-math.cos(out) * math.cos(dn), s * math.sin(out), -math.sin(dn)), (0, 0, 1), pc["len"], pc["len"] * pc.get("wide", 0.42))
+		if not pv:                 # (eels have none)
+			continue
 		x = pv["at"]
 		out, dn = math.radians(pv.get("out", 24)), math.radians(pv.get("down", 38))
 		card(1, (x, s * float(wid(x)) * pv.get("on", 0.3), float(bot(x)) + 0.012),
@@ -1120,6 +1125,14 @@ def sucker_marks(c):
 	lateral_line(c, 0.0, 0.86, 0.5)
 
 
+def eel_marks(c):
+	n = c.fbm(0.03, 71, 3, 2.0)
+	up = sm(0.35, 0.6, c.T)
+	c.blend(c.sp["dark"], sm(0.50, 0.40, n) * up * 0.16)        # soft muddy clouding, no pattern
+	c.blend((0.88, 0.76, 0.36), sm(0.42, 0.24, c.T) * c.body() * 0.30)   # yellow low on the side
+	lateral_line(c, 0.0, 0.86, 0.52)
+
+
 # White perch, Morone americana: deep, silver, a striper's cousin; the two dorsals
 # just touch, and a forked tail.
 SPECIES["species/white_perch"] = dict(
@@ -1246,13 +1259,35 @@ SPECIES["species/white_sucker"] = dict(
 	pelvic=fan(0.47, 0.07, plain((0.74, 0.66, 0.54), (0.58, 0.50, 0.40)), skew=0.2),
 )
 
+# American eel, Anguilla rostrata: a yellow eel, the stage that lives in ponds. Snake
+# long, a small head with the lower jaw a little ahead, tiny pectorals, no pelvics,
+# and one low fin running down the back, round the tail and up the belly.
+_eel_fin = plain((0.27, 0.25, 0.14), (0.38, 0.34, 0.19))
+SPECIES["species/american_eel"] = dict(
+	tex=(1536, 256), rings=34,
+	top=[(0, 0.003), (0.012, 0.010), (0.04, 0.017), (0.09, 0.025), (0.14, 0.030), (0.25, 0.033), (0.45, 0.033), (0.62, 0.029), (0.78, 0.021), (0.90, 0.012), (0.965, 0.005)],
+	bot=[(0, -0.004), (0.012, -0.010), (0.04, -0.017), (0.09, -0.025), (0.14, -0.030), (0.25, -0.033), (0.45, -0.033), (0.62, -0.028), (0.78, -0.020), (0.90, -0.011), (0.965, -0.005)],
+	wid=[(0, 0.005), (0.012, 0.011), (0.04, 0.017), (0.09, 0.022), (0.14, 0.027), (0.30, 0.030), (0.50, 0.028), (0.70, 0.020), (0.88, 0.009), (0.965, 0.003)],
+	grad=[(0.0, (0.90, 0.85, 0.62)), (0.16, (0.84, 0.75, 0.43)), (0.36, (0.62, 0.54, 0.26)), (0.58, (0.40, 0.37, 0.18)),
+		(0.8, (0.26, 0.25, 0.13)), (1.0, (0.16, 0.16, 0.09))],
+	gill=0.125, eye=(0.032, 0.0065, 0.0052), iris=(0.72, 0.60, 0.26), mouth=(0.036, -0.004), mouth_w=0.002,
+	dark=(0.13, 0.13, 0.07), marks=eel_marks, sect=0.95, shoulder=0.0,
+	fins=[
+		fin(1, 0.33, 0.965, [(0, 0.001), (0.08, 0.009), (0.4, 0.014), (0.8, 0.016), (1, 0.0115)], _eel_fin, 0.0, rays=90),
+		fin(-1, 0.45, 0.965, [(0, 0.001), (0.08, 0.009), (0.4, 0.014), (0.8, 0.016), (1, 0.0115)], _eel_fin, 0.0, rays=74),
+	],
+	caudal=dict(h=0.0168, fork=0.0, rnd=0.85, spread=0.01, col=_eel_fin, rays=9),
+	pectoral=fan((0.138, 0.002), 0.034, plain((0.46, 0.41, 0.22), (0.34, 0.31, 0.17)), rnd=0.45, wide=0.40),
+	pelvic=None,
+)
+
 # How far each mouth hangs open, and how far the lower jaw sticks out past the snout.
 for _k, _gape, _jut in (("species/largemouth_bass", 0.014, 0.006), ("species/bampy", 0.018, 0.007), ("species/smallmouth_bass", 0.010, 0.004),
 		("species/black_crappie", 0.011, 0.006), ("species/chain_pickerel", 0.007, 0.004), ("species/yellow_perch", 0.007, 0.001),
 		("species/brown_bullhead", 0.008, -0.003), ("species/banded_sunfish", 0.006, 0.002), ("lures/shiners", 0.004, 0.001),
 		("lures/mumpers", 0.004, 0.002), ("species/white_perch", 0.008, 0.003), ("species/bluegill", 0.004, 0.001),
 		("species/pumpkinseed", 0.004, 0.001), ("species/common_carp", 0.004, -0.002), ("species/bowfin", 0.012, 0.003),
-		("species/white_sucker", 0.003, -0.004)):
+		("species/white_sucker", 0.003, -0.004), ("species/american_eel", 0.003, 0.002)):
 	SPECIES[_k]["gape"], SPECIES[_k]["jut"] = _gape, _jut
 
 

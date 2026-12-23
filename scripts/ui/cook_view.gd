@@ -14,8 +14,9 @@ extends StageView
 
 const RING_R := 0.30
 const GRATE_Y := 0.2
-const ROCK_AT := Vector3(-0.66, 0.0, 0.14)
-const ROCK_TOP := 0.075
+const ROCK_AT := Vector3(-0.70, 0.0, 0.14)
+const ROCK_TOP := 0.06
+const ROCK_R := Vector2(0.36, 0.29)
 ## Low, looking over the fire: the far side of the clearing, trees and water show behind.
 const CAM := [Vector3(-0.05, 0.78, 1.35), Vector3(-0.08, 0.04, -0.1)]
 const FOV := 44.0
@@ -35,6 +36,7 @@ var _flames: Array = []      # [MeshInstance3D, phase]
 var _light: OmniLight3D
 var _grate_root: Node3D       # (no shadows from the grate: by the fire they'd cover the ground)
 var _lit := false
+var _rock_y := ROCK_TOP
 var _job := {}               # {node, segs: [[seconds, Callable(k)]], i, t, done, extra}
 
 
@@ -89,19 +91,65 @@ func _stone_ring() -> void:
 		stage.add_child(s)
 
 
-## The flat rock the fish are laid out on.
+## The flat rock the fish are laid out on: a slab with a level top and rough broken sides
+## that go down into the real ground all the way round, in the ring stones' own rock.
 func _rock() -> void:
-	var r := SphereMesh.new()
-	r.radius = 0.5
-	r.height = 1.0
-	var base := gy(ROCK_AT.x, ROCK_AT.z)
-	var mi := _mesh(r, ROCK_AT + Vector3(0, base + ROCK_TOP * 0.5 - 0.01, 0), Color(0.5, 0.5, 0.47).lightened(snow() * 0.15))
-	mi.scale = Vector3(0.8, ROCK_TOP + 0.03, 0.58)
+	const SEGS := 40
+	var noise := FastNoiseLite.new()
+	noise.seed = 7
+	noise.frequency = 1.0
+	# its outline at the top, and the highest ground it covers (the top clears that)
+	var rim: Array[Vector2] = []
+	var high := gy(ROCK_AT.x, ROCK_AT.z)
+	for i in SEGS:
+		var a := TAU * i / SEGS
+		var d := Vector2(cos(a), sin(a))
+		var k := 1.0 + 0.13 * noise.get_noise_2d(d.x * 1.3, d.y * 1.3) + 0.05 * noise.get_noise_2d(d.x * 5.0 + 9.0, d.y * 5.0)
+		rim.append(d * ROCK_R * k)
+		high = maxf(high, gy(ROCK_AT.x + rim[i].x, ROCK_AT.z + rim[i].y))
+	_rock_y = high + ROCK_TOP
+	# rings of points from the middle of the top out over the edge and down: [how far out, how
+	# far under the top], the last one into the ground
+	var rows := [[0.35, 0.0], [0.7, 0.0], [0.9, 0.002], [0.97, 0.009], [1.02, 0.026], [1.05, 0.045], [1.08, -1.0]]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(0)
+	var mid := Vector3(ROCK_AT.x, _rock_y, ROCK_AT.z)
+	var prev: Array[Vector3] = []
+	for r in rows.size():
+		var row: Array[Vector3] = []
+		for i in SEGS:
+			var rough := 1.0 + (0.03 * noise.get_noise_2d(rim[i].x * 30.0, rim[i].y * 30.0 + r * 4.0) if r > 2 else 0.0)
+			var x: float = ROCK_AT.x + rim[i].x * float(rows[r][0]) * rough
+			var z: float = ROCK_AT.z + rim[i].y * float(rows[r][0]) * rough
+			var y: float = _rock_y - float(rows[r][1])
+			if float(rows[r][1]) < 0.0:
+				y = minf(gy(x, z), _rock_y - 0.05) - 0.04
+			row.append(Vector3(x, y, z))
+		for i in SEGS:
+			var j := (i + 1) % SEGS
+			var tris := [mid, row[i], row[j]] if r == 0 else [prev[i], row[i], row[j], prev[i], row[j], prev[j]]
+			for v: Vector3 in tris:
+				st.add_vertex(v)
+		prev = row
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var m := StandardMaterial3D.new()
+	var stone := (_parts["PK_Stone_0"] as Mesh).surface_get_material(0) as BaseMaterial3D if _parts.has("PK_Stone_0") else null
+	if stone:
+		m = stone.duplicate()
+	m.uv1_triplanar = true   # (the ring stones' texture, projected: the slab has no UVs)
+	m.uv1_scale = Vector3.ONE * 3.0
+	m.albedo_color = m.albedo_color.lightened(snow() * 0.15)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = m
+	stage.add_child(mi)
 
 
 ## The rock's top, where things on it sit.
 func rock_top() -> float:
-	return gy(ROCK_AT.x, ROCK_AT.z) + ROCK_TOP
+	return _rock_y
 
 
 func _grate() -> void:

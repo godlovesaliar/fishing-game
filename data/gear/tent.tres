@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"tent"
 display_name = "Pup Tent"
-description = "A two-person tent. Lets you make camp and sleep out."
+description = "It's basic, but at least you're not building a lean-to."
 category = "camp"
 price = 0
 consumable = false

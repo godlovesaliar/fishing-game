@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"basic_spinning"
 display_name = "Basic Spinning Reel"
-description = "A plain spinning reel that comes with any spinning rod. The drag is a bit jumpy."
+description = "Baseline spinning reel, the kind you would get at Rick's Sports. It does the job fine."
 reel_type = "spinning"
 price = 0
 retrieve_mult = 1.0

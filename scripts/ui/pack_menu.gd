@@ -82,7 +82,6 @@ func build() -> void:
 			_sel = k
 	if _sel == "" and not _entries.is_empty():
 		_sel = _entries.keys()[0]
-	Sfx.play("rod_bail_open_01", 0.4)
 	_update()
 
 
@@ -221,7 +220,7 @@ func flip() -> void:
 	_gear = not _gear
 	view.gear = _gear
 	view.turn = 0.0
-	Sfx.play("rod_bail_close_01" if _gear else "rod_bail_open_01", 0.35)
+	Sfx.play("ui_select_01", 0.35)
 	_update()
 
 
@@ -229,6 +228,7 @@ func _move(dir: Vector2i) -> void:
 	if _gear:
 		if dir.y != 0:
 			_slot = clampi(_slot + dir.y, 0, SLOTS.size() - 1)
+			Sfx.play("ui_move_01", 0.25)
 			view.turn = 0.0
 		else:
 			_change(dir.x)
@@ -248,6 +248,7 @@ func _move(dir: Vector2i) -> void:
 				best = key
 		if best != "":
 			_sel = best
+			Sfx.play("ui_move_01", 0.25)
 	_update()
 
 
@@ -268,7 +269,7 @@ func _change(dir: int) -> void:
 	var i := all.find(StringName(GameState.worn.get(slot, &"")))
 	GameState.put_on(slot, all[(i + dir + all.size()) % all.size()])
 	WornGear.dress(view.angler, GameState.worn)
-	Sfx.play("rod_bail_open_01", 0.3)
+	Sfx.play("ui_select_01", 0.35)
 
 
 func _press() -> void:
@@ -291,7 +292,7 @@ func _press() -> void:
 				_sel = _nearest(at)
 		"Switch":
 			GameState.headlamp_on = not GameState.headlamp_on
-			Sfx.play("rod_bail_close_01", 0.3)
+			Sfx.play("ui_select_01", 0.35)
 	_update()
 
 

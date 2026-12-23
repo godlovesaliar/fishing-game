@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"crappie_jig"
 display_name = "Marabou Crappie Jig"
-description = "Tiny feathered jig that pulses when hopped. Made for crappie and perch. Too light to throw far on a baitcaster."
+description = "Absolutely slams crappies. Works on other stuff too. It's light. No bobber jigging!"
 price = 4
 pack_count = 3
 size = "tiny"

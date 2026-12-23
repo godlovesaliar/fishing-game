@@ -20,6 +20,7 @@ const DIET := {
 	"common_carp": {"bugs": 0.4, "crayfish": 0.3},
 	"bowfin": {"shiners": 0.9, "crayfish": 0.8, "bugs": 0.2},
 	"white_sucker": {"bugs": 0.6},
+	"american_eel": {"crayfish": 0.9, "shiners": 0.5},
 }
 ## Which food a lure passes for (LureData.prey).
 const LURE_FORAGE := {"baitfish": "shiners", "crawfish": "crayfish", "insect": "bugs", "frog": "bugs"}
@@ -403,6 +404,7 @@ func _lose_interest(cd: float) -> void:
 
 
 func spook() -> void:
+	view.on_spook(self)
 	_lat_goal = home_lateral
 	state = State.SPOOKED
 	timer = 2.5

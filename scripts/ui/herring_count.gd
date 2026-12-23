@@ -117,7 +117,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			close()
 			return
 		_clicks += 1
-		Sfx.play("rod_bail_close_01", 0.3)
+		Sfx.play("ui_select_01", 0.35)
 		_refresh()
 		return
 	super._unhandled_input(event)

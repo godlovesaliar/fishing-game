@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"depth_finder"
 display_name = "Depth Finder"
-description = "A little sonar on the boat. Shows the depth and bottom cover under you, and where your cast will land."
+description = "It's a depth finder. Not a FISH finder. It shows depth. Look out for rocks."
 category = "electronics"
 price = 75
 consumable = false

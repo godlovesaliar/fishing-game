@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"canned_stew"
 display_name = "Canned Stew"
-description = "Heats up fine on the lid. Fills you right up."
+description = "It's the kind you like, not the one you hate."
 price = 6
 fullness = 40.0
 energy = 8.0

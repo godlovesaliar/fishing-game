@@ -24,7 +24,7 @@ func _run() -> void:
 	clock.paused = true
 
 	_expect(amb._beds.size() == 8, "eight beds load (%s)" % ", ".join(amb._beds.keys()))
-	_expect(amb._shots.size() == 10, "ten one-shots load")
+	_expect(amb._shots.size() == 24, "24 one-shots load")
 	_expect(amb._water_spots.size() >= 1 and amb._pools.size() >= 1, "the map gives moving water (%d) and vernal pools (%d)" % [amb._water_spots.size(), amb._pools.size()])
 
 	# put the angler somewhere quiet: far from the riffle, pools and any fire

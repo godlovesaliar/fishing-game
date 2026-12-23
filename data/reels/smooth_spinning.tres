@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"smooth_spinning"
 display_name = "Smooth Spinning Reel"
-description = "Ball bearings and a sealed drag: slips evenly when a fish runs, and winds in a touch faster."
+description = "No more grinding drag and jerky runs. Plus it's blue!"
 reel_type = "spinning"
 price = 45
 retrieve_mult = 1.15

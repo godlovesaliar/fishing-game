@@ -22,7 +22,7 @@ const ROWS := [
 	{"key": "body", "label": "Body", "options": [["m", "Male"], ["f", "Female"]]},
 	{"key": "build", "label": "Build", "options": [["thin", "Thin"], ["normal", "Normal"], ["heavy", "Heavy"]]},
 	{"key": "skin", "label": "Skin", "options": [["Light", "Light"], ["Fair", "Fair"], ["Tan", "Tan"], ["Brown", "Brown"], ["Dark", "Dark"]]},
-	{"key": "hair", "label": "Hair", "color": "hair_color", "options": [["", "Bald"], ["Short", "Short"], ["Medium", "Medium"], ["Long", "Long"], ["Ponytail", "Ponytail"], ["Bun", "Bun"]]},
+	{"key": "hair", "label": "Hair", "color": "hair_color", "options": [["", "Bald"], ["Buzz", "Buzz cut"], ["Short", "Short"], ["Medium", "Medium"], ["Long", "Long"], ["Ponytail", "Ponytail"], ["Bun", "Bun"]]},
 	{"key": "beard", "label": "Facial hair", "color": "hair_color", "options": [["", "None"], ["Stubble", "Stubble"], ["Moustache", "Moustache"], ["Horseshoe", "Horseshoe"], ["Goatee", "Goatee"], ["Full", "Full beard"]]},
 	{"key": "hat", "label": "Hat", "color": "hat_color", "options": [["", "None"], ["Cap", "Ball cap"], ["CapBack", "Backward cap"], ["CapSide", "Sideways cap"], ["Trucker", "Trucker cap"], ["TruckerBack", "Backward trucker"], ["TruckerSide", "Sideways trucker"], ["Bucket", "Fisherman's"], ["Beanie", "Beanie"]]},
 	{"key": "top", "label": "Shirt", "color": "top_color", "options": [["Tank", "Tank top"], ["Tee", "T-shirt"], ["Flannel", "Flannel"], ["LongSleeve", "Long sleeve"]]},

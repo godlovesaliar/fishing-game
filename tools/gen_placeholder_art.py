@@ -220,6 +220,7 @@ def gwam_fish():
     fish("pumpkinseed", (13, 10), hexc("7a8a4a"), hexc("e89a40"), hexc("1e2418"), "earspot", deep=True)
     fish("carp", (40, 14), hexc("8a7440"), hexc("d8c48a"), hexc("4a3a1c"), "speckle")
     fish("bowfin", (40, 12), hexc("566a3c"), hexc("c8c49a"), hexc("2a3a1e"), "chain")
+    fish("eel", (46, 8), hexc("4c4a2b"), hexc("c7b875"), hexc("2b2919"), "plain")
     fish("sucker", (32, 10), hexc("6a6252"), hexc("dcd6c4"), hexc("3a342a"), "speckle")
 
 

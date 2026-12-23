@@ -117,6 +117,7 @@ func _dam() -> void:
 		noise.noise = FastNoiseLite.new()
 		m.albedo_texture = noise
 		_foam.material_override = m
+		_foam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_foam.position = _float(Story.DAM_AT, 0.05)
 		_foam.rotation = Vector3(-PI / 2, 0, 0)
 		add_child(_foam)
@@ -200,6 +201,7 @@ func _barrel() -> void:
 		m.roughness = 0.1
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		sheen.material_override = m
+		sheen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		sheen.position = Vector3(Story.BARREL_AT.x + 1.2, 0.045, Story.BARREL_AT.y - 1.6)
 		sheen.rotation = Vector3(-PI / 2, 0, 0.4)
 		add_child(sheen)
@@ -381,8 +383,7 @@ func _looks() -> void:
 		if not lk.get("once", false) or id in Story.taken:
 			continue
 		var n := Node3D.new()
-		n.position = _at(lk.pos)
-		n.rotation.y = float(hash(id) % 628) / 100.0
+		w.rest(n, lk.pos, float(hash(id) % 628) / 100.0, Vector2(0.16, 0.12))
 		add_child(n)
 		match String(lk.get("sell", id)):
 			"plate":   # half sunk in the dirt, tipped

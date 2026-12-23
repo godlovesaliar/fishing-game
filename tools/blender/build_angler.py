@@ -2333,6 +2333,24 @@ def build_hair_short(B, hat=False):
     return p
 
 
+def build_hair_buzz(B, hat=False):
+    """Clipped close: a thin shell on the scalp, painted as a fine see-through nap (material
+    "_soft", like stubble) that thins out to the hairline."""
+    t, fresh = texture("hair_buzz", 1024, HAIR_GREY)
+    s, = strips(t, fresh, dict(h=1024, c0=0.0, c1=1.0, girth=0.60))
+    p = Part("Hair_Buzz" + ("_Hat" if hat else ""), B, material("angler_hair_buzz_soft", t))
+    tc, lw = _hair(p, B, s, m_top=0.0022, m_side=0.0008, z_wide=B.eye[2] - 0.095 * B.k, hat=hat)
+    if fresh:
+        lat = math.pi / 2 - (math.pi / 2 - np.interp(s.A[0] % 1.0, np.append(cols(len(lw)), 1.0), np.append(lw, lw[0]))[None, :]) * np.clip(s.C / tc, 0, 1)
+        rng = np.random.default_rng(12)
+        grain = rng.random((s.h, s.w))
+        S = B.head.sample(B.scalp, s.A, lat) + (blur2(grain, 2.0) - 0.5) * 0.5
+        full = ss(0.40, 0.62, S)
+        t.m[s.sl] = np.clip(full * (0.62 + 0.20 * ss(0.55, 0.95, S) + 0.26 * (grain - 0.5)), 0.0, 1.0)
+        t.a[s.sl] *= (0.66 + 0.26 * blur2(rng.random((s.h, s.w)), 0.7))[..., None]
+    return p
+
+
 def build_hair_medium(B, hat=False):
     """Over the ears and collar, with a fringe swept across the forehead."""
     t, fresh, p = _hair_part(B, "Medium", hat=hat)
@@ -2908,8 +2926,8 @@ def under(build):
 PARTS = [
     lambda B: build_skin(B, "Head"), lambda B: build_skin(B, "Torso"), lambda B: build_skin(B, "Arms"),
     lambda B: build_skin(B, "Forearms"), lambda B: build_skin(B, "Hands"), lambda B: build_skin(B, "Legs"), build_eyes, build_brows, build_lashes,
-    build_hair_short, build_hair_medium, build_hair_long, build_hair_ponytail, build_hair_bun,
-    lambda B: build_hair_short(B, True), lambda B: build_hair_medium(B, True), lambda B: build_hair_long(B, True),
+    build_hair_buzz, build_hair_short, build_hair_medium, build_hair_long, build_hair_ponytail, build_hair_bun,
+    lambda B: build_hair_buzz(B, True), lambda B: build_hair_short(B, True), lambda B: build_hair_medium(B, True), lambda B: build_hair_long(B, True),
     lambda B: build_hair_ponytail(B, True), lambda B: build_hair_bun(B, True),
     build_beard_stubble, build_beard_moustache, build_beard_horseshoe, build_beard_goatee, build_beard_full,
     CAPS["Cap"], CAPS["CapBack"], CAPS["CapSide"], CAPS["Trucker"], CAPS["TruckerBack"], CAPS["TruckerSide"], build_bucket, build_beanie,
@@ -2924,14 +2942,14 @@ PARTS = [
 OWNER_HEADS = {
     "bruce": ("m_normal", [lambda B: build_hair_short(B), lambda B: build_hair_short(B, True), build_beard_goatee, CAPS["Cap"]]),
     "harry": ("m_thin", [lambda B: build_hair_medium(B), lambda B: build_hair_medium(B, True), build_beard_horseshoe, CAPS["Cap"]]),
-    "ralph": ("m_normal", [lambda B: build_hair_short(B)]),
+    "ralph": ("m_normal", [lambda B: build_hair_buzz(B), build_beard_goatee]),
 }
 
 
 def main_owners(names=None):
     arm, rest = find_rig()
     base = core.Base()
-    build_all = [build_hair_short, build_hair_medium, build_beard_horseshoe, build_beard_goatee, CAPS["Cap"]]
+    build_all = [build_hair_buzz, build_hair_short, build_hair_medium, build_beard_horseshoe, build_beard_goatee, CAPS["Cap"]]
     B0 = Body(base, "m_normal", rest)                      # the shared textures are painted off the usual body, as in main()
     coll = collection("Owner_paint")
     for f in build_all:
@@ -2949,7 +2967,7 @@ def main_owners(names=None):
         export([arm] + obs, os.path.join(OUT, "face_%s.glb" % name))
         for o in obs:
             o.name = "%s.%s" % (o.name, name)
-    for n in ("skin_old", "beard_horseshoe"):
+    for n in ("skin_old", "beard_horseshoe", "hair_buzz"):
         TEXES[n].save(os.path.join(OUT, "tex"))
 
 

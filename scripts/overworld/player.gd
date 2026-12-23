@@ -174,6 +174,7 @@ func _drive_truck(dt: float) -> void:
 		truck.brake(dt)
 		if absf(truck.speed) < 2.0:
 			get_out()
+			Sfx.play("truck_door_01", 0.6)
 	else:
 		truck.drive(dt, bi.y, bi.x)
 		if Input.is_action_just_pressed("interact"):
@@ -223,6 +224,42 @@ func _walk(dt: float) -> void:
 			position.y += step.y
 		_anim_t += dt * 8.0
 	sprite.frame = _dir_row() * 2 + (int(_anim_t) % 2 if v.length() > 0.1 else 0)
+
+
+## A foot came down (the 3D angler calls this in time with the walk).
+func footstep() -> void:
+	if state != State.WALK or in_boat or driving:
+		return
+	Sfx.play_any("step_" + ground_kind(), 0.4 if jogging else 0.25, 0.08)
+
+
+## What's underfoot, as the step_ sounds name it.
+func ground_kind() -> String:
+	if wading():
+		return "wade"
+	var c := map.char_at(LakeMap.to_tile(position))
+	var path := map.path_at(position / LakeMap.TILE)
+	if c in ["D", "F"] and path != LakeMap.ON_ROAD:
+		return "dock"
+	if WorldClock.season == 3:
+		return "snow"
+	if path == LakeMap.ON_ROAD:
+		return "road"
+	if path >= 0:
+		var kind := String(map.lines[path].kind)
+		return "gravel" if kind == "gravel" else "road" if kind == "lot" else "grass"
+	match c:
+		"=", "Z", "U":
+			return "road"
+		"R":
+			return "gravel"
+		"s", "K", "@":
+			return "sand"
+		"M", "C":
+			return "mud"
+		"T":
+			return "leaves"
+	return "grass"
 
 
 ## Walks to `to` (map px) and then calls `done`; at once if already there or the way is blocked.
@@ -311,6 +348,8 @@ func _start_aim() -> void:
 		return
 	state = State.AIM
 	rod_stowed = false   # casting takes the rod back out
+	if in_boat and boat.kind == &"jon":
+		Sfx.play("boat_creak_01", 0.35)   # (up off the seat)
 	Sfx.play("rod_bail_open_01")
 	power = 0.0
 	_power_dir = 1.0
@@ -450,7 +489,7 @@ func toggle_rod() -> void:
 	if not GameState.has_rod():
 		return
 	rod_stowed = not rod_stowed
-	Sfx.play("rod_bail_close_01", 0.4)
+	Sfx.play("ui_equip_rod_01", 0.5)
 
 
 ## Square went down by a tree: let go quickly and it's a tap (stow the rod); keep
@@ -495,7 +534,7 @@ func _hold_tick(dt: float) -> void:
 			if load_canoe.is_valid() and load_canoe.call(false):
 				boat.carried = false
 				carrying = ""
-				Sfx.play("rod_bail_close_01", 0.4)
+				Sfx.play("canoe_board_01", 0.5)
 			else:
 				_put_down_canoe()
 		else:
@@ -503,10 +542,16 @@ func _hold_tick(dt: float) -> void:
 
 
 func _board() -> void:
+	_step_aboard_sound()
 	in_boat = true
 	state = State.BOAT
 	position = boat.position
 	toast.emit("Aboard the %s. Steer with %s." % [boat.display_name, GameInput.name_of("move")])
+
+
+## A foot on the hull: ringing aluminum on the jon boat, a duller thump on the others.
+func _step_aboard_sound() -> void:
+	Sfx.play("boat_board_01" if boat.kind == &"jon" else "canoe_board_01", 0.6)
 
 
 ## The canoe up on your shoulders (from the bank where it lies, or out of the water
@@ -515,18 +560,20 @@ func _lift_canoe() -> void:
 	if Story.barrel == "canoe":
 		toast.emit("Not with the barrel in it")
 		return
+	# out of the water it drains; off the ground it only knocks
+	Sfx.play("canoe_board_01" if boat.ashore else "canoe_portage_01", 0.4 if boat.ashore else 0.6)
 	boat.carried = true
 	boat.ashore = false
 	boat.speed = 0.0
 	carrying = "canoe"
 	rod_stowed = true
-	Sfx.play("rod_bail_close_01", 0.4)
 	toast.emit("Canoe up")
 
 
 ## Square while carrying the canoe: into the water if you're by some, else down on the ground.
 func _put_down_canoe() -> void:
 	var water := _launch_spot()
+	Sfx.play("canoe_board_01", 0.5)
 	boat.carried = false
 	carrying = ""
 	if water != Vector2.INF:
@@ -590,6 +637,10 @@ func _leave_boat() -> void:
 		toast.emit("Get closer to shore or a dock to step off.")
 		return
 	boat.speed = 0.0
+	if map.char_at(LakeMap.to_tile(best)) == "D":
+		_step_aboard_sound()
+	else:
+		Sfx.play("boat_disembark_01", 0.6)
 	in_boat = false
 	state = State.WALK
 	position = best

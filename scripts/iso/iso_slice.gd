@@ -42,6 +42,7 @@ const FISH_COLORS := {
 	"common_carp": [Color(0.52, 0.44, 0.24), Color(0.84, 0.76, 0.52), Color(0.28, 0.22, 0.1)],
 	"bowfin": [Color(0.33, 0.4, 0.23), Color(0.78, 0.76, 0.6), Color(0.16, 0.22, 0.11)],
 	"white_sucker": [Color(0.42, 0.38, 0.32), Color(0.86, 0.84, 0.77), Color(0.22, 0.2, 0.16)],
+	"american_eel": [Color(0.3, 0.29, 0.17), Color(0.78, 0.72, 0.46), Color(0.17, 0.16, 0.1)],
 }
 
 var iso: IsoWorld
@@ -486,6 +487,7 @@ func _make_fish(f: FishActor) -> Node3D:
 	root.set_meta("pitch", 0.0)
 	root.set_meta("roll", 0.0)
 	root.set_meta("beat", randf() * TAU)
+	root.set_meta("snake", f.species.snake)
 	root.set_meta("last", f.position)
 	root.set_meta("vel", Vector2.ZERO)
 	root.set_meta("haze", -1.0)
@@ -697,6 +699,13 @@ func _beat(m: Node3D, dt: float, freq: float, amp: float, head_yaw := 0.0, long_
 	var ph := float(m.get_meta("beat")) + dt * freq * TAU
 	m.set_meta("beat", fmod(ph, TAU * 64.0))
 	var body := m.get_node("Body") as Node3D
+	var snake := float(m.get_meta("snake", 0.0))
+	if snake > 0.0:   # an eel: a wave runs down the whole body
+		for mat in m.get_meta("swim"):
+			(mat as ShaderMaterial).set_shader_parameter("snake", snake * (0.035 + 0.08 * amp))
+			(mat as ShaderMaterial).set_shader_parameter("snake_phase", ph)
+		body.rotation = Vector3(long_roll, head_yaw, 0.0)
+		return
 	for mat in m.get_meta("swim"):   # the shader bends the body; the tip trails by a fraction of a beat
 		(mat as ShaderMaterial).set_shader_parameter("bend", sin(ph) * amp)
 		(mat as ShaderMaterial).set_shader_parameter("bend_tip", sin(ph - 0.9) * amp)

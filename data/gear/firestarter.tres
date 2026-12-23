@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"firestarter"
 display_name = "Firestarter Logs"
-description = ""
+description = "For when you're done looking for sticks."
 category = "camp"
 price = 4
 consumable = true

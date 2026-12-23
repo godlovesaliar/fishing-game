@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"nightcrawlers"
 display_name = "Nightcrawlers"
-description = "A dozen worms. Under a bobber they catch nearly everything. Circle hooks: just start reeling when the bobber goes down."
+description = "What fish doesn't like a gigantic, disgusting worm?"
 is_live_bait = true
 price = 4
 pack_count = 12

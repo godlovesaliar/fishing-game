@@ -32,10 +32,10 @@ const KEEP_LOOK := {"face": "bruce", "body": "m", "build": "normal", "skin": "Fa
 const HARRY_LOOK := {"face": "harry", "body": "m", "build": "thin", "skin": "Fair", "hair": "Medium", "hair_color": "Gray",
 	"beard": "Horseshoe", "hat": "Cap", "hat_color": "Camo", "top": "Tee", "top_color": "Camo",
 	"vest": "", "jacket": "", "bottom": "Pants", "bottom_color": "Jeans"}
-## Ralph, Harry's brother, at Long Pond (Booker 2026-12-21): short hair, clean shaven, no hat or
+## Ralph, Harry's brother, at Long Pond (Booker 2026-12-21): a buzz cut, a goatee, no hat or
 ## glasses, a gray long sleeve with New Hampshire on it (_shirt_print).
-const RALPH_LOOK := {"face": "ralph", "body": "m", "build": "normal", "skin": "Fair", "hair": "Short", "hair_color": "Gray",
-	"beard": "", "hat": "", "top": "LongSleeve", "top_color": "Gray",
+const RALPH_LOOK := {"face": "ralph", "body": "m", "build": "normal", "skin": "Fair", "hair": "Buzz", "hair_color": "Gray",
+	"beard": "Goatee", "hat": "", "top": "LongSleeve", "top_color": "Gray",
 	"vest": "", "jacket": "", "bottom": "Pants", "bottom_color": "Jeans"}
 const RALPH_AT := Vector3(0.52, -1.13, -0.22)   # out from behind the register, so his shirt shows
 const PRINT_SIZE := 0.25     # metres across (tools/gen_ralph_shirt.py draws it)
@@ -394,6 +394,10 @@ func _rows(b: Node3D, entries: Array, ys: Array, hang: bool) -> void:
 			if line and res.line_type != "mono":
 				m.rotation.x = -0.16                 # tipped back so its label faces you
 			var kind := ShopPacks.kind_for(res)
+			if kind == "box":                        # propped up at the back, to show the stamp on its lid
+				m.rotation.x = 0.36
+				m.position.y = ItemView._bounds(m).end.z * tan(0.36)
+				m.position.z = -0.042                # (off the price; it only needs lid room once it's picked out)
 			_put(b, entries[i], m, Vector3(x, y + 0.002, 0.03 if kind != "" else 0.095), 0.0, y - 0.008, y)
 			continue
 		# on a hook: a couple more of the same hanging behind the one you'd take
@@ -474,7 +478,8 @@ func _put(b: Node3D, e: Dictionary, m: Node3D, at: Vector3, turn: float, tag_y: 
 	card.add_child(l)
 	var b_sz := ItemView._bounds(holder).size
 	var zoom := clampf(0.21 / maxf(b_sz.x, b_sz.y), 1.10, 2.0)
-	_shelf_items[e.key] = {"holder": holder, "at": at, "spot": Vector2(mid, row_y), "zoom": zoom, "lift": 0.0, "bay": _bays.size() - 1, "res": e.res, "tag": l}
+	_shelf_items[e.key] = {"holder": holder, "at": at, "spot": Vector2(mid, row_y), "zoom": zoom, "lift": 0.0, "bay": _bays.size() - 1, "res": e.res, "tag": l,
+		"boxes": holder.find_children("*", "BaitBox", true, false)}
 
 
 ## Rewrites a price on the wall ("Owned").
@@ -539,6 +544,9 @@ func take(key: String, n: int, tag: String) -> void:
 	var holder := Node3D.new()
 	holder.add_child(m)
 	c.node.add_child(holder)
+	var boxes := holder.find_children("*", "BaitBox", true, false)     # (the lid tucks shut on the way)
+	if boxes:
+		m.scale *= 0.80                    # (so it keeps to its own place on the counter)
 	var i: int = c.packs.size()
 	var lies := _lies(res)
 	var rest := Transform3D()
@@ -553,7 +561,7 @@ func take(key: String, n: int, tag: String) -> void:
 		rest.origin = Vector3(0, 0.001 + i * b.size.y * 0.97, 0)
 		if i > 0 and _tall(b.size):        # tall things stand in front of one another
 			rest.origin = Vector3(0.014 * i, 0.001, 0.05 * i)
-	c.packs.append({"holder": holder, "rest": rest, "from": (c.node as Node3D).transform.affine_inverse() * from, "t": 0.0})
+	c.packs.append({"holder": holder, "rest": rest, "from": (c.node as Node3D).transform.affine_inverse() * from, "t": 0.0, "boxes": boxes, "lid": it.boxes[0].open if it.boxes else 0.0})
 	(c.tag.get_child(0) as Label3D).text = tag
 	var front := b.size.y * 0.5 if lies else b.end.z
 	c.tag.position = Vector3(0.0, 0.0, front + 0.028 + (0.05 * i if not lies and _tall(b.size) else 0.0))
@@ -688,6 +696,8 @@ func _apply(dt: float) -> void:
 		h.position = it.at + Vector3(0, -0.015, 0.15) * it.lift
 		h.rotation.y = sin(_t * 1.5) * 0.22 * it.lift
 		h.scale = Vector3.ONE * lerpf(1.0, it.zoom, it.lift)
+		for bx in it.boxes:              # (opens up to show you what's in it)
+			bx.open = it.lift
 	var e := _ease(_p)
 	for key in _counter:
 		var c: Dictionary = _counter[key]
@@ -699,6 +709,8 @@ func _apply(dt: float) -> void:
 			var tr: Transform3D = (p.from as Transform3D).interpolate_with(p.rest, f)
 			tr.origin += Vector3(0, 0.16 * sin(f * PI), 0)
 			p.holder.transform = tr
+			for bx in p.boxes:
+				bx.open = float(p.lid) * (1.0 - f)
 		c.tag.visible = c.packs.is_empty() or c.packs[0].t > 0.8
 	for g in _gone.duplicate():
 		g.t += dt / (FLY * float(g.get("slow", 1.0)))

@@ -3,7 +3,8 @@ extends Node
 ## weather, places you hear as you walk up to them (the riffle and spillway, the
 ## vernal pool, a lit fire), and now and then a crow, a squirrel or a fish rising.
 ## Files live in assets/audio/nature (made by tools/audio/build_nature_sounds.py
-## from the 99Sounds Nature Sounds pack). Plays on the master bus like Music, so
+## from the 99Sounds Nature Sounds pack), except the New England wildlife (wild_*) and
+## the day birds, night insects and peepers (amb_frogs), made in ElevenLabs. Plays on the master bus like Music, so
 ## the Settings volume covers it.
 ##
 ## main.gd calls update() every frame with where the angler is.
@@ -52,7 +53,7 @@ func _ready() -> void:
 			_target[n] = 0.0
 		else:
 			_shots[n] = s
-	for i in 4:
+	for i in 8:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_pool.append(p)
@@ -150,11 +151,11 @@ func levels() -> Dictionary:
 	var bugs: float = clampf(night + 0.6 * dusk, 0.0, 1.0) * [0.12, 0.5, 0.35, 0.0][season]
 	bugs *= 0.35 if rain else (0.3 if front else 1.0)
 	l["amb_night_insects"] = bugs
-	# frogs: loudest on spring nights, more after rain; louder still by a vernal pool
-	var frogs: float = clampf(night + 0.8 * dusk, 0.0, 1.0) * [0.45, 0.25, 0.07, 0.0][season]
+	# frogs (spring peepers): loudest on spring nights, more after rain; louder still by a vernal pool
+	var frogs: float = clampf(night + 0.8 * dusk, 0.0, 1.0) * [0.45, 0.1, 0.0, 0.0][season]
 	frogs *= 1.3 if rain else (0.4 if front else 1.0)
 	var near_pool := _near(_pools, 10.0)
-	frogs += near_pool * clampf(night + dusk + 0.25, 0.0, 1.0) * [0.6, 0.3, 0.12, 0.0][season]
+	frogs += near_pool * clampf(night + dusk + 0.25, 0.0, 1.0) * [0.6, 0.25, 0.0, 0.0][season]
 	l["amb_frogs"] = frogs
 	l["amb_rain"] = 0.55 if rain else 0.0
 	l["amb_wind"] = 0.4 if front else 0.0
@@ -207,20 +208,56 @@ func _process(dt: float) -> void:
 			_random_shot(scale)
 
 
-## Now and then: a crow, a squirrel scolding, a fish rising, one frog.
+## Now and then: a New England bird or animal that would be about at this hour and
+## season, or a fish rising. Arrays are spring, summer, fall, winter.
 func _random_shot(scale: float) -> void:
 	var h := WorldClock.hour()
 	var season := WorldClock.season
 	var w := String(WorldClock.weather)
 	var day := WorldClock.daylight()
+	var night := 1.0 - day
+	var dawn := _bump(h, 6.0, 0.75, 1.5)
+	var dusk := _bump(h, 19.75, 0.5, 1.5)
 	var rise := maxf(_bump(h, 6.5, 1.0, 1.5), _bump(h, 19.5, 1.0, 1.5))
+	var dry := 0.3 if w == "rain" else 1.0
 	var weights := {
-		"crow": 0.8 * day * (0.3 if w == "rain" else 1.0),
-		"squirrel": 0.55 * day * (0.0 if season == 3 or w == "rain" else 1.0),
+		"crow": 0.4 * day * dry,
+		"wild_chickadee": 0.5 * day * dry * [0.7, 0.6, 0.7, 0.9][season],
+		"wild_redwing": 0.6 * day * dry * [1.0, 0.7, 0.1, 0.0][season],
+		"wild_kingfisher": 0.3 * day * dry * [0.8, 0.8, 0.6, 0.0][season],
+		"wild_dove": (0.5 * dawn + 0.15 * day) * dry * [1.0, 1.0, 0.5, 0.1][season],
+		"wild_bluejay": 0.4 * day * dry * [0.5, 0.5, 1.0, 0.6][season],
+		"wild_geese": 0.3 * day * dry * [0.6, 0.1, 1.0, 0.15][season],
+		"wild_squirrel": 0.4 * day * (0.0 if w == "rain" else 1.0) * [0.8, 0.8, 1.0, 0.2][season],
+		"wild_loon_wail": (0.5 * dawn + 0.6 * dusk + 0.25 * night) * dry * [0.7, 1.0, 0.3, 0.0][season],
+		"wild_bullfrog": (0.9 * night + 0.4 * dusk) * [0.35, 1.0, 0.15, 0.0][season],
+		"wild_barred_owl": 0.4 * night * dry * [1.0, 0.7, 0.8, 0.7][season],
+		"wild_hawk": 0.3 * day * dry * [1.0, 0.8, 0.9, 0.5][season],
+		"wild_eagle": (0.1 if GameState.at_home() else 0.25) * day * dry * [0.8, 0.8, 0.8, 1.0][season],
+		"wild_osprey": 0.3 * day * dry * [1.0, 1.0, 0.4, 0.0][season],
+		"wild_heron": (0.3 * dawn + 0.3 * dusk) * [0.8, 1.0, 0.8, 0.0][season],
+		"wild_mallard": 0.35 * day * [1.0, 0.8, 1.0, 0.4][season],
+		"wild_woodpecker": 0.35 * day * dry * [1.0, 0.6, 0.6, 0.7][season],
+		"wild_deer_snort": (0.12 * dawn + 0.12 * dusk) * dry * [0.7, 0.7, 1.0, 0.5][season],
+		"wild_buck_grunt": (0.35 * dawn + 0.35 * dusk) * dry * [0.0, 0.0, 1.0, 0.0][season],   # (the rut)
+		"wild_greenfrog": (0.5 * night + 0.5 * dusk) * [0.4, 1.0, 0.1, 0.0][season],
+		"wild_treefrog": 0.5 * night * [0.6, 1.0, 0.0, 0.0][season] * (1.6 if w == "rain" else 1.0),
+		"wild_horned_owl": 0.35 * night * dry * [0.5, 0.4, 0.9, 1.0][season],
+		"wild_whippoorwill": 0.3 * night * dry * [0.8, 1.0, 0.0, 0.0][season],
+		"wild_loon_tremolo": (0.15 * day + 0.3 * dusk + 0.2 * night) * dry * [0.7, 1.0, 0.3, 0.0][season],
+		"wild_beaver_slap": 0.25 * dusk * [1.0, 1.0, 1.0, 0.0][season],
+		"wild_mosquito": (0.35 * dusk + 0.12 * night) * dry * [0.5, 1.0, 0.1, 0.0][season],
+		"wx_gust": 1.6 if w == "cold_front" else 0.12,
 		"fish_jump": (0.0 if season == 3 else 0.35 + 1.4 * rise) * (0.5 if w == "cold_front" else 1.0),
-		"frog_croak": (1.0 - day) * [0.9, 0.6, 0.2, 0.0][season],
-		"": 1.0,   # nothing this time
+		"": 1.5,   # nothing this time
 	}
+	# how loud each one is, nearer or farther off
+	var loud := {"crow": 0.35, "fish_jump": 0.4, "wild_bluejay": 0.25, "wild_chickadee": 0.25, "wild_barred_owl": 0.35, "wild_loon_wail": 0.35, "wild_bullfrog": 0.35}
+	loud.merge({"wild_hawk": 0.25, "wild_eagle": 0.25, "wild_osprey": 0.22, "wild_deer_snort": 0.2, "wild_buck_grunt": 0.25,
+		"wild_horned_owl": 0.35, "wild_loon_tremolo": 0.35, "wild_mosquito": 0.12, "wx_gust": 0.4, "wild_beaver_slap": 0.65})
+	for k in weights:
+		if k != "" and not _shots.has(k + "_01"):
+			weights[k] = 0.0   # (no recording of it yet)
 	var total := 0.0
 	for k in weights:
 		total += float(weights[k])
@@ -229,6 +266,5 @@ func _random_shot(scale: float) -> void:
 		r -= float(weights[k])
 		if r <= 0.0:
 			if k != "":
-				var vol: float = {"crow": 0.35, "squirrel": 0.3, "fish_jump": 0.4, "frog_croak": 0.3}[k]
-				play(k, vol * _rng.randf_range(0.5, 1.0) * scale, 0.1)
+				play(k, float(loud.get(k, 0.3)) * _rng.randf_range(0.5, 1.0) * scale, 0.04)
 			return

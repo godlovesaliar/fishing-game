@@ -14,7 +14,9 @@ func page_size() -> Vector2:
 
 func open_for(n: Dictionary) -> void:
 	npc = n
-	_said = OtherAnglers._line(String(n.kind), "mad" if float(n.mad) > 0.0 else "hello")
+	var how := "mad" if float(n.mad) > 0.0 else "hello"
+	_said = OtherAnglers._line(String(n.kind), how)
+	OtherAnglers.speak(n, how)
 
 
 func build() -> void:
@@ -29,6 +31,7 @@ func build() -> void:
 		var tip := Story.local_tip()
 		opts.append(["Ask about clearing up the water", func():
 			_said = OtherAnglers._line("friendly", "tip" if tip == "gwam_water" else "tip_shells")
+			OtherAnglers.speak(npc, "talk")
 			Story.learn_tip(tip)
 			refresh()])
 	elif kind == "friendly" and int(npc.get("caught", 0)) > 0:
@@ -40,9 +43,11 @@ func build() -> void:
 	var leave := Paper.line_button(c, Rect2(10, y, 240, 16), "Leave")
 	leave.pressed.connect(func():
 		_said = OtherAnglers._line(kind, "bye")
+		OtherAnglers.speak(npc, "bye")
 		close())
 
 
 func _say(kind: String, key: String) -> void:
 	_said = OtherAnglers._line(kind, key)
+	OtherAnglers.speak(npc, "talk")
 	refresh()

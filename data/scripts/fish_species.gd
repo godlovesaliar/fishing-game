@@ -71,6 +71,8 @@ extends Resource
 
 @export_group("Placeholder look")
 @export var swim_speed: float = 28.0
+## How much the whole body snakes as it swims (eels). 0 = only the tail beats.
+@export_range(0.0, 1.0) var snake: float = 0.0
 
 
 func roll_weight(rng: RandomNumberGenerator) -> float:

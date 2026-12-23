@@ -2,17 +2,18 @@ class_name ShopPacks
 extends RefCounted
 ## Puts an item in its shop packaging: hard baits in clear boxes, spinners and spoons on
 ## blister cards, soft plastics in zip pouches, jigs and leaders in bags under a header
-## card, mono in boxes, braid and fluoro on bulk spools, worms in a cup, live fish in a
-## bag of water. The packaging is assets/models/shop/shop.glb (tools/blender/build_shop.py),
-## what's inside is the item's own model, and the printing is ShopLabel.
+## card, mono in boxes, braid and fluoro on bulk spools, worms in a cup, live shiners
+## in a bag of water, mumpers on seaweed in a cardboard box (BaitBox, built in code).
+## The other packaging is assets/models/shop/shop.glb (tools/blender/build_shop.py), what's
+## inside is the item's own model, and the printing is ShopLabel.
 
 const MODEL := "res://assets/models/shop/shop.glb"
 const KINDS := {
 	&"chug_popper": "clam", &"squarebill_crank": "clam", &"jerkbait": "clam", &"hollow_frog": "clam",
 	&"spinnerbait": "blister", &"inline_spinner": "blister", &"weedless_spoon": "blister",
 	&"stick_worm": "pouch", &"texas_worm": "pouch", &"tube_jig": "pouch",
-	&"crappie_jig": "jigbag", &"wire_leader": "jigbag", &"nightcrawlers": "cup",
-	&"bread": "",   # (a loaf, sold loose on the live bait shelf)
+	&"crappie_jig": "jigbag", &"wire_leader": "jigbag", &"nightcrawlers": "cup", &"mumpers": "box",
+	&"bread": "",   # (a bagged loaf: BreadLoaf)
 }
 const NODES := {"clam": "SH_Clam", "blister": "SH_Blister", "pouch": "SH_Pouch", "jigbag": "SH_JigBag",
 	"linebox": "SH_LineBox", "spool": "SH_Spool", "cup": "SH_Cup", "waterbag": "SH_WaterBag"}
@@ -97,6 +98,10 @@ static func label_material(res: Resource) -> StandardMaterial3D:
 		m.albedo_color = Color(String(ShopBrands.of(res).get("paper", "c9b68c")))
 		m.roughness = 0.6
 		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		if kind_for(res) == "box":       # (ink stamped straight on the cardboard, nothing until it's drawn)
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.albedo_color.a = 0.0
+			m.roughness = 0.95
 		_labels[id] = m
 		_waiting.append([res, kind_for(res)])
 	return _labels[id]
@@ -114,6 +119,7 @@ static func bake(host: Node) -> void:
 		var vp := SubViewport.new()
 		vp.size = ShopLabel.SIZES[w[1]] * 2          # (drawn double size; the mipmaps smooth it)
 		vp.disable_3d = true
+		vp.transparent_bg = w[1] == "box"
 		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 		var label := ShopLabel.make(w[0], w[1])
 		label.scale = Vector2(2, 2)
@@ -123,11 +129,22 @@ static func bake(host: Node) -> void:
 	await RenderingServer.frame_post_draw
 	for i in vps.size():
 		var img: Image = vps[i].get_texture().get_image()
+		if todo[i][1] == "box":
+			_wear(img)
 		img.generate_mipmaps()
 		var m: StandardMaterial3D = _labels[todo[i][0].get("id")]
 		m.albedo_texture = ImageTexture.create_from_image(img)
 		m.albedo_color = Color.WHITE
 		vps[i].queue_free()
+
+
+## Specks where a rubber stamp's ink didn't take.
+static func _wear(img: Image) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for i in 2600:
+		var sz := rng.randi_range(1, 3)
+		img.fill_rect(Rect2i(rng.randi_range(0, img.get_width() - 4), rng.randi_range(0, img.get_height() - 4), sz, sz), Color(0, 0, 0, 0))
 
 
 ## An item's model scaled to fit `room` and centred on the origin after turning.
@@ -165,6 +182,8 @@ static func make(res: Resource, room := Vector3(0.17, 0.17, 0.15), full := true)
 			inner.rotation.y = -0.45 if res.reel_type == "spinning" else PI - 0.75
 		m.add_child(inner)
 		return PackView.fitted(m, room)
+	if kind == "box":
+		return BaitBox.make(func(): return _inside(res, Vector3(0.056, 0.05, 0.05)), label_material(res))
 	var root := Node3D.new()
 	var shell := MeshInstance3D.new()
 	shell.mesh = mesh(NODES[kind])

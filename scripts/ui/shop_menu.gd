@@ -38,8 +38,18 @@ var _says_t := 0.0
 ## Talking with the shopkeeper (story mode): lines to read, then what you can say.
 var _talk: Control
 var _lines: Array = []          # [speaker, text, then: Callable or null]
+var _spoken: Array = []         # the line last mumbled out loud
+var _greeting := false          # the next thing the shopkeeper says is hello
+## Whose mumble you hear at each lake (assets/audio/vo_<name>_hello/talk/bye_NN.ogg).
+## Danny, Wayne, Kyle, Glenn and McMillan go here when their lakes are built.
+const VOICES := {&"turner_pond": "bruce", &"agawam_mill_pond": "harry", &"long_pond": "ralph"}
+const VOICE_LEVEL := 0.8
 var _choices: Array = []        # [label, Callable]
 var _choice := 0
+
+
+func _init() -> void:
+	open_sound = "place_shop_door" if Sfx.has("place_shop_door_01") else "ui_select"
 
 
 func title() -> String:
@@ -93,7 +103,8 @@ func build() -> void:
 	_talk.size = page_size()
 	_talk.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.add_child(_talk)
-	Sfx.play("rod_bail_open_01", 0.4)
+	Sfx.loop("place_shop_loop", 0.18)
+	Music.shop_enter(GameState.map_id)
 	if _talks():
 		_start_talk()
 	_update()
@@ -243,7 +254,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var dir := GameInput.nav_dir(event)
 	if dir != Vector2i.ZERO:
+		var was := _sel
+		var bay_was := _bay
 		_move(dir)
+		if _sel != was and _bay == bay_was:   # (go_to has its own)
+			Sfx.play("ui_move_01", 0.25)
 	elif event.is_action_pressed("drag_up"):
 		go_to(_bay + 1)
 	elif event.is_action_pressed("drag_down"):
@@ -283,7 +298,7 @@ func go_to(b: int) -> void:
 	_bay = wrapi(b, 0, bays.size())
 	_on_counter = false
 	_sel = _first_in(_bay)
-	Sfx.play("rod_bail_close_01", 0.25)
+	Sfx.play("ui_move_01", 0.25)
 	_update()
 
 
@@ -374,10 +389,11 @@ func take(key: String) -> void:
 	var why := refusal(key)
 	if why != "":
 		_say(why)
+		Sfx.play("ui_deny_01", 0.35)
 	else:
 		cart[key] = int(cart.get(key, 0)) + 1
 		view.take(key, cart[key], _count_tag(key))
-		Sfx.play("rod_bail_open_01", 0.35)
+		Sfx.play("ui_select_01", 0.35)
 	_update()
 
 
@@ -389,7 +405,7 @@ func put_back(key: String) -> void:
 	if n <= 0:
 		cart.erase(key)
 	view.put_back(key, n, _count_tag(key) if n > 0 else "")
-	Sfx.play("rod_bail_close_01", 0.35)
+	Sfx.play("ui_back_01", 0.35)
 	_drop_misfits()
 	if not cart.has(_sel):
 		var left := view.counter_keys()
@@ -419,7 +435,7 @@ func sell_fish() -> void:
 	view.show_fish(GameState.creel.map(func(c): return DB.species.get(StringName(c.species))).filter(func(s): return s != null))
 	GameState.sell_creel()
 	Story.on_sold_fish()
-	Sfx.play("splash_lure_small_01", 0.25)
+	Sfx.play("ui_sell_01" if Sfx.has("ui_sell_01") else "splash_lure_small_01", 0.4 if Sfx.has("ui_sell_01") else 0.25)
 	_update()
 
 
@@ -428,15 +444,18 @@ func sell_fish() -> void:
 func to_register() -> void:
 	if cart.is_empty():
 		_say("Counter's empty")
+		Sfx.play("ui_deny_01", 0.35)
 		_update()
 		return
 	mode = REGISTER
 	_on_counter = false
-	Sfx.play("rod_bail_close_01", 0.3)
+	Sfx.play("ui_select_01", 0.35)
 	_update()
 
 
 func to_wall() -> void:
+	if mode == REGISTER:
+		Sfx.play("ui_back_01", 0.35)
 	mode = WALL
 	view.shut_till()
 	_update()
@@ -445,6 +464,7 @@ func to_wall() -> void:
 func pay() -> void:
 	if total() > GameState.cash:
 		_say("Short $%d" % (total() - GameState.cash))
+		Sfx.play("ui_deny_01", 0.35)
 		_update()
 		return
 	var before := {}
@@ -457,7 +477,7 @@ func pay() -> void:
 	view.ring_up()
 	for key in _entries:
 		view.retag(key, _tag(key))
-	Sfx.play("shop_register_01" if Sfx.has("shop_register_01") else "hookset_01", 0.5)
+	Sfx.play("shop_register_01", 0.5)
 	var fresh: Array = DB.sorted_lures().filter(func(l): return GameState.lure_count(l.id) > int(before[l.id]))
 	mode = STOWING
 	_stow_n += 1
@@ -668,6 +688,8 @@ func _draw_marks() -> void:
 
 
 func close() -> void:
+	Music.shop_leave()
+	Sfx.loop("place_shop_loop", 0.0)
 	_stow_n += 1
 	if view:
 		view.stop()
@@ -687,6 +709,7 @@ func _talks() -> bool:
 func _start_talk(returning := false) -> void:
 	mode = TALK
 	_lines.clear()
+	_greeting = not returning
 	var S: Dictionary = Story.SHOP
 	if not GameState.at_home():
 		if not returning:
@@ -892,7 +915,7 @@ func _talk_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_accept"):
 		if not _lines.is_empty():
 			var line: Array = _lines.pop_front()
-			Sfx.play("rod_bail_close_01", 0.25)
+			Sfx.play("ui_select_01", 0.2)
 			if line[2] is Callable:
 				(line[2] as Callable).call()
 				if not visible:
@@ -900,11 +923,12 @@ func _talk_input(event: InputEvent) -> void:
 					return
 			_make_choices()
 		elif not _choices.is_empty():
-			Sfx.play("rod_bail_close_01", 0.35)
+			Sfx.play("ui_select_01", 0.35)
 			(_choices[_choice][1] as Callable).call()
 		_update()
 	elif dir.y != 0 and _lines.is_empty():
 		_choice = wrapi(_choice + dir.y, 0, _choices.size())
+		Sfx.play("ui_move_01", 0.25)
 		_update()
 	elif event.is_action_pressed("cancel") or event.is_action_pressed("ui_cancel"):
 		if _lines.is_empty():
@@ -923,6 +947,28 @@ func _talk_input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
+## The shopkeeper mumbles along with each new line of theirs; your own lines are silent.
+func _mumble() -> void:
+	if _lines.is_empty():
+		_spoken = []
+		return
+	var line: Array = _lines[0]
+	if is_same(line, _spoken):
+		return
+	_spoken = line
+	var S: Dictionary = Story.SHOP if GameState.at_home() else Story.counter(Story.GLEN)
+	if String(line[0]) != String(S.keeper) or not VOICES.has(GameState.map_id):
+		Sfx.hush()
+		return
+	var kind := "talk"
+	if _greeting:
+		kind = "hello"
+	elif String(line[1]) == String(S.bye):
+		kind = "bye"
+	_greeting = false
+	Sfx.speak("vo_%s_%s" % [VOICES[GameState.map_id], kind], VOICE_LEVEL)
+
+
 ## The shopkeeper's words on a slip of paper, top left, and what you can say under them.
 func _build_talk() -> void:
 	if _talk == null:
@@ -931,6 +977,7 @@ func _build_talk() -> void:
 		ch.queue_free()
 	if mode != TALK:
 		return
+	_mumble()
 	var w := 214.0
 	var col := VBoxContainer.new()
 	col.position = Vector2(18, 16)

@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"cooler"
 display_name = "Cooler"
-description = "Keeps your creel fresh on trips longer than a day, and carries six more meals."
+description = "Useful for things other than beer, like keeping fish longer!"
 category = "camp"
 price = 35
 consumable = false

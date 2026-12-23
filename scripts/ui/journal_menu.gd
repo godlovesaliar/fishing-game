@@ -20,6 +20,11 @@ var _picked := ""
 var _focus_memory := {}
 
 
+func _init() -> void:
+	open_sound = "ui_journal_open"
+	close_sound = "ui_journal_close"
+
+
 func title() -> String:
 	return "Journal"
 
@@ -67,6 +72,9 @@ func build() -> void:
 	_root.size = BookView.SPREAD
 	_root.theme = UiTheme.make()
 	_pages_vp.add_child(_root)
+	_pages_vp.gui_focus_changed.connect(func(_c):   # (its own viewport, so the base menu never hears it)
+		if visible and Time.get_ticks_msec() > _hush_until:
+			Sfx.play("ui_move_01", 0.25))
 	_build_pages()
 	book = BookView.new()
 	book.setup(page_size(), _pages_vp.get_texture())
@@ -97,7 +105,8 @@ func _input(event: InputEvent) -> void:
 func turn(t: int) -> void:
 	tab = wrapi(t, 0, tabs().size())
 	_picked = ""
-	Sfx.play("rod_bail_open_01", 0.3)
+	Sfx.play("ui_page_turn_01", 0.45)
+	_hush_until = Time.get_ticks_msec() + 150
 	_rebuild()
 
 
@@ -105,7 +114,8 @@ func pin_picked() -> void:
 	if tabs()[tab] != "Goals" or not Story.goal_open(_picked):
 		return
 	Story.pinned = "" if Story.pinned == _picked else _picked
-	Sfx.play("rod_bail_close_01", 0.35)
+	Sfx.play("ui_journal_write_01", 0.45)
+	_hush_until = Time.get_ticks_msec() + 150
 	_rebuild()
 
 

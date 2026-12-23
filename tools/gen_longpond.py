@@ -390,7 +390,8 @@ def main():
     for x in range(shore - 2, shore + 1):
         grid[ry + 3][x] = "D"
     grid[ry + 2][shore + 1] = "."
-    grid[ry + 3][shore + 1] = "."
+    grid[ry + 3][shore + 1] = "D"   # (one up the bank, so it meets the ground)
+    grid[ry + 3][shore + 2] = "D"
     boat = (shore - 4, ry - 3 if (shore - 4, ry - 3) in lake else ry)
     grid[boat[1]][boat[0]] = "B"
 
@@ -542,6 +543,12 @@ def main():
             break
     spots += [("fishing_hole", h[0] + .5, h[1] + .5) for h in holes]
     legend = min(pools | river, key=lambda t: math.dist(t, T(LEGEND)))
+
+    # the rental waits against the dock, on the side away from the ramp, where you can board it
+    # (moved here last, so the fishing holes above keep their places)
+    grid[boat[1]][boat[0]] = "h"
+    boat = (shore - 1, ry + 4)
+    grid[boat[1]][boat[0]] = "B"
 
     # report: what a boat can reach from the ramp
     wetc = {(x, y) for y in range(H) for x in range(W) if grid[y][x] in "1h234vglwqoxrkUFJB"}

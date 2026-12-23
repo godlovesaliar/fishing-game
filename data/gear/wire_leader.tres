@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"wire_leader"
 display_name = "Wire Leaders"
-description = "Six inches of wire between the line and the lure. Pickerel can't bite through it. Comes in threes; you lose one with the lure."
+description = "Saves your line from the bitey ones."
 category = "terminal"
 price = 6
 consumable = true

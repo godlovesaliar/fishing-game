@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"spinnerbait"
 display_name = "Spinnerbait"
-description = "Flashing blade over a skirted hook. Comes through weeds without snagging. Burn it fast for active fish."
+description = "Somehow this weird thing pulls right through weeds cleanly. Rip it in to draw in the fast fish."
 price = 7
 pack_count = 1
 size = "medium"

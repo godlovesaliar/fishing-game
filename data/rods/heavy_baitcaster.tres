@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"heavy_baitcaster"
 display_name = "Heavy Baitcaster"
-description = "A broomstick for hollow frogs in the lily pads and big bass in heavy cover."
+description = "You might as well be casting a tree limb, but nothing will take this thing out."
 rod_type = "baitcaster"
 price = 120
 power = 0.75

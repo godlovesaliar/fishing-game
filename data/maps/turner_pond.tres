@@ -8,14 +8,15 @@
 [ext_resource type="Resource" path="res://data/species/brown_bullhead.tres" id="6_bb"]
 [ext_resource type="Resource" path="res://data/species/banded_sunfish.tres" id="7_bs"]
 [ext_resource type="Script" path="res://data/scripts/fish_species.gd" id="9_s"]
+[ext_resource type="Resource" path="res://data/species/american_eel.tres" id="10_ae"]
 
 [resource]
 script = ExtResource("1_s")
 id = &"turner_pond"
 display_name = "Turner Pond"
 layout_path = "res://data/maps/turner_pond.txt"
-species = Array[ExtResource("9_s")]([ExtResource("2_lm"), ExtResource("3_bc"), ExtResource("4_cp"), ExtResource("5_yp"), ExtResource("6_bb"), ExtResource("7_bs")])
-spawn_weights = PackedFloat32Array(0.55, 0.3, 0.4, 0.35, 0.3, 0.6)
+species = Array[ExtResource("9_s")]([ExtResource("2_lm"), ExtResource("3_bc"), ExtResource("4_cp"), ExtResource("5_yp"), ExtResource("6_bb"), ExtResource("7_bs"), ExtResource("10_ae")])
+spawn_weights = PackedFloat32Array(0.55, 0.3, 0.4, 0.35, 0.3, 0.6, 0.4)
 weather_table = {"sunny": 3.0, "overcast": 2.0, "rain": 1.0, "cold_front": 0.7, "foggy": 0.8}
 clarity = 0.35
 base_water_temp_f = PackedFloat32Array(56.0, 74.0, 60.0, 38.0)

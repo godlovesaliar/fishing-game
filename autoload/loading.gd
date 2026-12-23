@@ -29,6 +29,7 @@ var _quick := false
 ## less, so the video stays smooth; under a card or the dark screen, more.
 const BUDGET_BOOT := 20
 const BUDGET := 60
+const BUDGET_DARK := 250   # (the boot after the intros: only the dark screen and its line to draw)
 ## Loaded on worker threads at boot and then kept: whole folders of the big models.
 const WARM_DIRS := [
 	"res://assets/models/angler/tex/",
@@ -86,6 +87,7 @@ func _ready() -> void:
 func start_build() -> bool:
 	_mark("main scene starts building")
 	_built = false
+	_flush_disk()   # (what was got ready ahead of time while you drove, now the screen is dark)
 	_drop_prefetch()   # (the real build takes over; what's done so far stays in the cache)
 	if _is_test:
 		return false
@@ -150,6 +152,7 @@ func show_fade(then: Callable, now := false, quick := false) -> void:
 ## Between two pieces of the build: note how far along it is, and let a frame draw
 ## if this frame has had its share.
 func step(at: float) -> void:
+	_mark("  step %.2f  (work so far %d ms)" % [at, _work_ms])
 	progress = maxf(progress, clampf(at, 0.0, 1.0))
 	_bar.queue_redraw()
 	await breathe()
@@ -165,8 +168,13 @@ func breathe() -> void:
 			return
 		budget = PREFETCH_BUDGET   # (getting the next lake ready while you drive: a sliver a frame)
 		ahead = true
-	if Time.get_ticks_msec() - _last_yield < budget:
+	elif kind == "boot" and not _intro_on():
+		budget = BUDGET_DARK
+	var spent := Time.get_ticks_msec() - _last_yield
+	if spent < budget:
 		return
+	if not ahead:
+		_work_ms += spent
 	var gen := _prefetch_gen
 	await get_tree().process_frame
 	if ahead and gen != _prefetch_gen:
@@ -177,7 +185,7 @@ func breathe() -> void:
 ## main.gd, once the world is built: a couple of frames for the new shaders to compile
 ## out of sight, then the screen lifts (the card first finishes its trip).
 func built() -> void:
-	_mark("world built")
+	_mark("world built (work %d ms; the rest was frames drawn in between)" % _work_ms)
 	_built = true
 	if not _is_test:
 		_prefetched["%s:%d" % [GameState.map_id, WorldClock.season]] = true
@@ -186,6 +194,7 @@ func built() -> void:
 	_collect_warm(false)
 	if not active:
 		return
+	_flush_disk()   # (still under the load screen)
 	get_tree().root.disable_3d = false   # (the warm-up frames below draw it, out of sight)
 	var si := get_node_or_null("/root/StudioIntro")
 	var intro_on: bool = si != null and si.has_method("running") and si.running()
@@ -206,8 +215,25 @@ func built() -> void:
 	_end()
 
 
+var _work_ms := 0
+var _intro_node: Node = null
+var _intro_was := false
+
+
+## Whether the studio intros are still playing (the boot's budget is small under them).
+func _intro_on() -> bool:
+	if _intro_node == null:
+		_intro_node = get_node_or_null("/root/StudioIntro")
+	var on: bool = _intro_node != null and _intro_node.has_method("running") and _intro_node.running()
+	if _intro_was and not on:
+		_mark("intros ended")
+	_intro_was = on
+	return on
+
+
 func _begin(k: String) -> void:
 	kind = k
+	_work_ms = 0
 	_quick = false
 	active = true
 	progress = 0.0
@@ -432,3 +458,141 @@ func _notification(what: int) -> void:
 				for n in v.nodes:
 					if is_instance_valid(n):
 						n.free()
+
+# ------------------------------------------------------------ kept on disk between runs
+
+## The slow pieces of a lake's build (ground, terrain, woods, houses, roads, shore plants,
+## stones) are also saved under user://load_cache, so the next start of the game finds them
+## instead of working them out again. A change to the scripts that make them, or to the
+## map, makes them out of date (STAMP_FILES, and each piece's own map key).
+const DISK_DIR := "user://load_cache/"
+const STAMP_FILES := ["res://scripts/iso/iso_world.gd", "res://scripts/iso/iso_trees.gd",
+		"res://scripts/iso/town_kit.gd", "res://scripts/iso/pond_content.gd",
+		"res://autoload/home_base.gd", "res://scripts/iso/season_look.gd",
+		"res://scripts/overworld/lake_map.gd", "res://autoload/loading.gd"]
+var _stamp := -1
+var _to_save: Array = []   # [name, value]: written while a load screen is up
+
+
+## A kept piece: from this run, or from the disk. Empty when there's none.
+func kept(name: String) -> Dictionary:
+	if cache.has(name):
+		return cache[name]
+	if _is_test:
+		return {}
+	var path := _disk_path(name)
+	if not FileAccess.file_exists(path):
+		return {}
+	var raw = bytes_to_var(FileAccess.get_file_as_bytes(path))
+	if not (raw is Dictionary) or raw.get("stamp", -2) != _code_stamp():
+		return {}
+	var v = _decode(raw.get("v"))
+	if not (v is Dictionary):
+		return {}
+	cache[name] = v
+	return v
+
+
+## Keeps a piece for this run and, on the next load screen's quiet moment, on disk.
+func keep_put(name: String, v: Dictionary) -> void:
+	cache[name] = v
+	if not _is_test:
+		_to_save.append([name, v])
+		if active:
+			_flush_disk()
+
+
+func _flush_disk() -> void:
+	if _to_save.is_empty():
+		return
+	DirAccess.make_dir_recursive_absolute(DISK_DIR)
+	var t0 := Time.get_ticks_msec()
+	var jobs := _to_save
+	_to_save = []
+	for job in jobs:
+		var name: String = job[0]
+		var bytes := var_to_bytes({"stamp": _code_stamp(), "v": _encode(job[1], name, [0])})
+		var path := _disk_path(name)
+		WorkerThreadPool.add_task(func():
+			var f := FileAccess.open(path, FileAccess.WRITE)
+			if f:
+				f.store_buffer(bytes))
+	_mark("  saved %d pieces for next time (%d ms)" % [jobs.size(), Time.get_ticks_msec() - t0])
+
+
+func _disk_path(name: String) -> String:
+	return DISK_DIR + name.replace(":", "_").replace("/", "_") + ".bin"
+
+
+func _code_stamp() -> int:
+	if _stamp == -1:
+		var parts: Array = [Engine.get_version_info().hex]
+		for f in STAMP_FILES:
+			parts.append(FileAccess.get_modified_time(f))
+		if not OS.has_feature("editor"):
+			parts.append(FileAccess.get_modified_time(OS.get_executable_path()))
+		_stamp = hash(parts)
+	return _stamp
+
+
+## Meshes become their arrays, nodes a saved scene; the rest goes as it is.
+func _encode(v, name: String, n: Array):
+	if v is PrimitiveMesh:
+		return {"__mesh__": [[Mesh.PRIMITIVE_TRIANGLES, (v as PrimitiveMesh).get_mesh_arrays()]]}
+	if v is Mesh:
+		var surfs: Array = []
+		for i in (v as Mesh).get_surface_count():
+			surfs.append([(v as Mesh).surface_get_primitive_type(i), (v as Mesh).surface_get_arrays(i)])
+		return {"__mesh__": surfs}
+	if v is Node:
+		var root: Node = v
+		_own(root, root)
+		var ps := PackedScene.new()
+		if ps.pack(root) != OK:
+			return null
+		n[0] += 1
+		var path := DISK_DIR + name.replace(":", "_") + "_%d.scn" % n[0]
+		ResourceSaver.save(ps, path)
+		return {"__scene__": path}
+	if v is Dictionary:
+		var out := {}
+		for k in v:
+			out[k] = _encode(v[k], name, n)
+		return out
+	if v is Array and not (v as Array).is_typed():
+		var out2: Array = []
+		for x in v:
+			out2.append(_encode(x, name, n))
+		return out2
+	if v is Object:
+		return null
+	return v
+
+
+func _decode(v):
+	if v is Dictionary:
+		if v.has("__mesh__"):
+			var m := ArrayMesh.new()
+			for s in v["__mesh__"]:
+				m.add_surface_from_arrays(s[0], s[1])
+			return m
+		if v.has("__scene__"):
+			var ps = load(v["__scene__"]) if ResourceLoader.exists(v["__scene__"]) else null
+			return ps.instantiate() if ps is PackedScene else null
+		var out := {}
+		for k in v:
+			out[k] = _decode(v[k])
+		return out
+	if v is Array and not (v as Array).is_typed():
+		var out2: Array = []
+		for x in v:
+			out2.append(_decode(x))
+		return out2
+	return v
+
+
+func _own(n: Node, root: Node) -> void:
+	for c in n.get_children():
+		c.owner = root
+		if c.scene_file_path == "":   # (a model's own insides are saved with it)
+			_own(c, root)

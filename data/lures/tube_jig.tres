@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"tube_jig"
 display_name = "Tube Jig"
-description = "A hollow soft tube on a jighead. Hop it along the bottom like a crawfish for bass, perch and crappie."
+description = "Hops around on the bottom like a bug."
 is_live_bait = false
 price = 4
 pack_count = 3

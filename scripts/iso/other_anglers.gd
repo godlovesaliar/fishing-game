@@ -18,9 +18,11 @@ extends Node3D
 
 signal said(text: String)
 
-const FIRST := ["Dave", "Mike", "Steve", "Rick", "Tommy", "Joe", "Kevin", "Paulie", "Dennis", "Gary",
-	"Donna", "Sue", "Linda", "Karen", "Patty", "Deb", "Jen", "Lisa", "Frank", "Ray", "Eddie", "Manny",
-	"Carlos", "Jimmy", "Bobby", "Rose", "Terry", "Walt", "Gil", "Nate"]
+const FIRST := {   # by body (AnglerLook)
+	"m": ["Dave", "Mike", "Steve", "Rick", "Tommy", "Joe", "Kevin", "Paulie", "Dennis", "Gary", "Frank",
+		"Ray", "Eddie", "Manny", "Carlos", "Jimmy", "Bobby", "Terry", "Walt", "Gil", "Nate"],
+	"f": ["Donna", "Sue", "Linda", "Karen", "Patty", "Deb", "Jen", "Lisa", "Rose", "Terry"],
+}
 const LAST := ["Sullivan", "Medeiros", "Souza", "Murphy", "Pacheco", "Doherty", "Gomes", "Rapoza",
 	"Costa", "Brennan", "Fontaine", "Lopes", "Kelley", "Raposo", "Haskell", "Tavares", "Gifford",
 	"Almeida", "Burgess", "Cabral", "Swift", "Besse", "Mendes", "Allen"]
@@ -36,6 +38,8 @@ const TOO_CLOSE := 3.2         # tiles: fish closer than this to a passive or ho
 const MAD_SECS := 20.0
 const HOT_CATCHES := 3         # this many fish in HOT_MINUTES game minutes, and a hostile angler moves in
 const HOT_MINUTES := 90.0
+const VOICE_LEVEL := 0.8
+const VOICE_PITCH := 0.09       # each angler is pitched up or down by as much as this
 const TALK_REACH := 1.8        # tiles (on foot); from a boat, BOAT_TALK_REACH
 const BOAT_TALK_REACH := 3.0
 
@@ -85,15 +89,19 @@ func _npc(kind: String, pos: Vector2, facing: float, in_boat: bool, local: bool)
 	add_child(a)
 	a.remove_from_group("angler")   # (the player's look changes don't dress them)
 	var look := AnglerLook.random(_rng)
+	if look.body == "f":
+		look.beard = ""
 	a.restyle(look, {})
 	a.set_lamp(0.0)
+	var first: Array = FIRST["f" if look.get("body", "m") == "f" else "m"]
 	var n := {
-		"name": "%s %s" % [FIRST[_rng.randi() % FIRST.size()], LAST[_rng.randi() % LAST.size()]],
+		"name": "%s %s" % [first[_rng.randi() % first.size()], LAST[_rng.randi() % LAST.size()]],
 		"kind": kind, "local": local, "model": a, "boat": null, "pos": pos, "heading": facing,
 		"face": facing, "state": "fish", "path": PackedVector2Array(), "hole": -1, "t": _rng.randf_range(1.0, 4.0),
 		"stay": _rng.randf_range(STAY_RANGE.x, STAY_RANGE.y), "phase": "wait", "lure": pos + Vector2.from_angle(facing) * 5.0,
 		"mad": 0.0, "caught": 0, "bob": null, "mood": null, "stealing": false,
 	}
+	_give_voice(n, look)
 	if in_boat:
 		var b := (load(IsoWorld.BOAT_MODEL) as PackedScene).instantiate() as Node3D if ResourceLoader.exists(IsoWorld.BOAT_MODEL) else Node3D.new()
 		b.scale = Vector3.ONE * IsoWorld.BOAT_SCALE
@@ -126,6 +134,24 @@ func _npc(kind: String, pos: Vector2, facing: float, in_boat: bool, local: bool)
 	a.set_fishing(true)
 	npcs.append(n)
 	return n
+
+
+## One of four mumbling voices (young or old, man or woman), pitched a little differently
+## for each angler. Passive ones are mostly old. Goes by the name, so it doesn't use up _rng.
+func _give_voice(n: Dictionary, look: Dictionary) -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = hash(String(n.name))
+	var old := r.randf() < (0.8 if n.kind == "passive" else 0.4)
+	if String(look.get("hair_color", "")) == "Gray":
+		old = true
+	n["voice"] = ("f" if look.get("body", "m") == "f" else "m") + ("o" if old else "y")
+	n["pitch"] = 1.0 + r.randf_range(-VOICE_PITCH, VOICE_PITCH)
+
+
+## They mumble: how is "hello", "talk", "mad" or "bye" (assets/audio/vo_angler_*).
+static func speak(n: Dictionary, how: String, volume: float = 1.0) -> void:
+	Sfx.speak("vo_angler_%s_%s_%s" % [n.get("voice", "my"), n.get("kind", "passive"), how],
+		VOICE_LEVEL * volume, float(n.get("pitch", 1.0)))
 
 
 ## A boat's way from where it is to a hole, round the land (AStarGrid2D on the water tiles).
@@ -207,6 +233,7 @@ func _process(dt: float) -> void:
 		if n.kind != "friendly" and n.mad <= 0.0 and p_fishing and player.distance_to(n.pos) < TOO_CLOSE:
 			n.mad = MAD_SECS
 			said.emit("%s: %s" % [n.name, _line(n.kind, "mad")])
+			speak(n, "mad")
 			if n.kind == "passive" and n.boat != null:
 				_go_to_hole(n, _free_hole(n))   # (they'd rather move than argue)
 		(n.mood as Label3D).visible = float(n.mad) > 0.0
@@ -219,6 +246,7 @@ func _process(dt: float) -> void:
 				n.hole = -1
 				_go_to(n, near)
 				said.emit("%s %s" % [n.name, "is moving in on your spot"])
+				speak(n, "talk", 0.6)
 		if n.state == "travel":
 			_travel(n, dt)
 		else:

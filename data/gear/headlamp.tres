@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"headlamp"
 display_name = "Headlamp"
-description = "Pick nightcrawlers off the wet grass at night: twice the worms after dark."
+description = "Because the night is dark and full of worms."
 category = "camp"
 price = 15
 consumable = false

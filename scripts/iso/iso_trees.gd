@@ -75,15 +75,15 @@ func build(w: IsoWorld) -> void:
 		_mats.append(material.duplicate())
 	# the same lake in the same season as last time: the same woods (Loading.cache)
 	var key_now := "%s:%d" % [w._map_key, hash(w.pal)]
-	var kept: Dictionary = Loading.cache.get("trees:" + w._map_id(), {})
+	var kept: Dictionary = Loading.kept("trees:" + w._map_id())
 	if kept.get("key", "") == key_now:
 		_batches = kept.batches.duplicate(true)
 		tree_spots = kept.spots.duplicate(true)
 		_rng.state = kept.rng
 	else:
 		await _plant()
-		Loading.cache["trees:" + w._map_id()] = {"key": key_now, "batches": _batches.duplicate(true),
-				"spots": tree_spots.duplicate(true), "rng": _rng.state}
+		Loading.keep_put("trees:" + w._map_id(), {"key": key_now, "batches": _batches.duplicate(true),
+				"spots": tree_spots.duplicate(true), "rng": _rng.state})
 	for key in _batches:
 		await Loading.breathe()
 		for l in 2:
@@ -113,11 +113,11 @@ func prefetch(w: IsoWorld) -> void:
 	_load_meshes()
 	_clears = Landmarks.clearings(w.map)
 	var key_now := "%s:%d" % [w._map_key, hash(w.pal)]
-	if Loading.cache.get("trees:" + w._map_id(), {}).get("key", "") == key_now:
+	if Loading.kept("trees:" + w._map_id()).get("key", "") == key_now:
 		return
 	await _plant()
-	Loading.cache["trees:" + w._map_id()] = {"key": key_now, "batches": _batches.duplicate(true),
-			"spots": tree_spots.duplicate(true), "rng": _rng.state}
+	Loading.keep_put("trees:" + w._map_id(), {"key": key_now, "batches": _batches.duplicate(true),
+			"spots": tree_spots.duplicate(true), "rng": _rng.state})
 
 
 func _add_shadows() -> void:

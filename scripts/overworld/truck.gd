@@ -30,6 +30,7 @@ const HITCH_BACK := 16.0      # px from the middle of the truck back to the ball
 const TRAILER_LEN := 28.0     # and from the ball back to the trailer's axle
 const TRAILER_TAIL := 9.0     # axle to the tail lights
 const TRAILER_HALF_W := 5.0
+const TRAILER_HALF_LEN := (TRAILER_LEN + TRAILER_TAIL) * 0.5
 const TOW_RADIUS := 34.0      # turns wider with it on
 const TOW_SPEED := 0.8        # share of top speed
 const TOW_ACCEL := 0.7
@@ -52,6 +53,8 @@ var off_edge: Callable
 var towing := false
 var trailer_heading := 0.0
 var jackknifed := false       # just hit the limit backing up (main.gd says so and clears it)
+## The cars on this map's road (scripts/iso/traffic.gd sets itself here), or null.
+var traffic: Node
 var _ramps: Array = []
 var _ramps_read := false
 
@@ -82,7 +85,7 @@ func drive(dt: float, throttle: float, turn: float) -> void:
 		speed = move_toward(speed, 0.0, (COAST + 50.0 * (1.0 - g)) * dt)
 	accel_now = (speed - before) / maxf(dt, 0.0001)
 	var cap := lerpf(MAX_YAW, MAX_YAW * 0.45, clampf(absf(speed) / MAX_SPEED, 0.0, 1.0)) * lerpf(0.75, 1.0, grip)
-	var yaw := clampf(speed / turn_radius() * (steer + (0.18 if flat else 0.0)), -cap, cap)
+	var yaw := clampf(speed / turn_radius() * (steer + (0.18 if flat else 0.0)), -cap, cap)   # (Booker 12-22: keep it quick, there's traffic now)
 	_move(dt, yaw)
 	bump = move_toward(bump, 0.0, dt * 2.5)
 
@@ -109,6 +112,8 @@ func _move(dt: float, yaw: float) -> void:
 		return
 	if towing:
 		_tow(next, h)
+		return
+	if _into_car(next, h):
 		return
 	if fits(next, h):
 		position = next
@@ -154,6 +159,8 @@ func _tow(next: Vector2, h: float) -> void:
 	if not fits(next, h):
 		_hit(1.0)
 		return
+	if _into_car(next, h, th):
+		return
 	# going ahead it follows your tracks (a wheel over the verge is fine); backing up it
 	# leads the way, so all of it has to clear. Already in a tangle, it can always move.
 	var full := speed < 0.0
@@ -186,6 +193,32 @@ func past_shore(p: Vector2) -> float:
 		_ramps_read = true
 		_ramps = RampLot.ramps(map)
 	return RampLot.past_shore(_ramps, p / LakeMap.TILE)
+
+
+## Would moving there run into a car? It's harmless: you both stop with a thud and a honk.
+## Already touching, you can always pull away. `th`: the trailer's heading, when towing.
+func _into_car(next: Vector2, h: float, th := INF) -> bool:
+	if not is_instance_valid(traffic):
+		return false
+	var boxes := [[position, next, h, HALF_LEN, HALF_W]]
+	if th != INF:
+		boxes.append([trailer_mid(position, heading, trailer_heading), trailer_mid(next, h, th), th, TRAILER_HALF_LEN, TRAILER_HALF_W])
+	for b in boxes:
+		var c: Dictionary = traffic.touching(b[1] / LakeMap.TILE, b[2], b[3] / LakeMap.TILE, b[4] / LakeMap.TILE)
+		if c.is_empty():
+			continue
+		var car: Vector2 = c.pos * LakeMap.TILE
+		if car.distance_squared_to(b[1]) >= car.distance_squared_to(b[0]):
+			continue
+		traffic.bumped(c, speed / LakeMap.TILE)
+		_hit(0.6)
+		return true
+	return false
+
+
+## The middle of the trailer behind a truck at `p` facing `h` (map px).
+static func trailer_mid(p: Vector2, h: float, th: float) -> Vector2:
+	return ball(p, h) - Vector2.from_angle(th) * TRAILER_HALF_LEN
 
 
 func _hit(k: float) -> void:

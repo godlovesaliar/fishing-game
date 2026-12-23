@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"fish_sandwich"
 display_name = "Fish Sandwich"
-description = ""
+description = "It's actually better than it looks."
 price = 0
 fullness = 70.0
 energy = 15.0

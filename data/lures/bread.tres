@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"bread"
 display_name = "Bread"
-description = ""
+description = "Is it for bait or sandwiches? Don't mind the wet spots..."
 is_live_bait = true
 price = 3
 pack_count = 12

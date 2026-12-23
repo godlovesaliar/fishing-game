@@ -51,6 +51,11 @@ var _explored_label: Label
 var _mouse_mode := false
 
 
+func _init() -> void:
+	open_sound = "ui_map_open"
+	close_sound = "ui_journal_close"
+
+
 func title() -> String:
 	return ""
 
@@ -305,6 +310,7 @@ func _primary(at: Vector2) -> void:
 
 func _warn() -> void:
 	_warn_t = 1.6
+	Sfx.play("ui_deny_01", 0.35)
 
 
 func close() -> void:
@@ -365,6 +371,7 @@ func _open_card(pin: int, pos: Vector2) -> void:
 		rm.focus_entered.connect(func(): _card_label.text = MapText.get_text("pin_remove"))
 		rm.pressed.connect(func():
 			explore.remove_pin(_card_pin)
+			Sfx.play("ui_back_01", 0.35)
 			_close_card())
 	# the note: typed on the keyboard; it's written on the map beside the pin
 	_note_edit = LineEdit.new()
@@ -404,6 +411,7 @@ func _choose_kind(kind: StringName) -> void:
 		_card_pin = explore.add_pin(kind, _card_pos, _note_edit.text if _note_edit else "")
 	else:
 		explore.set_pin_kind(_card_pin, kind)
+	Sfx.play("ui_map_pin_01", 0.5)
 	_close_card()
 
 
@@ -473,6 +481,17 @@ func _draw_ink() -> void:
 	if boat and player and boat.position.x > -1000.0 and not player.in_boat and not boat.carried:
 		draw_boat(c, to_view(boat.position / float(LakeMap.TILE)), boat.heading,
 				boat.display_name, VIEW.size.x)
+	# your truck: where it's parked on this lake, or which lake you left it at
+	if Story.truck_runs() and player:
+		if Story.truck_here():
+			if not player.driving:
+				draw_truck(c, to_view(Story.truck_spot()), -Story.truck_yaw(), VIEW.size.x)
+		elif DB.maps.has(Story.truck_at):
+			var f := UiTheme.body_font()
+			var note := "Truck: %s" % DB.maps[Story.truck_at].display_name
+			var tp := Vector2(8, VIEW.size.y - 8)
+			c.draw_string_outline(f, tp, note, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, 3, Paper.PAPER)
+			c.draw_string(f, tp, note, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Paper.INK)
 	# you are here
 	if player:
 		var me := to_view(player.position / float(LakeMap.TILE))
@@ -516,6 +535,30 @@ static func draw_boat(c: CanvasItem, at: Vector2, heading: float, label: String,
 	hull.append(hull[0])
 	c.draw_polyline(hull, Paper.INK, 0.8, true)
 	var f := UiTheme.body_font()
+	var w := f.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 7).x
+	var tp := at + Vector2(10, 3)
+	if tp.x + w > width - 4:
+		tp.x = at.x - 10 - w
+	c.draw_string_outline(f, tp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, 3, Paper.PAPER)
+	c.draw_string(f, tp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Paper.INK)
+
+
+## The truck, drawn in ink from above: blue cab and bed pointing the way it's parked,
+## ringed like the boat, "Truck" beside it.
+static func draw_truck(c: CanvasItem, at: Vector2, heading: float, width: float) -> void:
+	var dir := Vector2.from_angle(heading)
+	var side := dir.orthogonal()
+	var box := func(a: float, b: float, w: float) -> PackedVector2Array:
+		return PackedVector2Array([at + dir * a + side * w, at + dir * b + side * w, at + dir * b - side * w, at + dir * a - side * w])
+	c.draw_circle(at, 7.5, Color(PIN_COLORS[&"note"], 0.16))
+	c.draw_arc(at, 7.5, 0.0, TAU, 24, Color(PIN_COLORS[&"note"], 0.7), 0.8, true)
+	var body: PackedVector2Array = box.call(-5.0, 5.0, 2.4)
+	c.draw_colored_polygon(body, Color("2f55a4"))
+	c.draw_colored_polygon(box.call(0.2, 2.4, 2.0), Color("1d3566"))   # the cab roof
+	body.append(body[0])
+	c.draw_polyline(body, Paper.INK, 0.8, true)
+	var f := UiTheme.body_font()
+	var label := "Truck"
 	var w := f.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 7).x
 	var tp := at + Vector2(10, 3)
 	if tp.x + w > width - 4:

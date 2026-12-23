@@ -236,12 +236,16 @@ func _spot_size(spot: Vector3i) -> Vector2:
 func place(spot: Vector3i, res: Resource, drop := false) -> void:
 	var holder := Node3D.new()
 	var bagged := ShopPacks.kind_for(res) == "pouch"      # soft plastics stay in their bag
+	var boxed := ShopPacks.kind_for(res) == "box"        # and mumpers in their box
 	var model: Node3D
 	if bagged:
 		model = Node3D.new()
 		var pack := ShopPacks.make(res)
 		pack.rotation.x = -PI / 2.0      # on its back, across the compartment
 		model.add_child(pack)
+	elif boxed:
+		model = ShopPacks.make(res)
+		(model as BaitBox).open = 1.0
 	else:
 		model = ItemView.model_for(res)
 	holder.add_child(model)
@@ -250,6 +254,8 @@ func place(spot: Vector3i, res: Resource, drop := false) -> void:
 	var tall := 0.05 if spot.x < 0 else 0.022
 	if bagged:
 		room.y *= 1.2
+	if boxed:
+		tall = 0.075                       # (the open lid stands up)
 	var k := minf(room.x / maxf(box.size.x, 0.001), minf(room.y / maxf(box.size.z, 0.001), tall / maxf(box.size.y, 0.001))) * 0.85
 	model.scale = Vector3.ONE * k
 	model.position = -Vector3(box.get_center().x, box.position.y, box.get_center().z) * k

@@ -31,6 +31,11 @@ var _note_n := 0
 var _marks: Control
 
 
+func _init() -> void:
+	open_sound = "camp_tent_zip"
+	close_sound = "camp_tent_zip"
+
+
 func title() -> String:
 	return "Camp"
 
@@ -76,6 +81,7 @@ func _bag_place() -> String:
 
 
 func build() -> void:
+	close_sound = "camp_tent_zip"
 	# wake at the next of dawn / noon / dusk / night
 	var h := WorldClock.hour()
 	_wake = 0 if h >= 19.0 or h < 5.0 else (1 if h < 11.0 else (2 if h < 17.0 else 3))
@@ -205,7 +211,7 @@ func _move(dir: Vector2i) -> void:
 			best = key
 	if best != "":
 		_sel = best
-		Sfx.play("rod_bail_open_01", 0.2)
+		Sfx.play("ui_move_01", 0.25)
 	_update()
 
 
@@ -214,24 +220,29 @@ func _do(alt: bool) -> void:
 		return
 	var e: Dictionary = _entries[_sel]
 	var act: String = e.alt if alt else e.act
+	if act != "" and not alt and not e.ok:
+		Sfx.play("ui_deny_01", 0.35)
 	if act == "" or (not alt and not e.ok):
 		return
 	match act:
 		"sleep":
 			var shelter := HomeBase.sleep_mult(tile) if _home_here() else 1.0
 			var h := Camp.sleep_until(WAKE[_wake], shelter, Camp.bag_here(_bag_place()))
+			Sfx.play("sleep_transition_01", 0.5, 0.0)
 			slept.emit(h)
 			close()
 		"wake":
 			_wake = (_wake + 1) % WAKE.size()
-			Sfx.play("rod_bail_close_01", 0.3)
+			Sfx.play("ui_move_01", 0.25)
 			_relay()
 		"pack_up":
 			Camp.pack_up()
+			_down()
 			close()
 			message.emit("Camp packed up.")
 		"take_down":
 			Camp.pack_pup()
+			_down()
 			close()
 			message.emit("Tent down.")
 		"lay_bag", "roll_bag":
@@ -241,10 +252,11 @@ func _do(alt: bool) -> void:
 			else:
 				Camp.roll_bag()
 				_sel = "bag"
-			Sfx.play("rod_bail_open_01", 0.3)
+			Sfx.play("camp_sleepbag_01", 0.5)
 			_relay()
 		"home":
 			HomeBase.make_home(Camp.camp_tile)
+			Sfx.play("ui_select_01", 0.35)
 			message.emit(HomeBase.TEXT.home)
 			_relay()
 		"build":
@@ -253,6 +265,12 @@ func _do(alt: bool) -> void:
 					Camp.bag_at = "home"   # (what was the tent's is the home's now)
 				message.emit(HomeBase.TEXT.built)
 				close()
+
+
+## The tent comes down: the poles and cloth, not the zipper.
+func _down() -> void:
+	Sfx.play("camp_tent_pack_01", 0.5)
+	close_sound = ""
 
 
 func _relay() -> void:

@@ -410,6 +410,7 @@ func eat(id: StringName) -> String:
 		fill = (20.0 + float(e.get("weight", 0.6)) * 18.0) * Story.fish_fill_mult()
 		if Story.fish_fill_mult() < 1.0:
 			Story.think_once("turner_fish")   # (story mode: Turner fish only half fill you until it's treated)
+	Sfx.play("camp_coffee_01" if f.drink else "cook_eat_01" if f.fish_meal else "camp_snack_01", 0.5)
 	food[id] = int(food[id]) - 1
 	if food[id] <= 0:
 		food.erase(id)
@@ -485,6 +486,7 @@ func set_trap(t: Vector2i) -> String:
 	if traps_loose() <= 0:
 		return "No trap to set."
 	traps.append({"tile": t, "set_at": now_abs(), "map": String(GameState.map_id)})
+	Sfx.play("trap_set_01", 0.6)
 	acted.emit("pull")
 	traps_changed.emit()
 	return "Trap set, baited with bread. Come back in a few hours."
@@ -524,6 +526,7 @@ func check_trap(i: int, bait: StringName) -> String:
 	traps.remove_at(i)
 	if n > 0:
 		Story.on_live_bait()
+	Sfx.play("trap_haul_01", 0.6)
 	acted.emit("pull")
 	traps_changed.emit()
 	var lure: LureData = DB.lure(bait)

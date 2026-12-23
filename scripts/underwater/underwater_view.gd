@@ -243,6 +243,7 @@ func _splash_down() -> void:
 		Sfx.play("splash_lure_big_01")
 	else:
 		Sfx.play("splash_lure_small_01")
+	Sfx.play("uw_transition_in_01", 0.35)
 	_splash_reaction()
 	phase = Phase.RETRIEVE
 
@@ -321,6 +322,7 @@ func _check_junk() -> void:
 			phase = Phase.SNAGGED
 			snag_tension = 0.0
 			_tap(lure_pos, "snagged!")
+			Sfx.play_any("snag", 0.6)
 			return
 
 
@@ -691,6 +693,7 @@ func _process(dt: float) -> void:
 		Phase.FIGHT:
 			_fight(dt)
 	_reel_sound()
+	_water_sound(dt)
 	if reel_view:
 		reel_view.drag = GameState.drag
 		reel_view.line_out_m = line_out_m()
@@ -739,7 +742,9 @@ func _rod_action_retrieve() -> void:
 		if f.state == FishActor.State.STRIKE:
 			f.missed()
 			_tap(f.position, "too soon!")
+			Sfx.play_any("hookset_miss", 0.5)
 	_twitch_t = 0.6
+	Sfx.play_any("rod_twitch", 0.4)
 	if lure.uses_bobber:
 		bobber_pos.x -= dir * 3.0
 		return
@@ -747,6 +752,7 @@ func _rod_action_retrieve() -> void:
 	lure_pos.y -= 0.35 * vppm
 	if lure.depth_zone == "topwater":
 		_splashes.append({"pos": Vector2(lure_pos.x, SURF_Y), "age": 0.0})
+		Sfx.play_any("lure_popper_chug", 0.6)
 	lure_pos = _clamp_lure(lure_pos)
 
 
@@ -775,6 +781,7 @@ func _move_lure(dt: float, reel: float) -> void:
 	var moved := before.distance_to(lure_pos) / maxf(1.0, hppm) / maxf(dt, 0.0001)
 	_speed_mps = lerpf(_speed_mps, moved, clampf(dt * 6.0, 0.0, 1.0))
 	_still_t = _still_t + dt if _speed_mps < 0.15 else 0.0
+	_touch_sound(dt, depth, bottom)
 
 
 func _clamp_lure(p: Vector2) -> Vector2:
@@ -883,6 +890,7 @@ func _check_snag(dt: float, reel: float) -> void:
 		phase = Phase.SNAGGED
 		snag_tension = 0.0
 		_tap(lure_pos, "snagged!")
+		Sfx.play_any("snag", 0.6)
 
 
 func _snagged(dt: float) -> void:
@@ -908,6 +916,7 @@ func _snagged(dt: float) -> void:
 			lure_pos = _clamp_lure(lure_pos)
 			GameState.wear_line(0.05)   # dragged over the snag
 			_tap(lure_pos, "free!")
+			Sfx.play_any("snag_pop_free", 0.6)
 			return
 		snag_tension += 0.28
 	if snag_tension >= 1.0:
@@ -919,6 +928,7 @@ func _snagged(dt: float) -> void:
 
 func on_nip(f: FishActor) -> void:
 	_tap(bait_point(), "tap")
+	Sfx.play_any("bobber_bob" if lure.uses_bobber else "bite_tap", 0.5)
 	if lure.uses_bobber:
 		bobber_pos.y = SURF_Y + 5.0   # a quick tug, and it bobs back up
 		_twitch_t = 0.0
@@ -938,6 +948,10 @@ func on_bite(f: FishActor) -> void:
 	var base := {"treble": 0.75, "single": 0.5, "circle": 1.5}
 	bite_window = float(base.get(lure.hook, 0.6)) + rod.sensitivity * 0.3
 	_tap(bait_point(), "BITE!")
+	if lure.uses_bobber:
+		Sfx.play("bobber_plunge_01", 0.8)
+	else:
+		Sfx.play("bite_topwater_01" if lure.depth_zone == "topwater" else "bite_strike_01")
 	_rumble(0.8, 0.25)
 	for other in fish:
 		if other != f and other.is_engaged():
@@ -969,6 +983,7 @@ func _bite(dt: float) -> void:
 			_end({"result": "stolen", "message": "Bait stolen! Something cleaned your hook."})
 			return
 		_tap(bait_point(), "spit it")
+		Sfx.play_any("hookset_miss", 0.4)
 		phase = Phase.RETRIEVE
 		if lure.uses_bobber:
 			var was := bait_pos
@@ -1007,9 +1022,12 @@ func _start_fight() -> void:
 	fight.bite_proof = GameState.leader_on() or line.strength_lb >= 20.0
 	fight.line_strength_lb = GameState.line_strength_lb()   # worn line breaks sooner
 	_fight_y = hooked.position.y
+	_mode_left = fight.mode_t   # (its first move is covered by the hookset sound)
 	phase = Phase.FIGHT
 	_tap(hooked.position, "Fish on!")
 	Sfx.play("hookset_01")
+	var legend: bool = hooked.has_meta("rec") and hooked.get_meta("rec").has("legend")
+	Music.fight_start(legend or hooked.weight_lb >= maxf(3.0, hooked.species.max_weight_lb * 0.75))
 	_rumble(1.0, 0.3)
 	# the hookset itself sends most of the fish around it off
 	for f in fish:
@@ -1018,6 +1036,7 @@ func _start_fight() -> void:
 
 
 var _spook_t := 0.0
+var _mode_left := 0.0           # fight.mode_t last frame: it jumps up when the fish starts a new move
 
 
 ## A fish thrashing on a line clears the water round it: now and then through the fight
@@ -1033,6 +1052,20 @@ func _fight_spooks(dt: float) -> void:
 			f.maybe_flee(hooked.position, hooked.lateral_m, 110.0 if wild else 70.0, 0.35 if wild else 0.2)
 
 
+## The hooked fish starts a new move: what that sounds like.
+func _move_sound() -> void:
+	match fight.mode:
+		FightLogic.Mode.JUMP:
+			Sfx.play("fight_jump_01")
+		FightLogic.Mode.SHAKE:
+			Sfx.play("fight_shake_01", 0.8)
+		FightLogic.Mode.DIVE:
+			Sfx.play("fight_dive_01", 0.8)
+		FightLogic.Mode.RUN:
+			# a run splashes near the top; deeper down it's only faint
+			Sfx.play("fight_run_splash_01", 0.8 if _fight_y < SURF_Y + 30.0 else 0.3)
+
+
 func _fight(dt: float) -> void:
 	if Input.is_action_just_pressed("drag_up"):
 		GameState.set_drag(GameState.drag + 0.1)
@@ -1044,11 +1077,15 @@ func _fight(dt: float) -> void:
 	var hold := GameInput.rod_hold()
 	fight.rod_in = Vector2(-hold.x * dir, hold.y)
 	var ev := fight.step(dt, GameInput.reel_strength() * Camp.reel_mult(), Input.is_action_just_pressed("rod"))
+	Music.fight_tension(fight.tension_frac(), dt)
 	if ev == "" and fight.distance_m >= GameState.spooled_m() - 0.5:
 		ev = "snap"   # spooled: the fish took every metre on the reel
 	Camp.drain(Camp.DRAIN_FIGHT * dt)
 	_fight_rumble(dt)
 	_drag_sound()
+	if fight.mode_t > _mode_left and not fight.finished:
+		_move_sound()
+	_mode_left = fight.mode_t
 	match ev:
 		"jump":
 			_tap(hooked.position, "JUMP!")
@@ -1069,9 +1106,11 @@ func _fight(dt: float) -> void:
 			_rumble(1.0, 0.35)   # one last jolt as the line parts
 			return
 		"thrown":
+			Sfx.play("hook_thrown_01")
 			_end({"result": "thrown", "message": "The %s threw the hook!" % hooked.species.display_name, "species": hooked.species})
 			return
 		"torn":
+			Sfx.play("hook_tear_01")
 			_end({"result": "thrown", "message": "The hook tore free. Crappie have paper mouths: ease off the tension.", "species": hooked.species})
 			return
 		"landed":
@@ -1121,8 +1160,15 @@ func _end(result: Dictionary) -> void:
 	_sync_population(result)
 	phase = Phase.DONE
 	Sfx.stop_loops()
+	if result.get("result", "") == "snap":
+		Sfx.play("line_snap_01")
+	elif result.get("result", "") == "landed":
+		Sfx.play("catch_land_01")
+	else:
+		Sfx.play("uw_transition_out_01", 0.35)
 	_spike = 0.0
 	PadFX.end_fight()
+	Music.fight_end(result.get("result", "") == "landed")
 	set_process(false)
 	visible = false
 	result["lure"] = result.get("lure", lure)
@@ -1167,11 +1213,65 @@ func _reel_sound() -> void:
 	Sfx.loop("reel_fast_loop", lerpf(0.6, 1.0, (r - 0.65) / 0.35) if fast else 0.0)
 
 
+const BLADES: Array[StringName] = [&"inline_spinner", &"spinnerbait"]   # lures with a blade to hear
+const RATTLES: Array[StringName] = [&"squarebill_crank", &"jerkbait"]    # and with beads inside
+var _bubble_t := 6.0
+var _touch_t := 0.0             # seconds before the lure can bump something again
+var _touching := ""             # what it was up against last frame
+var _spook_sound_t := 0.0
+
+
+## Under the water: the hush of it, rain on top, a few bubbles now and then, and the lure's
+## own blade or rattle as it comes through.
+func _water_sound(dt: float) -> void:
+	_spook_sound_t -= dt
+	if phase == Phase.CAST or phase == Phase.DONE:
+		return
+	Sfx.loop("uw_bed_loop", 0.25)
+	Sfx.loop("uw_rain_loop", 0.25 if String(WorldClock.weather) == "rain" else 0.0)
+	var go := clampf(_speed_mps / 1.2, 0.0, 1.0) if phase == Phase.RETRIEVE else 0.0
+	Sfx.loop("lure_spinner_loop", go * 0.3 if lure.id in BLADES else 0.0, 0.85 + 0.3 * go)
+	Sfx.loop("lure_rattle_loop", go * 0.3 if lure.id in RATTLES else 0.0, 0.85 + 0.3 * go)
+	_bubble_t -= dt
+	if _bubble_t <= 0.0:
+		_bubble_t = randf_range(6.0, 18.0)
+		Sfx.play_any("uw_bubbles", randf_range(0.15, 0.35), 0.15)
+
+
+## The lure coming up against something: the bottom, weeds or wood.
+func _touch_sound(dt: float, depth: float, bottom: float) -> void:
+	_touch_t -= dt
+	var on := ""
+	match cover_at_x(lure_pos.x):
+		"weeds", "lily":
+			on = "uw_weeds" if depth > 0.4 and _speed_mps > 0.05 else ""
+		"wood":
+			on = "uw_wood_knock" if depth > bottom - 1.0 and _speed_mps > 0.05 else ""
+	if on == "" and bottom > 0.5 and depth > bottom - 0.12 and not lure.buoyant:
+		on = "uw_bottom_tap"
+	if on != "" and on != _touching and _touch_t <= 0.0:
+		_touch_t = 1.0
+		Sfx.play_any(on, 0.4, 0.1)
+	_touching = on
+
+
+## A fish bolting nearby (one swish for a whole school).
+func on_spook(f: FishActor) -> void:
+	if _spook_sound_t > 0.0 or phase == Phase.CAST or phase == Phase.DONE or absf(f.position.x - lure_pos.x) > W * 0.5:
+		return
+	_spook_sound_t = 1.5
+	Sfx.play_any("uw_fish_spook", 0.35, 0.12)
+
+
 ## The drag paying out line: a light tick, or a scream when a fish runs hard.
 func _drag_sound() -> void:
 	var screaming := fight.slipping and (fight.mode == FightLogic.Mode.RUN or fight.tension_frac() > 0.7)
 	Sfx.loop("drag_scream_loop", 1.0 if screaming else 0.0)
 	Sfx.loop("drag_light_loop", 0.8 if fight.slipping and not screaming else 0.0)
+	# the rod creaks as it loads up, and the line sings when it's about to go
+	var t := fight.tension_frac()
+	Sfx.loop("rod_strain_loop", clampf((t - 0.55) / 0.35, 0.0, 1.0) * 0.35)
+	Sfx.loop("line_tension_warn_loop", clampf((t - 0.84) / 0.1, 0.0, 1.0) * 0.4)
 
 
 ## The fish on the line, felt through the controller for the whole fight:

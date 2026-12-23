@@ -8,13 +8,29 @@ var body: VBoxContainer
 var canvas: Control   # for drawn-page menus (page_size() not zero)
 var title_label: Label
 
+## What the menu sounds like coming up and going away ("" for silent), and whether its
+## buttons make their own noise when pressed. A menu sets its own in _init().
+var open_sound := "ui_select"
+var close_sound := "ui_back"
+var own_clicks := false
+var _hush_until := 0      # (ms) the focus landing on the first button isn't you moving
+
 
 func _ready() -> void:
 	visible = false
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	get_viewport().gui_focus_changed.connect(_on_focus_moved)
+
+
+func _on_focus_moved(c: Control) -> void:
+	if visible and Time.get_ticks_msec() > _hush_until and is_ancestor_of(c):
+		Sfx.play("ui_move_01", 0.25)
 
 
 func open() -> void:
+	_hush_until = Time.get_ticks_msec() + 150
+	if not visible and open_sound != "":
+		Sfx.play_any(open_sound, 0.35)
 	for c in get_children():
 		remove_child(c)
 		c.queue_free()
@@ -26,6 +42,7 @@ func open() -> void:
 		canvas.custom_minimum_size = page
 		add_child(canvas)
 		build()
+		_click_buttons()
 		visible = true
 		await get_tree().process_frame
 		_layout()
@@ -38,12 +55,21 @@ func open() -> void:
 	body = VBoxContainer.new()
 	box.add_child(body)
 	build()
+	_click_buttons()
 	var footer := UiTheme.label(GameInput.prompt([["accept", "Select"], ["cancel", "Close"]]), UiTheme.MUTED)
 	box.add_child(footer)
 	visible = true
 	await get_tree().process_frame
 	_layout()
 	focus_first()
+
+
+func _click_buttons() -> void:
+	if own_clicks:
+		return
+	for b in find_children("*", "Button", true, false):
+		if not b.is_queued_for_deletion():
+			b.pressed.connect(func(): Sfx.play("ui_select_01", 0.35))
 
 
 func _layout() -> void:
@@ -84,6 +110,8 @@ func refresh() -> void:
 
 
 func close() -> void:
+	if visible and close_sound != "":
+		Sfx.play_any(close_sound, 0.35)
 	visible = false
 	closed.emit()
 

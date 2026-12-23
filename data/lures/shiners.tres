@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"shiners"
 display_name = "Golden Shiners"
-description = "Half a dozen big shiners. The classic big-bass bait: fewer bites, bigger fish. They tire faster than mumpers."
+description = "A lunker's favorite dinner, though not as spry as mumpers."
 is_live_bait = true
 price = 8
 pack_count = 6

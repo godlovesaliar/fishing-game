@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"inline_spinner"
 display_name = "Inline Spinner"
-description = "Small spinning blade on a wire. Easy to use: cast and reel. Catches almost anything that eats minnows."
+description = "It doesn't look like a minnow, but fish think it is. Simple, just cast and retrieve."
 price = 5
 pack_count = 1
 size = "small"

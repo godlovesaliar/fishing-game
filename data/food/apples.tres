@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"apples"
 display_name = "Apples"
-description = "[Booker: a bag of apples from a farm stand on Route 6]"
+description = "They were out of Granny Smith..."
 price = 2
 fullness = 12.0
 energy = 4.0

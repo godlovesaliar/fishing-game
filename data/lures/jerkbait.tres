@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"jerkbait"
 display_name = "Suspending Jerkbait"
-description = "A slim minnow that darts when you twitch it and hangs still on the pause. Deadly on cold, lazy fish."
+description = "This thing darts around, sits suspended, and pisses off lazy fish."
 is_live_bait = false
 price = 8
 pack_count = 1

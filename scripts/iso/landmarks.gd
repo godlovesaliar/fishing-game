@@ -14,6 +14,8 @@ const PAPER := Color(0.86, 0.84, 0.74)
 const RUST := Color(0.48, 0.28, 0.16)
 const SYNERGY_BLUE := Color(0.22, 0.36, 0.55)
 
+const Traffic := preload("res://scripts/iso/traffic.gd")
+
 var w: IsoWorld
 var _rng := RandomNumberGenerator.new()
 var _plane: Node3D
@@ -34,6 +36,7 @@ func build(world: IsoWorld) -> void:
 	for sp in w.map.spots:
 		var p: Vector2 = sp.pos
 		var a: PackedFloat32Array = sp.args
+		var n0 := get_child_count()
 		match String(sp.kind):
 			"foundation": _foundation(p, a[0] if a.size() > 0 else 0.0, a.size() > 1 and a[1] > 0.5)
 			"mailbox": _mailbox(p, a[0] if a.size() > 0 else 0.0)
@@ -58,12 +61,25 @@ func build(world: IsoWorld) -> void:
 			"lot_gate": _lot_gate(p)
 			"clam_bed": _clam_bed(p)
 			"lot": _lot_lines(p, Vector2(a[0], a[1]) if a.size() > 1 else Vector2(6, 5))
+		if String(sp.kind) in SEATED:
+			for i in range(n0, get_child_count()):
+				w.seat(get_child(i))
 	_plane = _plane_model()
 	_plane.visible = false
 	add_child(_plane)
 	if not GameState.at_home():
-		_setup_traffic()
+		var cars := Traffic.new()   # (instead of the plane: scripts/iso/traffic.gd)
+		if cars.build(w):
+			add_child(cars)
+		else:
+			cars.free()
 	_plane_wait = _rng.randf_range(30.0, 90.0)
+
+
+## The landmarks built level on one spot, whose far ends are brought down to the ground they
+## stand on (IsoWorld.seat). The rest follow the ground, or stand in the water, already.
+const SEATED := ["foundation", "mailbox", "eviction", "trailer", "survey", "hideout", "rookery", "bus_stop",
+		"jonboat", "mw_sign", "kiosk", "launch", "yard_office", "lot_gate"]
 
 
 ## Where IsoTrees leaves the woods open for a landmark: [center, radius] (tiles).
@@ -409,8 +425,6 @@ func _plane_model() -> Node3D:
 func _process(dt: float) -> void:
 	if not w or not w.player_model:
 		return
-	if not _cars.is_empty():
-		_drive_cars(dt)
 	if not _gate_arms.is_empty():
 		_swing_gates(dt)
 	if _plane_t < 0.0:
@@ -550,9 +564,16 @@ func _fish_ladder(p: Vector2) -> void:
 		_box(n, Vector3(0.5, 0.06, 0.04), Vector3(0, h + 0.02, z + 0.24), CONCRETE.darkened(0.1))   # baffle
 		var water := _box(n, Vector3(0.48, 0.02, 0.46), Vector3(0, h - 0.02, z), Color(0.3, 0.4, 0.38))
 		water.material_override = _mat(Color(0.32, 0.42, 0.4), 0.15)
-	for k in 7:
-		_cyl(n, 0.015, 0.3, Vector3(0.36, 0.5, -1.4 + k * 0.48), ALUMINUM)
-	_box(n, Vector3(0.025, 0.025, 2.9), Vector3(0.36, 0.64, 0.0), ALUMINUM)
+	var rail := Vector2(INF, -INF)
+	for k in 7:   # (the railing stands on the wall, each post as long as the wall there is low)
+		var z := -1.4 + k * 0.467
+		if w.map.path_at(p + Vector2(0.28, z)) == LakeMap.ON_ROAD:
+			continue   # (under the road, in the tunnel)
+		rail = Vector2(minf(rail.x, z), maxf(rail.y, z))
+		var top := 0.4 - clampi(roundi((z + 1.2) / 0.48), 0, steps - 1) * 0.06
+		_cyl(n, 0.015, 0.65 - top, Vector3(0.28, (0.63 + top) * 0.5, z), ALUMINUM)
+	if rail.y > rail.x:
+		_box(n, Vector3(0.025, 0.025, rail.y - rail.x + 0.04), Vector3(0.28, 0.64, (rail.x + rail.y) * 0.5), ALUMINUM)
 
 
 ## MassWildlife's brown-and-green access sign at the ramp lot, on two posts.
@@ -640,9 +661,15 @@ func _ramp(p: Vector2, yaw: float, length: float, width: float) -> void:
 				st.add_vertex(v)
 			for e in [0, 1]:   # curbs
 				var up := Vector3(0, 0.07, 0)
-				for v in [prev[e], prev[e] + up, row[e] + up, prev[e], row[e] + up, row[e]]:
+				var dn := Vector3(0, -0.14, 0)   # (and on down into the ground: a slab, not a sheet)
+				for v in [prev[e] + dn, prev[e] + up, row[e] + up, prev[e] + dn, row[e] + up, row[e] + dn]:
 					st.set_color(CONCRETE.darkened(0.12))
 					st.add_vertex(v)
+		else:   # its top edge
+			var dn := Vector3(0, -0.14, 0)
+			for v in [row[0], row[1], row[1] + dn, row[0], row[1] + dn, row[0] + dn]:
+				st.set_color(CONCRETE)
+				st.add_vertex(v)
 		prev = row
 	st.generate_normals()
 	var mi := MeshInstance3D.new()
@@ -776,22 +803,33 @@ func _swing_gates(dt: float) -> void:
 
 
 ## Painted stall lines on the ramp lot: two rows of long trailer stalls, facing a middle aisle.
+## Paint, not boxes: laid on the asphalt along the ground's own slope, with no shadow (Booker:
+## they looked like shapes floating over the lot).
 func _lot_lines(p: Vector2, size: Vector2) -> void:
 	var white := Color(0.88, 0.88, 0.84)
-	var y0 := w.surface_h(p.x, p.y) + 0.012
-	var n := Node3D.new()
-	n.position = Vector3(p.x, y0, p.y)
-	add_child(n)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var stripe := func(at: Vector2, long: float, yaw: float) -> void:
+		var along := Vector2(sin(yaw), cos(yaw))
+		var wide := Vector2(along.y, -along.x) * 0.025
+		var lift := 0.0   # (over the highest paving under it)
+		for k in 5:
+			var s := at + along * long * (k / 4.0 - 0.5)
+			lift = maxf(lift, w.surface_h(s.x, s.y) - w.ground_h(s.x, s.y))
+		var a := at - along * long * 0.5
+		var b := at + along * long * 0.5
+		w._drape(st, [IsoWorld.to_v3(a + wide), IsoWorld.to_v3(b + wide), IsoWorld.to_v3(b - wide), IsoWorld.to_v3(a - wide)], lift + 0.006, false, white)
 	var stall := 0.9
 	var depth := size.y * 0.3
 	var k := -size.x * 0.5 + 0.6
 	while k < size.x * 0.5 - 0.5:
 		for zc in [-size.y * 0.5 + 0.3 + depth * 0.5, size.y * 0.5 - 0.3 - depth * 0.5]:
-			_box(n, Vector3(0.05, 0.01, depth), Vector3(k, 0, zc), white)
+			stripe.call(p + Vector2(k, zc), depth, 0.0)
 		k += stall
 	# the hatched no-parking strip by the entrance
 	for j in 5:
-		_box(n, Vector3(0.05, 0.01, 0.6), Vector3(size.x * 0.5 - 0.4, 0, size.y * 0.5 - 0.5 - j * 0.25), white, Vector3(0, 0.7, 0))
+		stripe.call(p + Vector2(size.x * 0.5 - 0.4, size.y * 0.5 - 0.5 - j * 0.25), 0.6, 0.7)
+	add_child(w.ground_paint(st))
 
 
 ## The boatyard office (the 'Gwam): a low gray shed by the highway with a BOATYARD board
@@ -814,123 +852,6 @@ func _yard_office(p: Vector2, yaw: float) -> void:
 	t.position = Vector3(0, 1.4, 1.23)
 	n.add_child(t)
 	_box(n, Vector3(0.9, 0.5, 0.5), Vector3(1.6, 0.25, 1.6), Color(0.85, 0.85, 0.82))   # a stack of hull wraps
-
-
-# ------------------------------------------------------------ highway traffic (not Turner)
-
-## Cars and trucks along the widest road on the map (the 'Gwam: Route 25 over its bridge),
-## both ways, all day; fewer at night, with headlights. Instead of the plane (Booker).
-const CAR_SPEED := 5.0       # tiles a second
-const CAR_COUNT := 14
-var _road := PackedVector2Array()
-var _road_len := PackedFloat32Array()
-var _road_half := 1.0
-var _cars: Array = []        # {node, s (tiles along), dir (+1/-1), speed}
-
-
-func _setup_traffic() -> void:
-	var best := {}
-	for ln in w.map.lines:
-		if ln.kind == "road" and (best.is_empty() or float(ln.width) > float(best.width)):
-			best = ln
-	if best.is_empty() or float(best.width) < 3.0:
-		return   # (no highway here)
-	_road = LakeMap.curve(best.points, 0.5)
-	_road_half = float(best.width) * 0.5
-	_road_len.resize(_road.size())
-	var acc := 0.0
-	for i in _road.size():
-		if i > 0:
-			acc += _road[i].distance_to(_road[i - 1])
-		_road_len[i] = acc
-	# spread out along each lane so nobody starts on top of anybody
-	var per_lane := CAR_COUNT / 2
-	for i in CAR_COUNT:
-		var dir := 1 if i % 2 == 0 else -1
-		var k := i / 2
-		var node := _car_model()
-		var want := CAR_SPEED * _rng.randf_range(0.85, 1.15)
-		_cars.append({"node": node, "s": acc * (float(k) + _rng.randf() * 0.4) / float(per_lane), "dir": dir,
-			"want": want, "speed": want, "len": float(node.get_meta("length")), "day_only": i % 3 == 0})
-
-
-## Cars and trucks from the kit (scripts/iso/town_kit.gd), in real metres like the boats.
-const CAR_KINDS := ["sedan", "sedan", "sedan", "wagon", "wagon", "pickup", "pickup", "box"]
-
-
-const CAR_LENGTH := {"sedan": 4.7, "wagon": 4.6, "pickup": 5.1, "box": 6.8}   # metres
-const CAR_GAP := 1.0          # tiles kept clear behind the car ahead, stopped
-const CAR_HEADWAY := 0.7      # and this many seconds more at speed
-const CAR_ACCEL := 2.5        # tiles/s/s speeding up
-const CAR_BRAKE := 8.0        # tiles/s/s slowing down
-
-
-func _car_model() -> Node3D:
-	var kind: String = CAR_KINDS[_rng.randi() % CAR_KINDS.size()]
-	var n := TownKit.car(kind, _rng)
-	n.scale = Vector3.ONE * IsoWorld.BOAT_SCALE
-	n.set_meta("length", float(CAR_LENGTH[kind]) * IsoWorld.BOAT_SCALE)
-	add_child(n)
-	return n
-
-
-## Each car keeps its distance behind the next one in its lane (Booker: faster ones drove
-## straight through slower ones): it eases off toward the leader's speed as the gap closes,
-## and can never move up past the leader's tail.
-func _follow_traffic(dt: float, total: float) -> void:
-	for dir in [1, -1]:
-		var lane: Array = []
-		for c in _cars:
-			if int(c.dir) == dir:
-				lane.append(c)
-		if lane.size() < 2:
-			continue
-		# front to back along the direction of travel
-		lane.sort_custom(func(a, b): return float(a.s) * dir > float(b.s) * dir)
-		for i in lane.size():
-			var c: Dictionary = lane[i]
-			var ahead: Dictionary = lane[(i - 1 + lane.size()) % lane.size()]
-			var gap := fposmod((float(ahead.s) - float(c.s)) * dir, total) - (float(ahead.len) + float(c.len)) * 0.5
-			var safe := CAR_GAP + float(c.speed) * CAR_HEADWAY
-			var target := clampf(float(ahead.speed) + (gap - safe) * 1.5, 0.0, float(c.want))
-			var v := float(c.speed)
-			v = minf(v + CAR_ACCEL * dt, target) if target > v else maxf(v - CAR_BRAKE * dt, target)
-			var step := minf(v * dt, maxf(gap - CAR_GAP * 0.5, 0.0))   # (never into the car ahead)
-			c.speed = v
-			c.s = fposmod(float(c.s) + step * dir, total)
-
-
-## Where on the road a car is: position and heading, `s` tiles from the start.
-func _road_at(s: float) -> Array:
-	var i := _road_len.bsearch(s)
-	i = clampi(i, 1, _road.size() - 1)
-	var a := _road[i - 1]
-	var b := _road[i]
-	var seg := maxf(_road_len[i] - _road_len[i - 1], 0.001)
-	var t := clampf((s - _road_len[i - 1]) / seg, 0.0, 1.0)
-	return [a.lerp(b, t), (b - a).normalized()]
-
-
-func _drive_cars(dt: float) -> void:
-	var total := _road_len[_road_len.size() - 1]
-	var night := WorldClock.daylight() < 0.3
-	_follow_traffic(dt, total)
-	for c in _cars:
-		var at: Array = _road_at(c.s)
-		var p: Vector2 = at[0]
-		var d: Vector2 = at[1] * float(c.dir)
-		var side := Vector2(-d.y, d.x)
-		var q := p - side * _road_half * 0.45   # (drive on the right)
-		var n: Node3D = c.node
-		n.position = Vector3(q.x, w.surface_h(q.x, q.y), q.y)
-		n.rotation.y = atan2(d.x, d.y)
-		n.visible = not (night and c.day_only)   # (fewer at night)
-		var l := n.get_node_or_null("Lights") as MeshInstance3D
-		if l:
-			var m := l.material_override as StandardMaterial3D
-			m.emission_enabled = night
-			m.emission = Color(1.0, 0.9, 0.7)
-			m.emission_energy_multiplier = 2.0
 
 
 ## Room for a stored boat at a map point: dry open ground, clear of houses and the shack.
@@ -996,9 +917,10 @@ func _boatyard(p: Vector2, size: Vector2) -> void:
 				(built[0] as Node).free()
 				continue   # (the shop, the ramp or the water there)
 			var b := Node3D.new()
-			var g := w.ground_h(p.x + at.x, p.y + at.y) - n.position.y
-			b.position = Vector3(at.x + _rng.randf_range(-0.08, 0.08), g, at.y)
-			b.rotation.y = (0.0 if kind == "trailer" or _rng.randf() < 0.75 else PI) + _rng.randf_range(-0.05, 0.05)
+			var bx := at.x + _rng.randf_range(-0.08, 0.08)
+			var turn := (0.0 if kind == "trailer" or _rng.randf() < 0.75 else PI) + _rng.randf_range(-0.05, 0.05)
+			w.rest(b, p + Vector2(bx, at.y), turn, Vector2(0.4, long_t * 0.35))
+			b.position -= n.position
 			n.add_child(b)
 			var mi: MeshInstance3D = built[0]
 			mi.scale = Vector3.ONE * S

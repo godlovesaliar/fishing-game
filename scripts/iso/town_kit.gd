@@ -1076,7 +1076,8 @@ static func _door(m: MB, xf: Transform3D, door: Color, trim: Color, steps: int) 
 	m.box(Vector3(0, h + 0.06, 0.025), Vector3(w + 0.16, 0.07, 0.05), trim)
 	m.box(Vector3(w * 0.5 + 0.12, h * 0.72, 0.03), Vector3(0.04, 0.07, 0.04), TRIM)   # porch light
 	for k in steps:
-		m.box(Vector3(0, -0.03 - k * 0.06, 0.09 + k * 0.1), Vector3(w + 0.22 + k * 0.06, 0.06, 0.18 + k * 0.0), FOUNDATION.lightened(0.05))
+		var top := -k * 0.06   # (solid stone, on down into the ground)
+		m.box(Vector3(0, (top - 0.4) * 0.5, 0.09 + k * 0.1), Vector3(w + 0.22 + k * 0.06, top + 0.4, 0.18), FOUNDATION.lightened(0.05))
 	m.xf = keep
 
 
@@ -1232,7 +1233,7 @@ static func house(style: String, rng: RandomNumberGenerator, winter := false) ->
 		drive_x = (W * 0.5 + 0.45) * (1.0 if rng.randf() < 0.5 else -1.0)
 	# a lamp post by the walk sometimes
 	if rng.randf() < 0.5:
-		m.cyl(Vector3(0.55, 0.0, D * 0.5 + 0.9), Vector3(0.55, 0.48, D * 0.5 + 0.9), 0.02, Color(0.15, 0.15, 0.15), 5, false)
+		m.cyl(Vector3(0.55, -0.3, D * 0.5 + 0.9), Vector3(0.55, 0.48, D * 0.5 + 0.9), 0.02, Color(0.15, 0.15, 0.15), 5, false)
 		m.box(Vector3(0.55, 0.53, D * 0.5 + 0.9), Vector3(0.08, 0.1, 0.08), Color(0.95, 0.9, 0.7))
 	_mi(m, n)
 	n.set_meta("size", Vector2(W, D))

@@ -300,7 +300,7 @@ func _paper(i: int) -> void:
 	var tw := create_tween().set_parallel()
 	tw.tween_property(page, "position", rest, 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_property(page, "rotation", [-0.05, 0.04, -0.02, 0.06][i % 4], 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	Sfx.play("rod_bail_open_01", 0.25)
+	Sfx.play("ui_page_turn_01", 0.4)
 
 
 func _papers_tick() -> void:

@@ -35,7 +35,13 @@ var _focus_memory := {}      # page -> index of the button last picked there
 var _leaving := false
 
 
+var _hush_until := 0
+
+
 func _ready() -> void:
+	get_viewport().gui_focus_changed.connect(func(c: Control):
+		if visible and Time.get_ticks_msec() > _hush_until and is_ancestor_of(c):
+			Sfx.play("ui_move_01", 0.25))
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -125,27 +131,30 @@ func show_page(p: String, remember := true) -> void:
 			rows.append(["Back", func(): back()])
 		"options":
 			heading = "Options"
-			rows = [
-				["Volume", func(): _change("volume", 1), "%d%%" % roundi(Settings.volume * 100.0), "volume"],
-				["Fullscreen", func(): _change("fullscreen", 1), "on" if Settings.fullscreen else "off", "fullscreen"],
-				["FPS counter", func(): _change("show_fps", 1), "on" if Settings.show_fps else "off", "show_fps"],
-				["Rumble", func(): _change("rumble", 1), "on" if Settings.rumble else "off", "rumble"],
-				["Back", func(): back()],
-			]
+			for o in Settings.OPTIONS:
+				var key: String = o[1]
+				rows.append([o[0], func(): _change(key, 1, true), Settings.value_text(key), key])
+			rows.append(["Back", func(): back()])
 		"extras":
 			heading = "Extras"
 			rows = [
 				["Credits", func(): show_page("credits")],
+				["Sound credits", func(): show_page("sound_credits")],
 				["Cheats", null],
 				["Back", func(): back()],
 			]
 		"credits":
+			rows = [["Back", func(): back()]]
+		"sound_credits":
+			heading = "Sound credits"
 			rows = [["Back", func(): back()]]
 	var first := 0
 	if heading != "":
 		first = 1
 	if p == "credits":
 		first = 6
+	elif p == "sound_credits":
+		first = 4
 	# the card is cut to fit its lines
 	_card.size.y = RULE0 + (first + rows.size() - 1) * STEP + 12.0
 	_card.pivot_offset = _card.size * 0.5
@@ -154,6 +163,8 @@ func show_page(p: String, remember := true) -> void:
 		_write(0, heading, 13, Paper.INK, true)
 	if p == "credits":
 		_credits()
+	elif p == "sound_credits":
+		_sound_credits()
 	var buttons: Array = []
 	for i in rows.size():
 		var r: Array = rows[i]
@@ -169,12 +180,14 @@ func show_page(p: String, remember := true) -> void:
 
 func _grab(b: Button) -> void:
 	if is_instance_valid(b) and b.is_inside_tree():
+		_hush_until = Time.get_ticks_msec() + 50   # (put there, not moved there)
 		b.grab_focus()
 
 
 func back() -> void:
 	if _history.is_empty():
 		return
+	Sfx.play("ui_back_01", 0.35)
 	show_page(_history.pop_back(), false)
 
 
@@ -200,7 +213,6 @@ func _choose(what: String, arg := "") -> void:
 	if _leaving:
 		return
 	_leaving = true
-	Sfx.play("rod_bail_close_01", 0.5)
 	chosen.emit(what, arg)
 
 
@@ -248,7 +260,7 @@ func _row(line: int, r: Array) -> Button:
 		return b
 	b.pressed.connect(func():
 		_focus_memory[page] = _index_of(b)
-		Sfx.play("rod_bail_close_01", 0.35)
+		Sfx.play("ui_select_01", 0.35)
 		r[1].call())
 	if r.size() > 2 and String(r[2]) != "":
 		var v := Paper.text(b, Vector2.ZERO, String(r[2]), 8, Paper.INK_SOFT)
@@ -291,27 +303,20 @@ func _credits() -> void:
 	_write(5, "Made with the Godot Engine", 8, Paper.INK_SOFT)
 
 
+## The recordings whose licence (CC BY) asks for the maker's name.
+func _sound_credits() -> void:
+	_write(1, "Bullfrog: foosiemac (CC BY 3.0)", 8, Paper.INK_SOFT)
+	_write(2, "Whip-poor-will: kantoesploras (CC BY 4.0)", 7, Paper.INK_SOFT)
+	_write(3, "Both from freesound.org, edited", 8, Paper.INK_SOFT)
+
+
 # ------------------------------------------------------------ options
 
-func _change(key: String, dir: int) -> void:
-	match key:
-		"volume":
-			var v := Settings.volume + 0.1 * dir
-			if dir > 0 and v > 1.001:
-				v = 0.0   # (Cross steps up and wraps; Left / Right move either way)
-			Settings.volume = clampf(snappedf(v, 0.1), 0.0, 1.0)
-		"fullscreen":
-			Settings.fullscreen = not Settings.fullscreen
-		"show_fps":
-			Settings.show_fps = not Settings.show_fps
-		"rumble":
-			Settings.rumble = not Settings.rumble
-			if Settings.rumble:
-				PadFX.rumble(0.3, 0.2, 0.15)
-		"season":
-			GameState.free_season = posmod(GameState.free_season + dir, 4)
-	Settings.apply()
-	Settings.save_settings()
+func _change(key: String, dir: int, wrap := false) -> void:
+	if key == "season":
+		GameState.free_season = posmod(GameState.free_season + dir, 4)
+	else:
+		Settings.change(key, dir, wrap)
 	var f := get_viewport().gui_get_focus_owner()
 	_focus_memory[page] = _index_of(f) if f is Button else 0
 	show_page(page, false)
@@ -340,10 +345,7 @@ func _input(event: InputEvent) -> void:
 		if dir != 0:
 			get_viewport().set_input_as_handled()
 			var key: String = f.get_meta("opt")
-			if key == "volume" or key == "season":
-				_change(key, dir)
-			else:
-				_change(key, 1)
+			_change(key, dir)
 
 
 func _draw() -> void:

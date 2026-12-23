@@ -417,6 +417,7 @@ func _deer_tick(a: Dictionary, dt: float, dist: float, to_me: Vector2, hour: flo
 				a.k = 0.0
 				var away := -to_me.normalized()
 				a.target = n.position + Vector3(away.x, 0, away.y) * 9.0
+				_deer_sound()
 		1:
 			a.k = float(a.get("k", 0.0)) + dt
 			head.rotation.x = lerpf(head.rotation.x, 0.25, dt * 6.0)
@@ -431,6 +432,19 @@ func _deer_tick(a: Dictionary, dt: float, dist: float, to_me: Vector2, hour: flo
 			if float(a.t) <= 0.0 and Vector2(home.x - n.position.x, home.z - n.position.z).length() + dist > 14.0:
 				n.position = home
 				a.state = 0
+
+
+var _deer_at := -100000   # (ms) when the last bunch went
+
+
+## The first one to see you blows a warning, and the hooves go with it. The rest of the
+## bunch bolts on the same sound.
+func _deer_sound() -> void:
+	if Time.get_ticks_msec() - _deer_at < 8000:
+		return
+	_deer_at = Time.get_ticks_msec()
+	Ambience.play("wild_deer_snort", 0.5)
+	get_tree().create_timer(0.5).timeout.connect(func(): Ambience.play("wild_deer_run", 0.45))
 
 
 func _move(n: Node3D, target: Vector3, speed: float, dt: float) -> void:

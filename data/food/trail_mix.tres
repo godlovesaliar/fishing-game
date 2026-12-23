@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"trail_mix"
 display_name = "Trail Mix"
-description = "A handful of nuts and raisins."
+description = "Can't go wrong with some G.O.R.P."
 price = 2
 fullness = 12.0
 energy = 6.0

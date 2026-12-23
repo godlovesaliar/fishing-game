@@ -55,6 +55,8 @@ var cook_menu: CookMenu
 var tent_menu: TentMenu
 var _motor_on := false
 var _motor_warmup := 0.0
+var _motor_stop := ""    # the sound for this motor cutting off
+var _slap_t := 0.0
 var fade: ColorRect
 var post_layer: CanvasLayer
 var actor_vp: SubViewport
@@ -181,6 +183,8 @@ func _ready() -> void:
 	Camp.traps_changed.connect(iso.refresh_traps)
 	Camp.acted.connect(func(kind):
 		if view_3d and not _quiet_act:
+			if kind == "dig":
+				Sfx.play("dig_shovel_01", 0.6)
 			overworld.player.busy_t = minf(iso.player_model.act(kind), 4.5))
 	iso.refresh_camp()
 	iso.refresh_traps()
@@ -344,6 +348,7 @@ func _process(dt: float) -> void:
 		if overworld and overworld.player.driving:
 			Loading.prefetch(_road_dests())   # (the next map gets ready while you drive)
 	_motor_sound(dt)
+	_travel_music(dt)
 	_ambience()
 	if mode != Mode.MENU:
 		if Input.is_action_just_pressed("cycle_look"):
@@ -386,7 +391,7 @@ func _process(dt: float) -> void:
 				elif Input.is_action_just_pressed("swap_rod") and overworld.player.state == Player.State.WALK and GameState.wearing(&"rod_quiver") and GameState.rod_choices().size() > 1:
 					GameState.next_rod()
 					iso.player_model.refresh_rod()
-					Sfx.play("rod_bail_close_01", 0.5)
+					Sfx.play("ui_equip_rod_01", 0.5)
 					hud.toast(GameState.rod().display_name, 2.0)
 				elif map_btn == "map":
 					_open_menu(map_menu)
@@ -571,34 +576,79 @@ func _depth_readout() -> String:
 	return "%s: %.1f m (%d ft)%s" % [what, map.depth_at(at), int(round(map.depth_at(at) * 3.28)), ("  " + cover) if cover != "" else ""]
 
 
-## The jon boat's little outboard: a pull-start when you climb in, idle while you sit,
-## the running loop rising in pitch and volume with speed. It goes quiet while you
-## fish (the motor's cut) and when you step ashore.
+## The travel song plays while a boat or the truck is really going somewhere.
+func _travel_music(dt: float) -> void:
+	var p := overworld.player
+	var moving: bool = (p.driving and truck != null and absf(truck.speed) > Truck.MAX_SPEED * 0.2) \
+		or (p.in_boat and absf(overworld.boat.speed) > overworld.boat.max_speed * 0.3)
+	Music.travel(moving, dt, mode == Mode.UNDERWATER)
+
+
+## The boat's outboard: it starts when you climb in, idles while you sit, and the running
+## loop rises in pitch and volume with speed. The jon boat has a little pull-start motor,
+## the bass boat a big one (with its prop sheared off, only the electric trolling motor).
+## It goes quiet while you fish (the motor's cut) and stops when you step ashore.
+var _cranked := false
 func _motor_sound(dt: float) -> void:
 	var p := overworld.player
-	var aboard: bool = (p.in_boat and overworld.boat.motor) or p.driving   # a paddled canoe has no motor to hear
+	var b := overworld.boat
+	var big := b.skeg and not p.driving
+	var trolling := big and Story.prop == "sheared"
+	var aboard: bool = (p.in_boat and b.motor) or p.driving   # a paddled canoe has no motor to hear
 	if aboard and not _motor_on:
 		_motor_on = true
-		_motor_warmup = 1.1
-		Sfx.play("motor_small_start_01", 0.9, 0.02)
+		_motor_stop = "" if p.driving or trolling else "motor_big_stop_01" if big else "motor_small_stop_01"
+		_motor_warmup = 0.0 if trolling or p.driving else 2.2 if big else 1.1
+		if p.driving:
+			if _cranked:   # (you just climbed in; rolling onto a new map it's already running)
+				_motor_warmup = 1.6
+				Sfx.play_any("truck_start", 0.5, 0.02)
+			_cranked = false
+		elif not trolling:
+			Sfx.play("motor_big_start_01" if big else "motor_small_start_01", 0.35 if big else 0.9, 0.02)
 	elif not aboard:
+		if _motor_on and _motor_stop != "":
+			Sfx.play(_motor_stop, 0.3, 0.02)
 		_motor_on = false
 	_motor_warmup = maxf(0.0, _motor_warmup - dt)
 	var running := _motor_on and mode != Mode.UNDERWATER and _motor_warmup <= 0.0
-	var k := clampf(absf(overworld.boat.speed) / overworld.boat.max_speed, 0.0, 1.0) if running else 0.0
-	if p.driving and truck:   # the truck: the same little motor sounds, pitched way down to a tired four-cylinder
-		k = clampf(absf(truck.speed) / Truck.MAX_SPEED, 0.0, 1.0) if running else 0.0
-		Sfx.loop("motor_small_idle_loop", (1.0 - k) * 0.5 if running else 0.0, 0.6)
-		Sfx.loop("motor_small_run_loop", (0.15 + k * 0.3) if running and k > 0.02 else 0.0, 0.5 + 0.3 * k)
-		return
-	var deep := 1.0
-	if overworld.boat.skeg:   # the bass boat's big outboard: the same motor pitched down, rattling on a bent prop
-		deep = 0.72
-		k = minf(k, 1.0)
-		if Story.prop == "bent":
-			deep += sin(Time.get_ticks_msec() * 0.03) * 0.05
-	Sfx.loop("motor_small_idle_loop", (1.0 - k) * 0.55 if running else 0.0, deep)
-	Sfx.loop("motor_small_run_loop", k * 0.4 if running else 0.0, (0.85 + 0.35 * k) * deep)   # open throttle no louder than idle
+	var k := clampf(absf(b.speed) / b.max_speed, 0.0, 1.0) if running else 0.0
+	_hull_sound(dt)
+	# the big outboard, rattling on a bent prop
+	var big_on := running and big and not trolling
+	var rattle := sin(Time.get_ticks_msec() * 0.03) * 0.05 if big and Story.prop == "bent" else 0.0
+	Sfx.loop("motor_big_idle_loop", (1.0 - k) * 0.25 if big_on else 0.0, 1.0 + rattle)
+	Sfx.loop("motor_big_run_loop", k * 0.35 if big_on else 0.0, 0.8 + 0.3 * k + rattle)
+	Sfx.loop("motor_trolling_loop", 0.3 if running and trolling and absf(b.speed) > 2.0 else 0.0)
+	# the truck: idling, then the engine working as it gets going
+	var truck_on := running and p.driving and truck != null
+	var tk := clampf(absf(truck.speed) / Truck.MAX_SPEED, 0.0, 1.0) if truck_on else 0.0
+	Sfx.loop("truck_idle_loop", (1.0 - tk) * 0.35 if truck_on else 0.0)
+	Sfx.loop("truck_drive_loop", (0.12 + tk * 0.28) if truck_on and tk > 0.02 else 0.0, 0.8 + 0.35 * tk)
+	_cart_sound(dt)
+	var small_on := running and not big and not p.driving
+	Sfx.loop("motor_small_idle_loop", (1.0 - k) * 0.55 if small_on else 0.0)
+	Sfx.loop("motor_small_run_loop", k * 0.4 if small_on else 0.0, 0.85 + 0.35 * k)   # open throttle no louder than idle
+
+
+## The hand cart's wheels, while it's rolling.
+var _cart_was := Vector2.ZERO
+func _cart_sound(dt: float) -> void:
+	var p := overworld.player
+	var v := p.position.distance_to(_cart_was) / maxf(dt, 0.001)
+	_cart_was = p.position
+	Sfx.loop("cart_roll_loop", 0.3 if p.pushing_cart() and v > 4.0 and mode == Mode.OVERWORLD else 0.0)
+
+
+## Water along the hull, louder with speed, and the bass boat slapping over the chop flat out.
+func _hull_sound(dt: float) -> void:
+	var b := overworld.boat
+	var v := absf(b.speed) if overworld.player.in_boat and mode != Mode.UNDERWATER else 0.0
+	Sfx.loop("boat_wake_loop", clampf((v - 6.0) / 70.0, 0.0, 1.0) * 0.35, 0.9 + 0.2 * clampf(v / 124.0, 0.0, 1.0))
+	_slap_t -= dt
+	if b.skeg and v > b.max_speed * 0.7 and _slap_t <= 0.0:
+		_slap_t = randf_range(1.2, 3.5)
+		Sfx.play("boat_slap_01", randf_range(0.25, 0.5), 0.1)
 
 
 ## The pond's ambience (autoload Ambience): off on the title, softer while fishing or
@@ -674,8 +724,10 @@ func place_here(spot: Vector2) -> void:
 	_stop_placing()
 	if kind == "pup":
 		Camp.pitch_pup(spot, _place_yaw)
+		Sfx.play("camp_tent_pitch_01", 0.55)
 		hud.toast("Tent up", 2.0)
 	elif kind == "tent":
+		Sfx.play("camp_tent_pitch_01", 0.55)
 		if GameState.at_home() and HomeBase.has_home() and HomeBase.home_level >= 1 and spot.distance_to(HomeBase.home_at()) < 1.2:
 			Camp.pitch(HomeBase.home_tile)   # onto the platform at home
 			Camp.acted.emit("place")
@@ -684,6 +736,7 @@ func place_here(spot: Vector2) -> void:
 		hud.toast("Tent up", 2.0)
 	else:
 		HomeBase.build_ring_at(spot, _place_yaw)
+		Sfx.play("gather_stones_01", 0.5)
 	_grace = 0.3
 	GameState.save_game()
 
@@ -729,6 +782,8 @@ func _world_do(t: Dictionary) -> void:
 				hud.toast("Nothing in the bed", 2.0)
 		else:
 			p.get_in()
+			_cranked = true
+			Sfx.play("truck_door_01", 0.6)
 		return
 	if String(t.kind) == "trailer":   # (tap: launch the boat; hold: hitch or unhitch)
 		_trailer_do(bool(t.get("hold", false)))
@@ -798,6 +853,8 @@ func _world_do(t: Dictionary) -> void:
 		if not view_3d:
 			_world_happen(t)
 			return
+		if chore == "dig":
+			Sfx.play("dig_shovel_01", 0.6)
 		var length := iso.player_model.act(chore)
 		p.busy_t = length
 		get_tree().create_timer(length * float(HAPPEN_AT[chore])).timeout.connect(_world_happen.bind(t, mine if chopping else -1)))
@@ -830,6 +887,8 @@ func _toss_seine(bait: StringName) -> void:
 	p.busy_t = iso.player_model.act("net")
 	var net := NetThrow.new()
 	iso.add_child(net)
+	get_tree().create_timer(AnglerPose.NET_RELEASE).timeout.connect(func(): Sfx.play("seine_throw_01", 0.6))
+	get_tree().create_timer(AnglerPose.NET_IN - 1.0).timeout.connect(func(): Sfx.play("seine_lift_01", 0.6))
 	net.landed.connect(func(): Sfx.play("splash_lure_big_01", 0.5))
 	net.done.connect(func():
 		hud.toast(Camp.seine(n, bait), 5.0)
@@ -950,6 +1009,18 @@ func _on_cast_landed(origin: Vector2, landing: Vector2, in_boat: bool) -> void:
 	_apply_views()
 
 
+## The catch card, with the fish flopping in hand once it's out of the water.
+func _show_catch() -> void:
+	_open_menu(catch_popup)
+	get_tree().create_timer(0.9).timeout.connect(func():
+		if catch_popup.visible:
+			Sfx.play("catch_flop_01", 0.8))
+	# the little tune: a fish you've never had before, or your biggest of its kind
+	var tune := "ui_new_species_01" if FishLog.caught_count(catch_popup.species.id) == 1 else "ui_personal_best_01" if catch_popup.personal_best else ""
+	if tune != "":
+		get_tree().create_timer(0.4).timeout.connect(func(): Sfx.play(tune, 0.45, 0.0))
+
+
 func _on_underwater_finished(r: Dictionary) -> void:
 	overworld.set_active(true)
 	mode = Mode.OVERWORLD
@@ -982,9 +1053,9 @@ func _on_underwater_finished(r: Dictionary) -> void:
 			get_tree().create_timer(0.7).timeout.connect(func():   # (as the fish comes up out of the water)
 				hud.freeze_frame(Story.LINES.bampy, BAMPY_FREEZE, func():
 					overworld.player.locked = false
-					_open_menu(catch_popup)))
+					_show_catch()))
 			return
-		_open_menu(catch_popup)
+		_show_catch()
 		if r.has("legend"):
 			hud.toast(("You caught %s, the legend of the Swimming Hole!" if GameState.at_home() else "You caught %s!") % r.legend, 6.0)
 	elif r.has("message"):
@@ -1202,6 +1273,8 @@ func _restore_spot() -> void:
 		p.carrying = "canoe"
 		p.rod_stowed = true
 	else:
+		if boat_ok and not b.ashore and not _boardable(b.position):
+			_to_berth(b)   # (left out of reach: back to the dock)
 		p.position = LakeMap.tile_center(_dry_tile(LakeMap.to_tile(pos))) if not m.is_walkable(LakeMap.to_tile(pos)) else pos
 
 
@@ -1238,13 +1311,33 @@ func _place_rental() -> void:
 		b.heading = Story.jon_heading
 		b.ashore = false
 	elif GameState.has_rental():
-		b.position = LakeMap.tile_center(overworld.map.boat_start)
-		b.ashore = false
+		_to_berth(b)
 	else:
 		b.position = Vector2(-4000, -4000)   # (or your own canoe, in the truck bed)
 		if Story.active() and Story.truck_here() and not Story.canoe_in_bed and b.kind == &"canoe":
 			Story.canoe_in_bed = true   # (taken out here, then the game reloaded: back in the bed)
 	b.speed = 0.0
+
+
+## The boat at the lake's dock (the map's boat_start), turned so the hull floats clear.
+func _to_berth(b: Boat) -> void:
+	b.position = LakeMap.tile_center(overworld.map.boat_start)
+	b.ashore = false
+	for h in [b.heading, PI, 0.0, PI * 0.5, -PI * 0.5]:
+		if b._hull_ok(b.position, h):
+			b.heading = h
+			break
+
+
+## Is there anywhere to stand that you could climb into a boat at `pos` (map px) from?
+func _boardable(pos: Vector2) -> bool:
+	var t := LakeMap.to_tile(pos)
+	for dy in range(-3, 4):
+		for dx in range(-3, 4):
+			var n := t + Vector2i(dx, dy)
+			if overworld.map.is_walkable(n) and LakeMap.tile_center(n).distance_to(pos) < Player.BOARD_REACH:
+				return true
+	return false
 
 
 ## Renting at the boatyard: the boat floats at the ramp straight away. Another kind than
@@ -1668,11 +1761,11 @@ func _trailer_do(hold: bool) -> void:
 func _on_struck(_at: Vector2, hard: bool) -> void:
 	var said := Story.on_rock(hard)
 	if hard:
-		Sfx.play("splash_lure_big_01", 0.9, 0.02)
+		Sfx.play("prop_strike_01", 0.9, 0.02)
 		PadFX.rumble(0.6, 1.0, 0.45)
 	else:
+		Sfx.play("boat_aground_01", 0.5)
 		PadFX.rumble(0.3, 0.2, 0.25)
-	Sfx.play("rod_bail_close_01", 0.9 if hard else 0.4)
 	if said != "":
 		hud.toast(said, 3.5)
 
@@ -1710,17 +1803,20 @@ func _launch_boat() -> void:
 	b.speed = 0.0
 	b.ashore = false
 	b.carried = false
+	var docked := not _boardable(spot)
+	if docked:
+		_to_berth(b)   # (backed in deep: it would float off out of reach, so it's tied up at the dock)
 	Story.jon = "water"
 	Story.jon_map = GameState.map_id
-	Story.jon_spot = spot
-	Story.jon_heading = h
+	Story.jon_spot = b.position
+	Story.jon_heading = b.heading
 	Story.tick_step("trailer", "launch")
 	if Story.hull == &"bass":
 		Story.tick_step("bassboat", "launch")
 	else:
 		Story.think_once("jon_launched")
 	Story.changed.emit()
-	hud.toast("Boat's in", 2.5)
+	hud.toast("Boat's at the dock" if docked else "Boat's in", 2.5)
 	GameState.save_game()
 
 

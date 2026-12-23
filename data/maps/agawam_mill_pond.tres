@@ -15,14 +15,15 @@
 [ext_resource type="Resource" path="res://data/species/common_carp.tres" id="13_cc"]
 [ext_resource type="Resource" path="res://data/species/bowfin.tres" id="14_bf"]
 [ext_resource type="Resource" path="res://data/species/white_sucker.tres" id="15_ws"]
+[ext_resource type="Resource" path="res://data/species/american_eel.tres" id="16_ae"]
 
 [resource]
 script = ExtResource("1_s")
 id = &"agawam_mill_pond"
 display_name = "Agawam Mill Pond"
 layout_path = "res://data/maps/agawam_mill_pond.txt"
-species = Array[ExtResource("9_s")]([ExtResource("2_lm"), ExtResource("3_sm"), ExtResource("4_cp"), ExtResource("5_bc"), ExtResource("6_yp"), ExtResource("7_bb"), ExtResource("8_bs"), ExtResource("10_wp"), ExtResource("11_bg"), ExtResource("12_ps"), ExtResource("13_cc"), ExtResource("14_bf"), ExtResource("15_ws")])
-spawn_weights = PackedFloat32Array(0.9, 0.05, 0.4, 0.35, 0.45, 0.25, 0.2, 0.5, 0.6, 0.5, 0.12, 0.12, 0.2)
+species = Array[ExtResource("9_s")]([ExtResource("2_lm"), ExtResource("3_sm"), ExtResource("4_cp"), ExtResource("5_bc"), ExtResource("6_yp"), ExtResource("7_bb"), ExtResource("8_bs"), ExtResource("10_wp"), ExtResource("11_bg"), ExtResource("12_ps"), ExtResource("13_cc"), ExtResource("14_bf"), ExtResource("15_ws"), ExtResource("16_ae")])
+spawn_weights = PackedFloat32Array(0.9, 0.05, 0.4, 0.35, 0.45, 0.25, 0.2, 0.5, 0.6, 0.5, 0.12, 0.12, 0.2, 0.5)
 weather_table = {"sunny": 3.0, "overcast": 2.0, "rain": 1.0, "cold_front": 0.7, "foggy": 0.8}
 clarity = 0.45
 base_water_temp_f = PackedFloat32Array(56.0, 75.0, 60.0, 38.0)

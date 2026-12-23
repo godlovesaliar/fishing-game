@@ -3,7 +3,8 @@ extends MenuBase
 ## The pause menu, in the same look as the main menu (TitleScreen): a small ruled card
 ## taped down on the left over the paused pond, with the choices written on it. Nothing
 ## else shows until you pick something: Controls turns the card to the button list,
-## Circle / Esc turns it back.
+## Options to the settings (the main menu's, plus the look); Circle / Esc turns it back.
+## On an option, Cross or Left / Right changes its value.
 
 signal request(what: String)   # "journal", "fish_log", "look", "menu", "quit"
 
@@ -17,12 +18,16 @@ var page := "main"
 var _focus_memory := {}
 
 
+func _init() -> void:
+	own_clicks = true
+
+
 func title() -> String:
 	return "Paused"
 
 
 func page_size() -> Vector2:
-	return Vector2(W, RULE0 + (_rows().size() + (1 if page == "controls" else 0) - 1) * STEP + 12.0)
+	return Vector2(W, RULE0 + (_rows().size() + (0 if page == "main" else 1) - 1) * STEP + 12.0)
 
 
 func open() -> void:
@@ -64,17 +69,24 @@ func _rows() -> Array:
 			out.append([r[0], null, " / ".join(names)])
 		out.append(["Back", func(): _turn("main")])
 		return out
+	if page == "options":
+		var out: Array = []
+		for o in Settings.OPTIONS:
+			var key: String = o[1]
+			out.append([o[0], func(): _change(key, 1, true), Settings.value_text(key), key])
+		out.append(["Look", func(): request.emit("look"), view_text, "look"])
+		out.append(["Back", func(): _turn("main")])
+		return out
 	var opts := [
 		["Back to fishing", func(): close()],
+		["Options", func(): _turn("options")],
 		["Controls", func(): _turn("controls")],
 		["Energy and hunger", func(): Camp.set_enabled(not Camp.enabled); _turn("main"), "on" if Camp.enabled else "off"],
-		["Change the look", func(): request.emit("look"), view_text],
-		["FPS counter", func(): Settings.show_fps = not Settings.show_fps; Settings.save_settings(); _turn("main"), "on" if Settings.show_fps else "off"],
 		["Main menu", func(): request.emit("menu")],
 		["Save and quit", func(): request.emit("quit")],
 	]
 	if GameState.free_fish:
-		opts.remove_at(2)   # Free Fish has no energy or hunger
+		opts.remove_at(3)   # Free Fish has no energy or hunger
 	return opts
 
 
@@ -98,8 +110,8 @@ func build() -> void:
 		g.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
 		g.add_theme_constant_override("shadow_offset_y", 1)
 	var first := 0
-	if page == "controls":
-		Paper.on_line(c, pg, 0, 24, "Controls", 13, Paper.INK, true)
+	if page != "main":
+		Paper.on_line(c, pg, 0, 24, page.capitalize(), 13, Paper.INK, true)
 		first = 1
 	var buttons: Array = []
 	var rows := _rows()
@@ -115,10 +127,12 @@ func build() -> void:
 		if row.size() > 2 and String(row[2]) != "":
 			var v := Paper.text(b, Vector2.ZERO, String(row[2]), 8, Paper.INK_SOFT)
 			v.position = Vector2(b.size.x - 4 - v.get_minimum_size().x, 3)
+		if row.size() > 3:
+			b.set_meta("opt", row[3])
 		var cb: Callable = row[1]
 		b.pressed.connect(func():
 			_focus_memory[page] = buttons.find(b)
-			Sfx.play("rod_bail_close_01", 0.35)
+			Sfx.play("ui_select_01", 0.35)
 			cb.call())
 		buttons.append(b)
 	for i in buttons.size():   # up / down wrap round the card
@@ -135,6 +149,14 @@ func focus_first() -> void:
 		b[clampi(_focus_memory.get(page, 0), 0, b.size() - 1)].grab_focus()
 
 
+func _change(key: String, dir: int, wrap := false) -> void:
+	if key == "look":
+		request.emit("look")   # (main changes it and refreshes the card)
+		return
+	Settings.change(key, dir, wrap)
+	refresh()
+
+
 func _turn(p: String) -> void:
 	page = p
 	await super.open()
@@ -142,6 +164,25 @@ func _turn(p: String) -> void:
 
 func refresh() -> void:
 	await super.open()
+
+
+## Left / Right on an option change its value (read here, before the GUI uses them to
+## move focus).
+func _input(event: InputEvent) -> void:
+	if not visible or page != "options":
+		return
+	var f := get_viewport().gui_get_focus_owner()
+	if not (f is Button and is_ancestor_of(f) and f.has_meta("opt")):
+		return
+	var dir := GameInput.nav_dir(event).x
+	if event.is_echo():
+		dir = 0
+	elif GameInput.is_stick_x(event):
+		get_viewport().set_input_as_handled()
+	if dir != 0:
+		get_viewport().set_input_as_handled()
+		_focus_memory[page] = _buttons().find(f)
+		_change(f.get_meta("opt"), dir)
 
 
 func _unhandled_input(event: InputEvent) -> void:

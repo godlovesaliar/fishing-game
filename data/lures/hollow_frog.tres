@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"hollow_frog"
 display_name = "Hollow-Body Frog"
-description = "A soft frog that walks across lily pads without snagging. Big bass blow up on it. Needs a stout rod."
+description = "These always look so cool, but do they catch anything? Walk them over lily pads and cover to find out."
 is_live_bait = false
 price = 9
 pack_count = 1

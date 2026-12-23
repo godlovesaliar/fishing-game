@@ -65,6 +65,26 @@ func _ground(p: Vector2) -> Vector3:
 	return Vector3(p.x, w.ground_h(p.x, p.y), p.y)
 
 
+## Lies `n` on the ground at `p` along its slope (IsoWorld.rest). The placement preview is
+## built at the origin and moved about, so it stays level.
+func _lie(n: Node3D, p: Vector2, yaw: float, half: Vector2) -> void:
+	if _ghost and _built == _ghost:
+		n.position = _ground(p)
+		n.rotation.y = yaw
+	else:
+		w.rest(n, p, yaw, half)
+
+
+## Stones under a home's corners, down to the ground where it falls away from the logs.
+func _piers(root: Node3D, half: Vector2) -> void:
+	for x in [-half.x, 0.0, half.x]:
+		for z in [-half.y, half.y]:
+			var q := root.transform * Vector3(x, 0, z)
+			var gap := root.position.y - w.ground_h(q.x, q.z)
+			if gap > 0.0:
+				w._box(root, Vector3(0.18, gap + 0.09, 0.18), Vector3(x, 0.05 - (gap + 0.09) * 0.5, z), STONE)
+
+
 # ------------------------------------------------------------ pickups
 
 func _sync_items() -> void:
@@ -115,7 +135,7 @@ func _rock(parent: Node3D, at: Vector3, r: float, rng: RandomNumberGenerator) ->
 
 func _stones(p: Vector2, n: int) -> Node3D:
 	var root := Node3D.new()
-	root.position = _ground(p)
+	w.rest(root, p, 0.0, Vector2(0.1, 0.1))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(p)
 	for i in n + 1:
@@ -142,7 +162,7 @@ func _wood(parent: Node3D, at: Vector3, r: float, length: float, yaw: float, col
 
 func _sticks(p: Vector2, n: int) -> Node3D:
 	var root := Node3D.new()
-	root.position = _ground(p)
+	w.rest(root, p, 0.0, Vector2(0.18, 0.18))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(p) + 7
 	for i in n + 1:
@@ -152,8 +172,7 @@ func _sticks(p: Vector2, n: int) -> Node3D:
 
 func _log(p: Vector2, _kind: String) -> Node3D:
 	var root := Node3D.new()
-	root.position = _ground(p)
-	root.rotation.y = float(hash(p) % 628) / 100.0
+	w.rest(root, p, float(hash(p) % 628) / 100.0, Vector2(0.36, 0.07))
 	_wood(root, Vector3(0, 0.07, 0), 0.07, 0.75, 0.0, BARK)
 	for s in [-1.0, 1.0]:   # the sawn ends
 		var cap := _wood(root, Vector3(s * 0.376, 0.07, 0), 0.066, 0.006, 0.0, WOOD)
@@ -163,8 +182,7 @@ func _log(p: Vector2, _kind: String) -> Node3D:
 
 func _junk(p: Vector2, kind: String) -> Node3D:
 	var n := PondContent.junk_model(kind)
-	n.position = _ground(p)
-	n.rotation.y = float(hash(p) % 628) / 100.0
+	w.rest(n, p, float(hash(p) % 628) / 100.0, Vector2(0.12, 0.12))
 	return n
 
 
@@ -174,12 +192,12 @@ func _stump(p: Vector2, _n: int) -> Node3D:
 	var cm := CylinderMesh.new()
 	cm.top_radius = 0.075
 	cm.bottom_radius = 0.1
-	cm.height = 0.12
+	cm.height = 0.2   # (its foot is in the ground, for slopes)
 	cm.radial_segments = 8
 	cm.rings = 1
 	var mi := MeshInstance3D.new()
 	mi.mesh = cm
-	mi.position.y = 0.06
+	mi.position.y = 0.02
 	mi.material_override = _mat(BARK)
 	root.add_child(mi)
 	var top := MeshInstance3D.new()
@@ -216,7 +234,7 @@ func _dumpster(p: Vector2) -> void:
 	var root := Node3D.new()
 	root.position = _ground(p)
 	_fixed.add_child(root)
-	w._box(root, Vector3(1.1, 0.5, 0.62), Vector3(0, 0.27, 0), DUMPSTER)
+	w._box(root, Vector3(1.1, 0.6, 0.62), Vector3(0, 0.22, 0), DUMPSTER)
 	w._box(root, Vector3(1.14, 0.05, 0.66), Vector3(0, 0.5, 0), DUMPSTER.darkened(0.2))   # rim
 	for s in [-0.3, 0.3]:
 		w._box(root, Vector3(0.14, 0.06, 0.66), Vector3(s, 0.14, 0), DUMPSTER.darkened(0.35))   # fork pockets
@@ -244,11 +262,11 @@ func _axe_stump(p: Vector2, with_axe: bool) -> void:
 	var cm := CylinderMesh.new()
 	cm.top_radius = 0.12
 	cm.bottom_radius = 0.15
-	cm.height = 0.22
+	cm.height = 0.3
 	cm.radial_segments = 9
 	var st := MeshInstance3D.new()
 	st.mesh = cm
-	st.position.y = 0.11
+	st.position.y = 0.07
 	st.material_override = _mat(BARK.darkened(0.1))
 	root.add_child(st)
 	var top := MeshInstance3D.new()
@@ -379,10 +397,9 @@ func _ring(p: Vector2, seat := false) -> void:
 	var c := _ground(p)
 	if seat:
 		var root := Node3D.new()
-		root.position = c
-		root.rotation.y = _yaw
+		_lie(root, p + Vector2(sin(_yaw), cos(_yaw)) * 0.42, _yaw, Vector2(0.25, 0.06))
 		_built.add_child(root)
-		_wood(root, Vector3(0, 0.06, 0.42), 0.06, 0.5, 0.0, BARK)
+		_wood(root, Vector3(0, 0.06, 0), 0.06, 0.5, 0.0, BARK)
 	for i in 8:
 		var a := TAU * i / 8.0
 		var st := MeshInstance3D.new()
@@ -394,6 +411,8 @@ func _ring(p: Vector2, seat := false) -> void:
 		st.mesh = sm
 		st.material_override = _mat(STONE)
 		st.position = c + Vector3(cos(a) * 0.16, 0.03, sin(a) * 0.16)
+		if not (_ghost and _built == _ghost):
+			st.position.y = w.ground_h(st.position.x, st.position.z) + 0.03
 		_built.add_child(st)
 
 
@@ -412,8 +431,11 @@ func _tent(p: Vector2, lift: float, tint := Color(0, 0, 0, 0)) -> void:
 		model.scale = Vector3.ONE * TENT_SCALE * (0.85 if tint.a > 0.0 else 1.0)
 		if tint.a > 0.0:
 			_tint_canvas(model, tint)
-		model.position = _ground(p) + Vector3(0, lift, 0)
-		model.rotation.y = _yaw
+		if lift > 0.0:
+			model.position = _ground(p) + Vector3(0, lift, 0)
+			model.rotation.y = _yaw
+		else:
+			_lie(model, p, _yaw, Vector2(0.4, 0.5))
 		if lift > 0.0 and model.has_node("Tent_Lines"):
 			(model.get_node("Tent_Lines") as Node3D).visible = false   # on the platform it's tied to the deck
 		_built.add_child(model)
@@ -454,6 +476,7 @@ func _platform(p: Vector2) -> void:
 	root.position = _ground(p)
 	root.rotation.y = _yaw
 	_built.add_child(root)
+	_piers(root, Vector2(0.48, 0.45))
 	for z in [-0.45, 0.45]:
 		_wood(root, Vector3(0, 0.04, z), 0.045, 1.1, 0.0, BARK.darkened(0.15))
 	for i in 7:
@@ -466,6 +489,7 @@ func _shack(p: Vector2) -> void:
 	root.position = _ground(p)
 	root.rotation.y = _yaw
 	_built.add_child(root)
+	_piers(root, Vector2(0.6, 0.5))
 	_platform_in(root)
 	for row in 4:
 		var y := 0.2 + row * 0.13
@@ -492,6 +516,14 @@ func _cabin(p: Vector2) -> void:
 	_built.add_child(root)
 	var wx := 0.85
 	var wz := 0.7
+	# a fieldstone footing down to the lowest ground under it
+	var drop := 0.0
+	for c in [Vector3(-wx - 0.2, 0, -wz), Vector3(wx, 0, -wz), Vector3(-wx - 0.2, 0, wz), Vector3(wx, 0, wz)]:
+		var q: Vector3 = root.transform * c
+		drop = maxf(drop, root.position.y - w.ground_h(q.x, q.z))
+	if drop > 0.005:
+		w._box(root, Vector3(wx * 2.0 + 0.14, drop + 0.05, wz * 2.0 + 0.14), Vector3(0, 0.03 - (drop + 0.05) * 0.5, 0), STONE)
+		w._box(root, Vector3(0.36, drop + 0.05, 0.36), Vector3(-wx - 0.2, 0.03 - (drop + 0.05) * 0.5, 0), STONE)
 	for row in 8:
 		var y := 0.07 + row * 0.12
 		var shade := BARK.lightened((row % 2) * 0.05)
@@ -541,8 +573,7 @@ func _cabin(p: Vector2) -> void:
 ## Whatever's on the woodpile: logs stacked between stakes, the stones, a bundle of sticks.
 func _woodpile(p: Vector2) -> void:
 	var root := Node3D.new()
-	root.position = _ground(p)
-	root.rotation.y = _yaw
+	_lie(root, p, _yaw, Vector2(0.5, 0.35))
 	_built.add_child(root)
 	var logs := mini(int(HomeBase.pile.logs), 15)
 	var i := 0

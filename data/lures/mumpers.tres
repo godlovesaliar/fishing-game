@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"mumpers"
 display_name = "Mumpers"
-description = "A dozen mummichogs, tough and lively. They swim under the bobber and panic when a predator comes close: watch for it."
+description = "Mumpers. Mummichogs. Graded R. Fun Fact: Mumpers were the first fish in space due to their hardiness!"
 is_live_bait = true
 price = 6
 pack_count = 12

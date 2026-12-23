@@ -313,7 +313,7 @@ func _compute_corners() -> void:
 	# the same lake again (a new season, the main menu, back off the bus): the ground's
 	# shape only depends on the map, so it's kept from last time (Loading.cache)
 	_map_key = "%s:%d" % [_map_id(), hash([map.chars, map.depth, map.lines, map.spots])]
-	var kept: Dictionary = Loading.cache.get("corners:" + _map_id(), {})
+	var kept: Dictionary = Loading.kept("corners:" + _map_id())
 	if kept.get("key", "") == _map_key:
 		_corner_h = kept.h.duplicate()
 		_corner_wet = kept.wet.duplicate()
@@ -354,8 +354,8 @@ func _compute_corners() -> void:
 	await _place_corners()
 	await Loading.breathe()
 	await _bank_paths()
-	Loading.cache["corners:" + _map_id()] = {"key": _map_key, "h": _corner_h.duplicate(), "wet": _corner_wet.duplicate(),
-			"p": _corner_p.duplicate(), "tri": _tile_tri.duplicate(), "pools": pool_levels.duplicate()}
+	Loading.keep_put("corners:" + _map_id(), {"key": _map_key, "h": _corner_h.duplicate(), "wet": _corner_wet.duplicate(),
+			"p": _corner_p.duplicate(), "tri": _tile_tri.duplicate(), "pools": pool_levels.duplicate()})
 
 
 ## Softens the tile steps into graded banks and gentle rises: a few blur passes, keeping
@@ -539,6 +539,64 @@ func surface_h(x: float, z: float) -> float:
 	return h if on < 0 else h + _path_lift(on)
 
 
+## Lays a thing flat on the ground at `p`, turned by `yaw` and tipped with the slope under
+## its footprint (`half`: half its size along its own x and z), so no end of it hangs in the
+## air. Keeps its scale. For things that lie or stand on wheels; posts and walls stay upright
+## (see `seat`).
+func rest(n: Node3D, p: Vector2, yaw: float, half: Vector2, lift := 0.0) -> void:
+	var ax := Vector2(cos(yaw), -sin(yaw))
+	var az := Vector2(sin(yaw), cos(yaw))
+	var h := []
+	for s: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+		var q := p + ax * half.x * s.x + az * half.y * s.y
+		h.append(ground_h(q.x, q.y))
+	var sx: float = (h[1] + h[3] - h[0] - h[2]) / (4.0 * half.x)
+	var sz: float = (h[2] + h[3] - h[0] - h[1]) / (4.0 * half.y)
+	var x := Vector3(ax.x, sx, ax.y).normalized()
+	var y := Vector3(az.x, sz, az.y).cross(x).normalized()
+	var keep := n.scale
+	n.basis = Basis(x, y, x.cross(y)).scaled_local(keep)
+	n.position = Vector3(p.x, (h[0] + h[1] + h[2] + h[3]) * 0.25 + lift, p.y)
+
+
+## Closes the gaps under a landmark built on level footing at `root`: posts, walls and steps
+## that meet the ground there are carried down to the ground under their own corners, and
+## small loose bits (stones, leaves) are dropped or raised onto theirs.
+func seat(root: Node3D) -> void:
+	_seat(root, root.transform, root.position.y)
+
+
+func _seat(n: Node3D, t: Transform3D, y0: float) -> void:
+	for ch in n.get_children():
+		if not (ch is Node3D):
+			continue
+		var ct := t * (ch as Node3D).transform
+		var mesh: Mesh = (ch as MeshInstance3D).mesh if ch is MeshInstance3D else null
+		if mesh is BoxMesh or mesh is CylinderMesh:
+			var e := mesh.get_aabb().size * 0.5
+			var up := ct.basis.y.normalized()
+			var low := INF          # its lowest corner
+			var gap := -INF         # the most air under a bottom corner
+			for sx in [-1.0, 1.0]:
+				for sz in [-1.0, 1.0]:
+					for sy in [-1.0, 1.0]:
+						var c := ct * Vector3(e.x * sx, e.y * sy, e.z * sz)
+						low = minf(low, c.y)
+						if sy < 0.0:
+							gap = maxf(gap, c.y - ground_h(c.x, c.z))
+			if low > y0 - 0.08 and low < y0 + 0.035 and up.y > 0.85:
+				if up.y < 0.999 and e.y < 0.125:
+					ch.position.y += ground_h(ct.origin.x, ct.origin.z) - y0
+				elif gap > 0.005:
+					gap = minf(gap + 0.01, 0.6)
+					if mesh is BoxMesh:
+						(mesh as BoxMesh).size.y += gap
+					else:
+						(mesh as CylinderMesh).height += gap
+					ch.position -= (ch as Node3D).basis.y.normalized() * gap * 0.5
+		_seat(ch, ct, y0)
+
+
 func _path_lift(line: int) -> float:
 	return PATH_LIFT + line * PATH_LIFT_STEP
 
@@ -672,7 +730,7 @@ func _jittered(cx: int, cy: int) -> Vector3:
 func _build_terrain() -> void:
 	# the same lake in the same season as last time: the same ground (Loading.cache)
 	var tkey := "%s:%d" % [_map_key, hash(pal)]
-	var kept: Dictionary = Loading.cache.get("terrain:" + _map_id(), {})
+	var kept: Dictionary = Loading.kept("terrain:" + _map_id())
 	if kept.get("key", "") == tkey:
 		var kmat := _ground_material()
 		for m in kept.meshes:
@@ -757,7 +815,7 @@ func _build_terrain() -> void:
 		mi.material_override = mat
 		add_child(mi)
 		meshes.append(mi.mesh)
-	Loading.cache["terrain:" + _map_id()] = {"key": tkey, "meshes": meshes, "rng": _rng.state}
+	Loading.keep_put("terrain:" + _map_id(), {"key": tkey, "meshes": meshes, "rng": _rng.state})
 
 
 ## Ground kind for the detail shader: x = grass, y = sand, z = forest floor (rest is dirt).
@@ -1424,6 +1482,8 @@ func _process(dt: float) -> void:
 				if not player_model.busy():
 					player_model.play(seated, 0.3)
 			elif player_model.state != "cast":
+				if not player_model.stepped.is_connected(p.footstep):
+					player_model.stepped.connect(p.footstep)
 				player_model.locomote(0.0 if p.in_boat else pace, p.in_boat, p.jogging, p.carrying != "")
 	if _paddle:
 		var paddling: bool = driving and player_model.state == "paddle"
@@ -1680,6 +1740,8 @@ func _build_camp(at: Vector3, parent: Node3D, tent_and_fire: bool) -> void:
 		st.mesh = sm
 		st.material_override = _mat(Color(0.5, 0.49, 0.46))
 		st.position = at + Vector3(0.5 + cos(a) * 0.16, 0.03, 0.4 + sin(a) * 0.16)
+		if parent == self:
+			st.position.y = ground_h(st.position.x, st.position.z) + 0.03
 		parent.add_child(st)
 	for k in 2:
 		var lg := MeshInstance3D.new()
@@ -1691,9 +1753,16 @@ func _build_camp(at: Vector3, parent: Node3D, tent_and_fire: bool) -> void:
 		cm.rings = 1
 		lg.mesh = cm
 		lg.material_override = _mat(Color(0.4, 0.3, 0.2))
-		lg.position = at + Vector3(0.5 + (k * 2 - 1) * 0.38, 0.06, 0.4)
 		lg.rotation = Vector3(PI / 2, 0, 0)
-		parent.add_child(lg)
+		var lie := Node3D.new()   # (lying on the ground there, along its slope)
+		parent.add_child(lie)
+		lie.add_child(lg)
+		lg.position.y = 0.055
+		var lp := Vector2(at.x + 0.5 + (k * 2 - 1) * 0.38, at.z + 0.4)
+		if parent == self:
+			rest(lie, lp, 0.0, Vector2(0.06, 0.25))
+		else:
+			lie.position = Vector3(lp.x, at.y, lp.y)
 	if tent_and_fire:
 		_add_lamp(at + Vector3(0.5, 0.08, 0.4), 3.0, parent)
 
@@ -1717,7 +1786,7 @@ const LINE_LOOK := {
 ## by the water; stepping stones down the walk-down trail.
 func _build_lines() -> void:
 	_find_decks()
-	var kept: Dictionary = Loading.cache.get("lines:" + _map_id(), {})
+	var kept: Dictionary = Loading.kept("lines:" + _map_id())
 	if kept.get("key", "") == _map_key:   # (the same lake as last time: same roads)
 		_add_lines(kept.mesh, kept.paint, kept.mm)
 		return
@@ -1794,7 +1863,9 @@ func _build_lines() -> void:
 					var post := Vector3(sp.x, _line_h(sp, true), sp.y)
 					if last_post[sgn] == Vector3.INF or (last_post[sgn] as Vector3).distance_to(post) > 0.8:
 						var rusty := _near_dam(Vector2i(floori(sp.x), floori(sp.y)))   # Old Fall River Rd: rusted brown rail
-						xp.append(Transform3D(Basis.IDENTITY, post + Vector3(0, 0.15, 0)))
+						# (the road stands a little over the ground beside it: down to that)
+						var foot := clampf(post.y - ground_h(sp.x, sp.y) + 0.02, 0.01, 0.3)
+						xp.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, (0.31 + foot) / 0.32, 1.0)), post + Vector3(0, (0.31 - foot) * 0.5, 0)))
 						cp.append(Color(0.33, 0.2, 0.12) if rusty else Color(0.5, 0.51, 0.5))
 						if last_post[sgn] != Vector3.INF:
 							var a3: Vector3 = last_post[sgn]
@@ -1826,7 +1897,7 @@ func _build_lines() -> void:
 	stone.radial_segments = 6
 	stone.rings = 1
 	var mm := [[rail, xr, cr], [postm, xp, cp], [stone, xs, cs]]
-	Loading.cache["lines:" + _map_id()] = {"key": _map_key, "mesh": road_mesh, "paint": paint_mesh, "mm": mm}
+	Loading.keep_put("lines:" + _map_id(), {"key": _map_key, "mesh": road_mesh, "paint": paint_mesh, "mm": mm})
 	_add_lines(road_mesh, paint_mesh, mm)
 
 
@@ -1835,7 +1906,10 @@ func _add_lines(road_mesh: Mesh, paint_mesh: Mesh, mm: Array) -> void:
 	lines_mesh = MeshInstance3D.new()
 	lines_mesh.mesh = road_mesh
 	lines_mesh.material_override = _vc_material()
+	# (part of the ground: a road that threw a shadow would look like a strip floating over it)
+	lines_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(lines_mesh)
+	_deck_shadows()
 	var pm := MeshInstance3D.new()
 	pm.mesh = paint_mesh
 	pm.material_override = _vc_material()
@@ -1844,6 +1918,28 @@ func _add_lines(road_mesh: Mesh, paint_mesh: Mesh, mm: Array) -> void:
 	for pair in mm:
 		if not (pair[1] as Array).is_empty():
 			_multimesh(pair[0], pair[1], pair[2])
+
+
+## The bridges' shadows on the water: their decks again, a little under the road, seen only by the sun.
+func _deck_shadows() -> void:
+	if _decks.is_empty():
+		return
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for d in _decks:
+		var a: Vector2 = d[0]
+		var b: Vector2 = d[1]
+		var side := (b - a).normalized().orthogonal() * float(d[4])
+		var q := [Vector3(a.x + side.x, d[2], a.y + side.y), Vector3(b.x + side.x, d[3], b.y + side.y),
+				Vector3(b.x - side.x, d[3], b.y - side.y), Vector3(a.x - side.x, d[2], a.y - side.y)]
+		for i in [0, 1, 2, 0, 2, 3]:
+			st.set_normal(Vector3.UP)
+			st.add_vertex(q[i] - Vector3(0, 0.15, 0))
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = _vc_material()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	add_child(mi)
 
 
 ## Near the dam (Old Fall River Rd), where the guardrail is old rusted steel.
@@ -1914,6 +2010,16 @@ func _find_decks() -> void:
 				var seg := pts[k].distance_to(pts[k + 1])
 				_decks.append([pts[k], pts[k + 1], lerpf(ha, hb, run / span), lerpf(ha, hb, (run + seg) / span), half])
 				run += seg
+
+
+## What's been draped into `st` as part of the ground: lit like it, with no shadow of its own.
+func ground_paint(st: SurfaceTool) -> MeshInstance3D:
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = _vc_material()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
 
 
 static func to_v3(p: Vector2) -> Vector3:
@@ -2036,7 +2142,7 @@ func _build_props() -> void:
 	# builds every house's mesh by hand, the slowest part of a town), with the lots they
 	# took and the tiles they moved (Loading.cache)
 	var key := "%s:%d" % [_map_key, WorldClock.season]
-	var kept: Dictionary = Loading.cache.get("props:" + _map_id(), {})
+	var kept: Dictionary = Loading.kept("props:" + _map_id())
 	if kept.get("key", "") == key:
 		for n: Node in kept.nodes:
 			add_child(n.duplicate())
@@ -2057,8 +2163,8 @@ func _build_props() -> void:
 	for y in map.chars.size():
 		if y >= chars0.size() or map.chars[y] != chars0[y]:
 			rows[y] = map.chars[y]
-	Loading.cache["props:" + _map_id()] = {"key": key, "nodes": nodes,
-			"lots": _lots.slice(lots0).duplicate(true), "rows": rows}
+	Loading.keep_put("props:" + _map_id(), {"key": key, "nodes": nodes,
+			"lots": _lots.slice(lots0).duplicate(true), "rows": rows})
 
 
 func _place_props() -> void:
@@ -2197,24 +2303,26 @@ func _house(pos: Vector2, root: Node3D, attempt := 0) -> void:
 		length += 0.25
 	if length < 0.4 or length >= 9.0:
 		return
-	var m := TownKit.MB.new()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var half_w := Vector2(dir.y, -dir.x) * 0.31
 	var col := Color(0.34, 0.34, 0.35) if rng.randf() < 0.6 else Color(0.6, 0.56, 0.47)
 	var step := 0.5
 	var k := 0.0
 	while k < length:
 		var seg := minf(step, length - k)
-		var mid := start + dir * (k + seg * 0.5)
-		m.box(Vector3(mid.x, ground_h(mid.x, mid.y) + 0.01, mid.y), Vector3(0.62, 0.05, seg + 0.04), col, Basis(Vector3.UP, atan2(dir.x, dir.y)))
+		var a := start + dir * k
+		var b := start + dir * (k + seg)
+		_drape(st, [to_v3(a + half_w), to_v3(b + half_w), to_v3(b - half_w), to_v3(a - half_w)], 0.012, false, col)
 		k += step
-	TownKit._mi(m, self)
+	add_child(ground_paint(st))
 	if length > 2.4 and rng.randf() < 0.5:
 		var kinds := ["sedan", "sedan", "wagon", "pickup", "pickup"]
 		var car := TownKit.car(kinds[rng.randi() % kinds.size()], rng)
 		LookMask.tag(car)
 		car.scale = Vector3.ONE * BOAT_SCALE
 		var at := start + dir * 1.25
-		car.position = Vector3(at.x, ground_h(at.x, at.y), at.y)
-		car.rotation.y = atan2(-dir.x, -dir.y)   # nosed in toward the house
+		rest(car, at, atan2(-dir.x, -dir.y), Vector2(0.35, 0.7), 0.012)   # nosed in toward the house
 		add_child(car)
 
 

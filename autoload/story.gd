@@ -85,28 +85,28 @@ const SHOP := {
 	"joe_waiting": "Yeah he's still working on it, kid. Don't worry, he's not gonna stiff ya. It'll be ready soon.",
 	# the boat trailer (trailer goal): all placeholders
 	"trailer_choice": "Ask about a trailer",
-	"trailer_ask": "[Booker: you ask Bruce about a boat trailer, now that you've got a truck and nearly the money for a boat]",
-	"trailer_reply": "[Booker: Bruce has an old trailer frame out back, but it needs two tires and a hitch; he can weld it if you find them]",
+	"trailer_ask": "Hey Bruce, I think it's time I upgrade my boat situation. You have any leads on a trailer for the truck?",
+	"trailer_reply": "There's an old frame out back, I think... definitely needs tires. I can check the welds and shore it up for you. Oh, and a hitch. Needs a hitch!",
 	"weld_choice": "Weld the trailer",
-	"weld_ask": "[Booker: you bring Bruce the two tires and the hitch]",
-	"weld_reply": "[Booker: Bruce takes the money and says he'll weld it tonight, ready in the morning]",
-	"weld_broke": "[Booker: Bruce, you can't afford the welding yet]",
-	"weld_waiting": "[Booker: Bruce, the trailer isn't done yet, come back in the morning]",
+	"weld_ask": "Is this good enough for the trailer? The tires are...pretty bald.",
+	"weld_reply": "Ahh it'll be fine. It's just the trailer. It's not like it's carrying anything expensive. I'll leave it out front in the morning.",
+	"weld_broke": "I don't put on the welder's mask for free, kid. Come back.",
+	"weld_waiting": "Jeez kid, I'm workin' on it. Not as fast as I used to be, you know?",
 	# "Ask about the water" keeps up with the cleanup (Story.water_talk picks one).
 	# The first ask/reply are water_ask/water_reply above.
-	"water_ask_again": "[Booker: you ask Bruce about the water again (any later visit)]",
-	"water_again": "[Booker: Bruce, nothing has changed yet, the dam still isn't flowing]",
-	"water_dam": "[Booker: Bruce, the dam is running again, water's moving (barrel still out there)]",
-	"water_barrel": "[Booker: Bruce, the leaking barrel is gone (dam may or may not run yet)]",
-	"water_both": "[Booker: Bruce, dam flowing AND barrel gone, still needs treating for the mercury]",
-	"water_tip": "[Booker: Bruce reacts to the 'Gwam local's plant idea, no treatments done yet]",
-	"water_treating": "[Booker: Bruce, some treatments are in and the water's starting to clear]",
-	"water_clean": "[Booker: Bruce, the water is blue again (all cleanup done)]",
+	"water_ask_again": "How's the water looking today?",
+	"water_again": "Like iodine colored crap, why do you ask?",
+	"water_dam": "Seems a little less stagnant lately, I guess.",
+	"water_barrel": "Stinks a bit less. Think the bait is coming back on the north side.",
+	"water_both": "All things considered, pretty good. We need to do something about that mercury.",
+	"water_tip": "They said \"grow plants?\" As if it's that simple...Actually...It's not half bad of an idea...",
+	"water_treating": "Finally starting to clear up, looks like.",
+	"water_clean": "I'll tell you what, I've never seen it this clean in my lifetime.",
 	# Harry (the 'Gwam): once you've met him, Bruce and Harry swap stories about each other.
 	"harry_choice": "Ask about Harry",
-	"harry_ask": "[Booker: you ask Bruce if he knows Harry from the 'Gwam]",
+	"harry_ask": "Hey Bruce, you know Harry, over at Agawam?",
 	"harry_more": "Ask about Harry again",
-	"harry_done": "[Booker: Bruce after the story swap is over (he's out of stories)]",
+	"harry_done": "I think I've done enough proddin'. I forgot most of the good ones.",
 }
 
 ## Harry's boat rentals at the 'Gwam (his shop is GLEN below).
@@ -124,13 +124,13 @@ const RENT_PRICE := {&"jon": 18, &"canoe": 10}
 ## (a ticket at his lake: he won't rent to you, and you can't use the ramp, till it's paid).
 const TOW := {
 	"buy_choice": "Buy a jon boat",
-	"buy": "[Booker: Harry sells you one of his jon boats and loads it on your trailer]",
-	"buy_broke": "[Booker: Harry, you can't afford the jon boat yet]",
-	"buy_trailer": "[Booker: Harry, bring your trailer here (hitched to the truck) and he'll load the boat on it]",
+	"buy": "Great, you want someone to put that on your trailer for you? Maybe I can throw somebody in the parking lot a fiver...",
+	"buy_broke": "What's wrong, you broke? Come on now.",
+	"buy_trailer": "If you bring the trailer here, I'll get the boat on it. What are you gonna do without the trailer, drag it with a rope?",
 	"fine_choice": "Pay the parking ticket",
-	"fine_paid": "[Booker: Harry takes the money for your parking ticket and has a word about the ramp]",
-	"fine_broke": "[Booker: Harry, that's not enough to cover the ticket]",
-	"fine_block": "[Booker: Harry won't rent you a boat until your parking ticket is paid, or the environmental police will be on him too]",
+	"fine_paid": "Alright, watch yourself kid. They don't take kindly to repeat offenders, and I don't need them hanging around here all the time...",
+	"fine_broke": "The E-Po's don't accept old fishing line as payment, you know.",
+	"fine_block": "You still owe them on your ramp ticket, I can't rent you a boat. They'll be all over my ass!",
 }
 const JON_PRICE := 220
 ## The used bass boat on a trailer by Harry's shop, once the herring run's back: looking at it
@@ -165,24 +165,24 @@ const GLEN := {
 	"bye": "Have a good one!",
 	# the Bruce/Harry story swap (story mode; opens after Bruce's first Harry story)
 	"bruce_choice": "Ask about Bruce",
-	"bruce_ask": "[Booker: you tell Harry that Bruce told you a story about him]",
+	"bruce_ask": "Bruce told me a story about you...",
 	"bruce_more": "Tell Harry what Bruce said",
-	"bruce_done": "[Booker: Harry after the story swap is over]",
+	"bruce_done": "If I tell you any more stories about Ol' Bruce, you'll have to get a lawyer.",
 	# the herring run (the 'Gwam's quest): you've seen the choked ladder, then ask Harry
 	"ladder_choice": "Ask about the fish ladder",
-	"ladder_ask": "[Booker: you tell Harry the herring ladder at the dam is all clogged up]",
-	"ladder_reply": "[Booker: Harry remembers when the herring run was huge, and says someone ought to clear that ladder out]",
-	"ladder_open": "[Booker: Harry, while you're still working on the ladder]",
-	"ladder_thanks": "[Booker: Harry once the ladder is clear (the herring can get up again)]",
+	"ladder_ask": "Hey Harry, what's up with the fish ladder? It's all clogged up?",
+	"ladder_reply": "Boy, do I remember that herring run. Someone used to maintain it. Now, State says it belongs to the City. City says it belongs to the State. My old back says it's someone else's problem...",
+	"ladder_open": "Oh yeah...looks like someone's been poking at it. Still not clear though.",
+	"ladder_thanks": "Well well... someone took care of that fish ladder, I see? Maybe the damn herring can make it up there now.",
 	# the Grindle, once the ladder runs (one rung at a time, like Bruce's Bampy ladder)
 	"news_choice": "Any news?",
-	"grindle1": "[Booker: Harry tells you about the Grindle, an old monster bowfin nobody's seen since the herring stopped coming]",
-	"grindle2": "[Booker: Harry says the old-timers said the Grindle follows the herring way up Maple Springs Brook]",
+	"grindle1": "You know, back in the day, when the herring run was huge, people used to talk about something nasty, snapping them all up at the ladder. The Grindle. Some kind of eel thing. Crazy stuff.",
+	"grindle2": "Hey kid, I asked around, and the old timers told me that they used to watch that thing thrash its way up Maple Springs, chasing up schools of herring. But uh...most of those guys have caught one too many, if you know what I mean?",
 	# Long Pond, once the herring run's back
 	"lp_choice": "Ask about the bass boat",
 	"lp_ask": "[Booker: you ask Harry about the used bass boat out front]",
 	"lp_reply": "[Booker: Harry says she's too much boat for the 'Gwam, she belongs on Long Pond in Lakeville; his brother Ralph runs the shop by the ramp; watch out for the rocks]",
-	"grindle3": "[Booker: you caught a bowfin; Harry says the Grindle only rolls on still evenings, around sundown]",
+	"grindle3": "So... yup. Probably a huge as heck bowfin. They like it still, just when it gets dark.",
 }
 
 ## Long Pond's shop: Ralph, Harry's brother. Same counter as Harry's (ShopMenu._glen_choices),
@@ -228,12 +228,12 @@ const RALPH := {
 ## about Bruce, and so on. Each line is [who, line]. Bruce's go in his shop's talk, Harry's
 ## in Glen Charlie Baits'. All placeholders (sheet rows "Bruce & Harry").
 const HARRY_SWAP := [
-	["bruce", "[Booker: Bruce knows Harry. First story about Harry (how they know each other)]"],
-	["harry", "[Booker: Harry hears what Bruce said and tells one back about Bruce]"],
-	["bruce", "[Booker: Bruce answers Harry's story with another one about Harry]"],
-	["harry", "[Booker: Harry tops it with another Bruce story]"],
-	["bruce", "[Booker: Bruce's last story about Harry]"],
-	["harry", "[Booker: Harry's last story about Bruce (ends the swap)]"],
+	["bruce", "Oh yeah, Harry and I go way back. Been best friends since we were kids. Ask him about what happened with the owl..."],
+	["harry", "What the? Oh, yeah, we snuck out back to Copicut, before you could fish there. Drove a jeep right up on the beach. I cast out, and this owl swoops down and just, grabbed my bait. Had to cut the line. Ask him about the time he was the biggest fish..."],
+	["bruce", "Oh that one, huh? We were out fishin' with my son, and the little bastard whips back to cast and sets a treble hook into my arm. It was still early, so I had Harry cut it out with my pocketknife and we went back to fishing. He was puking over the side..."],
+	["harry", "I was seasick that day! He's a crazy bastard, that one. If we're talking saltwater, ask him about that time he almost sunk his son and my brother."],
+	["bruce", "He went there, didn't he? Look, I put the plug in the bait tank instead of the bilge, it's an honest mistake. We were only 10 minutes out when we had to go back and beach. No big deal. Ask him why we stopped going saltwater fishing."],
+	["harry", "Ask me why? That crazy son of a gun almost sunk us in Quicks Hole!"],
 ]
 
 ## Story spots: the first time you walk near one, a small italic thought.
@@ -256,7 +256,7 @@ const GOALS := {
 		"steps": [["find", "Find the truck"], ["parts", "Gather the parts"], ["joe", "Have Joe fix it"]]},
 	"gwam": {"label": "Get to the 'Gwam", "body": "Bruce mentioned he used to fish at \"The 'Gwam.\" There's a bus stop at the four corners where I could grab a ride.",
 		"steps": [["bus", "Take the bus"], ["fish", "Catch a fish at the 'Gwam"]]},
-	"trailer": {"label": "Get a boat trailer", "body": "[Booker: journal entry: you've got a truck and nearly enough for a jon boat of your own, but no way to haul it; ask Bruce]",
+	"trailer": {"label": "Get a boat trailer", "body": "I've got a truck and a good chunk of cash. I should buy a boat! Sound logic. I'll just need to find something to haul it with. I'll ask Bruce.",
 		"steps": [["parts", "Find the tires and a hitch"], ["weld", "Have Bruce weld it"], ["boat", "Buy a jon boat from Harry"], ["launch", "Back it down the ramp"]]},
 	"longpond": {"label": "Get to Long Pond", "body": "[Booker: journal entry: Harry told you about Long Pond in Lakeville, big water with rocks that eat props; it's up Route 18]",
 		"steps": [["go", "Ride or drive there"], ["launch", "Get a boat on the water"], ["fish", "Catch a fish at Long Pond"]]},
@@ -268,9 +268,9 @@ const GOALS := {
 		"steps": [["dig", "Fill 4 pails at Long Pond's clam beds"], ["spread", "Spread them along Turner's northeast shore"], ["settle", "Give them time to work"]]},
 	"hoax": {"label": "Was it a hoax?", "body": "There was some kind of rare box turtle found out here. Is that why they stopped development? Then why did they sell it to me?",
 		"steps": [["sign", "Read the research sign"], ["proof", "Find where it was staged"], ["bruce", "Show Bruce"]]},
-	"herring": {"label": "Fix the fish ladder", "body": "[Booker: journal entry: the herring ladder at the 'Gwam dam is choked; Harry says the run used to be huge]",
+	"herring": {"label": "Fix the fish ladder", "body": "I wonder if I could clear that fish ladder. If the herring run comes back, these bass will grow huge...",
 		"steps": [["junk", "Clear out the pools"], ["board", "Replace the broken baffle"], ["grate", "Clear the tunnel grate"]]},
-	"plants": {"label": "Grow some plants", "body": "[Booker: journal entry: try the 'Gwam local's idea, dig up some water plants there and plant them in Turner's muck]",
+	"plants": {"label": "Grow some plants", "body": "Someone at Agawam suggested planting some pickerelweed in Turner to help with the chemicals. I might be able to dig some up here.",
 		"steps": [["dig", "Dig up plants at the 'Gwam (shovel)"], ["plant", "Plant them in Turner's muck"], ["root", "Let them take root"]]},
 	"barrel": {"label": "Get rid of the barrel", "body": "There's a pretty big barrel leaking...something up on the northeast part of the pond. Probably Synergy...",
 		"steps": [["dig", "Dig it out (shovel)"], ["wrap", "Contain it (spill kit)"], ["move", "Cart it to the bait shop lot"], ["pickup", "Hazmat pickup (every 7th day)"]]},
@@ -286,9 +286,9 @@ const RUMORS := {
 	"bampy4": {"label": "His hours", "body": "Bruce showed me an old photo, apparently taken at dawn or dusk. He claims it's Bampy."},
 	"bampy5": {"label": "His dinner", "body": "I'll need shiners or a good lure to convince Bampy to bite."},
 	"bampy6": {"label": "Snapped lines", "body": "I'll need really heavy line if I want to catch that huge bass..."},
-	"grindle1": {"label": "The Grindle", "body": "[Booker: journal: Harry's story of the Grindle, a giant bowfin in the 'Gwam]"},
-	"grindle2": {"label": "Up the brook", "body": "[Booker: journal: the Grindle follows the herring up toward Maple Springs Brook]"},
-	"grindle3": {"label": "Still evenings", "body": "[Booker: journal: the Grindle only shows on still evenings around sundown]"},
+	"grindle1": {"label": "The Grindle", "body": "Harry told me about \"The Grindle?\" Some kind of monster eel fish? Maybe it's a bowfin..."},
+	"grindle2": {"label": "Up the brook", "body": "The Grindle thing might be following herring up Maple Springs Brook."},
+	"grindle3": {"label": "Still evenings", "body": "The Grindle might bite on a calm night at sundown."},
 	"milton1": {"label": "One Eyed Milton", "body": "[Booker: journal: Ralph's story of One Eyed Milton, the giant pickerel that took a guy's finger]"},
 	"milton2": {"label": "Up the Snake River", "body": "[Booker: journal: Milton lives up the Snake River marsh and hunts early in the morning]"},
 }
@@ -331,8 +331,8 @@ const FINDS := {
 	"photos": {"label": "Old photos", "body": "Found what looks like old family photos. It's a shame they cleared everyone out of here."},
 	"antique_lure": {"label": "Antique lure", "body": "Found an old lure in a cellar. Looks like someone carved it. Maybe it'll catch a lunker."},
 	"papers": {"label": "Filing box papers", "body": "Man, the City really screwed people on this deal. I'm surprised so many people took it. Synergy must have paid them off well."},
-	"hubcap": {"label": "Old hubcap", "body": "[Booker: you pick an old hubcap out of the weeds on the shoulder of Route 6]"},
-	"grindle": {"label": "The Grindle", "body": "[Booker: journal: you finally caught the Grindle]"},
+	"hubcap": {"label": "Old hubcap", "body": "Found a hubcap someone tossed into the woods. Somehow, I can tell it was in frustration..."},
+	"grindle": {"label": "The Grindle", "body": "Yup, definitely a bowfin. A huge one. Still don't know what the \"Grindle\" means."},
 	"milton": {"label": "One Eyed Milton", "body": "[Booker: journal: you finally caught One Eyed Milton, and you've still got all your fingers]"},
 	"hoax_proof": {"label": "Hoax proof", "body": "I found a bunch of reference photos and painting supplies. They were...painting regular box turtles. I can't believe that worked."},
 }
@@ -416,19 +416,19 @@ const THOUGHT_TEXT := {
 	"lot_shut": "[Booker: thought when the ramp lot's gates are shut for the night, with or without your truck inside]",
 	"old_ramp": "[Booker: thought on finding the old overgrown boat ramp by Hathaway Brook, the way in after hours]",
 	"ticket": "[Booker: thought on finding a parking ticket from the environmental police on your windshield]",
-	"ladder": "[Booker: thought on first seeing the 'Gwam herring ladder choked with junk]",
-	"herring_done": "[Booker: thought when the last of the ladder's cleared and the water runs through]",
-	"herring_spring": "[Booker: thought the first spring the herring pour into the dam basin]",
-	"herring_young": "[Booker: thought the first fall the baby herring drop back out and the bass blow up on them]",
+	"ladder": "The fish ladder. It's filled with a bunch of crap.",
+	"herring_done": "That should do it. Herring?! Nope, just a stick.",
+	"herring_spring": "Well now I feel accomplished, I guess. Hopefully good food for the bass.",
+	"herring_young": "Nice job, past me. The bass are going CRAZY!",
 	"clams": "[Booker: thought on first seeing the little clams all over the shallows at Long Pond]",
 	"acre_rock": "[Booker: thought when you finally find Acre Rock, just under the surface]",
 	"survey_all": "[Booker: thought when the last rock and clam bed are on the chart]",
 	"shells_dig": "[Booker: thought on filling the first pail of empty clam shells]",
 	"shells_spread": "[Booker: thought after spreading the last pail along Turner's shore]",
 	"shells_done": "[Booker: thought when the shells have worked and the water's a bit better]",
-	"plants_dig": "[Booker: thought on digging up the first clump of water plants at the 'Gwam]",
-	"plants_planted": "[Booker: thought after setting the last plants in Turner's muck]",
-	"plants_rooted": "[Booker: thought when the plants have taken root and are spreading]",
+	"plants_dig": "Yeah, this will do nicely.",
+	"plants_planted": "Well, let's see if this grows, or if the water just melts it...",
+	"plants_rooted": "I can't believe that worked. Score one for that guy.",
 }
 
 ## The 'Gwam's quest, the herring run (Booker 2026-12-21). The herring ladder at the dam is
@@ -786,7 +786,7 @@ func finish_goal(id: String, cue := true) -> void:
 	if pinned == id:
 		pinned = ""
 	if cue:
-		Sfx.play("rod_bail_close_01", 0.4)
+		Sfx.play("ui_journal_write_01", 0.45)
 	_after_goal(id)
 	changed.emit()
 
@@ -887,6 +887,7 @@ func add_find(id: String, cue := true) -> void:
 func _added(tab: String, id: String, cue: bool) -> void:
 	if cue:
 		unread = true
+		Sfx.play("ui_journal_write_01", 0.35)
 		entry_added.emit(tab, id)
 	changed.emit()
 
@@ -1141,6 +1142,7 @@ func jon_boat_ready() -> bool:
 ## Bruce's story about the U.S.S. Boat: the 'Gwam opens up, and the bus stop goes on the map.
 func on_asked_jon_boat() -> void:
 	set_flag("gwam_unlocked")
+	Sfx.play("ui_spot_found_01", 0.5, 0.0)
 	if not &"agawam_mill_pond" in GameState.unlocked_maps:
 		GameState.unlocked_maps.append(&"agawam_mill_pond")
 	open_goal("gwam")
@@ -1155,6 +1157,7 @@ func long_pond_ready() -> bool:
 func on_asked_long_pond() -> void:
 	tick_step("bassboat", "ask")
 	set_flag("longpond_unlocked")
+	Sfx.play("ui_spot_found_01", 0.5, 0.0)
 	if not LONG_POND in GameState.unlocked_maps:
 		GameState.unlocked_maps.append(LONG_POND)
 	open_goal("longpond")
@@ -1389,15 +1392,15 @@ static func is_route(id: StringName) -> bool:
 ## Booker's: ROUTE_TEXT.
 const ROUTE_LABELS := {"bait_stand": "Bait stand", "farm_stand": "Farm stand", "hitchhiker": "Talk", "find": "Pick up"}
 const ROUTE_TEXT := {
-	"hitch_hello": "[Booker: a hitchhiking angler by the road, rod in hand, says hi]",
-	"hitch_gift": "[Booker: the hitchhiker hands you a few nightcrawlers for the trouble]",
-	"bait_sign": "[Booker: the bait stand's hand-painted sign]",
-	"farm_sign": "[Booker: the farm stand's sign (apples, corn...)]",
-	"find_hubcap": "[Booker: you pick an old hubcap out of the weeds on the shoulder]",
-	"flat": "[Booker: thought when the tire blows]",
-	"flat_fixed": "[Booker: thought once the spare's on]",
-	"fog": "[Booker: thought as the fog rolls in on the drive]",
-	"rain": "[Booker: thought as it starts raining on the drive]",
+	"hitch_hello": "Hey! I didn't think anyone was going to stop!",
+	"hitch_gift": "Going fishing? I got some extra worms in it for ya' if I can hitch a ride.",
+	"bait_sign": "Graded Shiners $3 Half Dozen",
+	"farm_sign": "Fresh Fruit $2",
+	"find_hubcap": "It's from a 1997 Mercury Sable.",
+	"flat": "Oh dammit, was that me?! I blew a tire.",
+	"flat_fixed": "Finally. Let's go, we're burning daylight!",
+	"fog": "Looking pretty foggy. Should be good for the fish.",
+	"rain": "Hope I packed my raincoat.",
 }
 ## What can turn up on a drive, how likely, and when: [weight, seasons (empty = any)].
 const ROUTE_EVENTS := {

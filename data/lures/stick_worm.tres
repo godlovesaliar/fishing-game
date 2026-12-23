@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"stick_worm"
 display_name = "Stick Worm"
-description = "A plain soft stick, rigged wacky through the middle. It shimmies down slowly and bass can't leave it alone."
+description = "The wacky rig. Is green the color? Bass can't leave it alone."
 is_live_bait = false
 price = 6
 pack_count = 5

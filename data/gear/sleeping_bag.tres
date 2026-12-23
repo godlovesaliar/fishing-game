@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"sleeping_bag"
 display_name = "Sleeping Bag"
-description = "A warm bag. Sleep gives back about 40% more energy."
+description = "No more sleeping on the ground like a heathen! Add to your tent for a 40% boost."
 category = "camp"
 price = 25
 consumable = false

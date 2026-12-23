@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"weedless_spoon"
 display_name = "Weedless Spoon"
-description = "A wobbling gold spoon with a wire weed guard. Skitter it over the pads and through the grass for bass and pickerel."
+description = "It's got a weed guard, so rip it in and over grass and cover."
 is_live_bait = false
 price = 5
 pack_count = 1

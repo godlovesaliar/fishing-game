@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"chug_popper"
 display_name = "Chug Popper"
-description = "Topwater lure that spits and pops when twitched. Best at dawn and dusk when bass look up. Leave it still, then pop it."
+description = "Nothing beats seeing fish slam a topwater! Leave it still, then pop. Use it when the light is low and the bugs are out."
 price = 7
 pack_count = 1
 size = "small"

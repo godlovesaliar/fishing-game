@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"squarebill_crank"
 display_name = "Squarebill Crank"
-description = "Floats at rest, dives to about 2 m when reeled. Bounces off rocks like a fleeing crawfish. Treble hooks snag in weeds."
+description = "Pretending to be a crayfish works. It dives, it floats, it drives bass mad."
 price = 8
 pack_count = 1
 size = "small"

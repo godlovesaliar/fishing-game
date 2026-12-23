@@ -24,6 +24,11 @@ var _cur := {}              # {"spot": Vector3i} or {"line": index}
 var _marks: Control
 
 
+func _init() -> void:
+	open_sound = "ui_tackle_open"
+	close_sound = "ui_tackle_close"
+
+
 func title() -> String:
 	return "Tackle Box"
 
@@ -96,7 +101,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_echo() and dir == Vector2i.ZERO:
 		return
 	if dir != Vector2i.ZERO:
+		var was := _cur
 		_move(dir)
+		if _cur != was:
+			Sfx.play("ui_move_01", 0.25)
 		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("ui_accept"):
@@ -174,17 +182,22 @@ func _press() -> void:
 		var l: LureData = _spots.get(_cur.spot)
 		if l:
 			GameState.equip_lure(l.id)
+			Sfx.play("ui_equip_lure_01", 0.5)
 	else:
 		var line: Array = _note_lines[_cur.line]
 		match line[0]:
 			"rod":
 				GameState.equip_rod(line[1])
+				Sfx.play("ui_equip_rod_01", 0.5)
 			"leader":
 				GameState.use_leader = not GameState.use_leader
+				Sfx.play("ui_select_01", 0.35)
 			"retie":
 				GameState.retie()
+				Sfx.play("ui_equip_lure_01", 0.5)
 			"respool":
 				GameState.respool()
+				Sfx.play("ui_equip_lure_01", 0.5)
 	_update()
 
 

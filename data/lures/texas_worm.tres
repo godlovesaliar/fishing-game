@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"texas_worm"
 display_name = "Texas-Rig Worm"
-description = "Soft plastic worm with the hook point buried. Drag and hop it on the bottom through any cover. Slow and steady for sluggish fish."
+description = "Texas rig! Is purple the color? The hook is already set, so it's weedless."
 price = 5
 pack_count = 5
 size = "medium"

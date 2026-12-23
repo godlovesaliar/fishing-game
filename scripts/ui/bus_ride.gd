@@ -34,7 +34,10 @@ func _ready() -> void:
 	size = SCREEN
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	Sfx.play("motor_small_start_01", 0.4, 0.02)
+	if by_truck:
+		Sfx.play_any("truck_start", 0.45, 0.02)
+	else:
+		Sfx.play("bus_leave_01", 0.5, 0.02)
 
 
 func _process(dt: float) -> void:

@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = &"cook_kit"
 display_name = "Cook Kit"
-description = "A pan, a grate and a spatula. Cook the fish you keep over the fire to be well fed."
+description = "Cook your catch like a human. No, you can't dig a pit oven."
 category = "camp"
 price = 20
 consumable = false

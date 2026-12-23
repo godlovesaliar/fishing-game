@@ -12,6 +12,12 @@ var personal_best := false
 var legend := ""
 
 
+func _init() -> void:
+	open_sound = ""
+	close_sound = ""
+	own_clicks = true
+
+
 func title() -> String:
 	return "Nice catch!"
 
@@ -71,11 +77,13 @@ func _keep() -> void:
 		Story.on_bampy(true)
 		close()
 		return
+	Sfx.play("catch_keep_01", 0.6)
 	GameState.add_to_creel({"species": String(species.id), "weight": weight, "length": length, "lure": lure_name})
 	close()
 
 
 func _release() -> void:
+	Sfx.play("catch_release_01")
 	if _trophy():
 		Story.on_bampy(false)
 		close()

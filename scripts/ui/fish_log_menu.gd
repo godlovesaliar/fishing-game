@@ -67,16 +67,20 @@ func _build_pages(root: Control) -> void:
 	var right: Rect2 = pages[1]
 	Paper.page_title(root, right, map_data.display_name)
 	var i := 0
+	var two_cols := map_data.species.size() > 10   # a long list goes in two columns, or it runs into the notes below
+	var per_col := ceili(map_data.species.size() / 2.0) if two_cols else 99
 	for sp in map_data.species:
+		var row := i % per_col
+		var x := 104.0 * (i / per_col)
 		var caught := FishLog.caught_count(sp.id)
 		var seen := FishLog.is_seen(sp.id)
-		var y := Paper.rule_y(right, i)
-		Paper.panel(root, Rect2(right.position.x + 8, y - 10, 9, 9), Paper.outline(Paper.INK, 1, 1))
+		var y := Paper.rule_y(right, row)
+		Paper.panel(root, Rect2(right.position.x + 8 + x, y - 10, 9, 9), Paper.outline(Paper.INK, 1, 1))
 		if caught > 0:
-			Paper.on_line(root, right, i, 8, "x", 11, Paper.RED, true)
+			Paper.on_line(root, right, row, 8 + x, "x", 11, Paper.RED, true)
 		var name: String = sp.display_name if (caught > 0 or seen) else "???"
-		var b := Paper.journal_button(root, right, i, 22, 188, name, true, 9, Paper.INK if caught > 0 else Paper.INK_SOFT)
-		if caught > 0:
+		var b := Paper.journal_button(root, right, row, 22 + x, 88 if two_cols else 188, name, true, 9, Paper.INK if caught > 0 else Paper.INK_SOFT)
+		if caught > 0 and not two_cols:   # (the left page has the weight too)
 			var e: Dictionary = FishLog.entries[sp.id]
 			var w := Paper.text(b, Vector2(120, 0), _lb_oz(float(e.best_weight)), 8, Paper.INK_SOFT)
 			Paper._seat(w, Paper.STEP - 2, 8, false)

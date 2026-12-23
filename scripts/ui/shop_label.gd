@@ -7,6 +7,7 @@ extends Control
 const SIZES := {
 	"clam": Vector2i(224, 540), "blister": Vector2i(260, 500), "pouch": Vector2i(430, 370), "jigbag": Vector2i(390, 198),
 	"linebox": Vector2i(300, 356), "spool": Vector2i(320, 320), "cup": Vector2i(330, 155), "waterbag": Vector2i(204, 130),
+	"box": Vector2i(340, 180),
 }
 
 var res: Resource
@@ -208,7 +209,8 @@ func _draw() -> void:
 	var small := UiTheme.stamp_font()
 	var nm: String = res.get("display_name")
 	var count: int = res.get("pack_count") if res.get("pack_count") != null else 1
-	draw_rect(Rect2(Vector2.ZERO, size), _c("paper"))
+	if kind != "box":
+		draw_rect(Rect2(Vector2.ZERO, size), _c("paper"))
 	match kind:
 		"clam", "blister":
 			var head := 116.0 if kind == "clam" else 162.0
@@ -259,6 +261,12 @@ func _draw() -> void:
 			_logo(Vector2(w * 0.5, 38), Vector2(w - 50, 44))
 			_say(UiTheme.title_font(), nm, w * 0.5, 98, 40, w - 36, _c("ink"))
 			_say(UiTheme.title_font(), "%d" % count, w * 0.5, 138, 32, w, _c("ink"))
+		"box":
+			draw_rect(Rect2(6, 6, w - 12, h - 12), _c("ink"), false, 5)
+			draw_rect(Rect2(15, 15, w - 30, h - 30), _c("ink"), false, 2)
+			_logo(Vector2(w * 0.5, 42), Vector2(w - 60, 40))
+			_say(UiTheme.title_font(), nm, w * 0.5, 104, 62, w - 50, _c("ink"))
+			_say(UiTheme.title_font(), "%d" % count, w * 0.5, 152, 38, w, _c("ink"))
 		"waterbag":
 			_logo(Vector2(w * 0.5, 26), Vector2(w - 24, 30))
 			_say(UiTheme.title_font(), nm, w * 0.5, 74, 34, w - 20, _c("ink"))

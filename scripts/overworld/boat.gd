@@ -69,6 +69,7 @@ var sprite: Sprite2D
 var _wake: Array = []   # [pos, age]
 var skeg := false        # its prop hangs deep enough to hit the rocks under the surface
 var _hit_wait := 0.0
+var _bump_wait := 0.0    # until the next scrape or bump can sound
 ## It ran onto a rock at `at` (map tiles): `hard` when it was going fast enough to do damage.
 signal struck(at: Vector2, hard: bool)
 
@@ -191,6 +192,10 @@ func _move(dt: float) -> void:
 			var hard := absf(speed) > HIT_SPEED
 			speed *= 0.15 if hard else 0.6
 			struck.emit(r, hard)
+	_bump_wait = maxf(0.0, _bump_wait - dt)
+	if _bump_wait <= 0.0 and absf(speed) > 8.0 and not _hull_ok(next):
+		_bump_wait = 2.0
+		_bump_sound(next)
 	if _hull_ok(next):
 		position = next
 	elif not _slide(dir, dt):
@@ -205,6 +210,17 @@ func _move(dt: float) -> void:
 	while not _wake.is_empty() and _wake[0][1] > 1.2:
 		_wake.pop_front()
 	queue_redraw()
+
+
+## Ran into something at `p`: a knock against a dock, or the hull scraping the bottom or a rock.
+func _bump_sound(p: Vector2) -> void:
+	var dir := Vector2.from_angle(heading)
+	var vol := lerpf(0.3, 0.8, clampf(absf(speed) / 72.0, 0.0, 1.0))
+	for off in [dir * half_len, -dir * half_len, dir.orthogonal() * half_beam, -dir.orthogonal() * half_beam]:
+		if map.char_at(LakeMap.to_tile(p + off)) == "D":
+			Sfx.play("boat_bump_dock_01", vol)
+			return
+	Sfx.play("boat_aground_01", vol)
 
 
 func _hull_ok(p: Vector2, h: float = INF) -> bool:

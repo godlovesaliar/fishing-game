@@ -123,6 +123,8 @@ func tick(dt: float, b: Boat, held: bool) -> void:
 	var wet := hold > 0.5 and tip.y < water_y - 0.02
 	if wet != _wet:
 		_wet = wet
+		if wet and work > 0.3:
+			Sfx.play_any("paddle_canoe", 0.25 + 0.25 * b.stroke_power)
 		for p in ([_drops] if wet else [_drops, _ring]):
 			p.global_position = Vector3(tip.x, water_y + 0.03, tip.z)
 			p.restart()

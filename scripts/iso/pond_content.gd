@@ -46,7 +46,12 @@ func build(world: IsoWorld) -> void:
 			"jeep_sunk":
 				_place(jeep_model(true), p, a[0] if a.size() > 0 else 0.0, 0.0)
 			"spillway":
-				# intake (+X) faces the pond to the north, the open railing side the road
+				# intake (+X) faces the pond to the north, the open railing side the road (and
+				# beside the road, never under it with its railings standing up through the asphalt)
+				if map.path_at(p) == LakeMap.ON_ROAD:
+					while map.path_at(p) == LakeMap.ON_ROAD:
+						p.y -= 0.1
+					p.y -= 0.7
 				_place(_scene(SPILLWAY), p, PI / 2 + (a[0] if a.size() > 0 else 0.0), 0.04, true)
 			"caution_sign":
 				_place(_scene(SIGN), p, -PI / 2 + (a[0] if a.size() > 0 else 0.0), maxf(0.0, IsoWorld.ROAD_MIN_H - w.ground_h(p.x, p.y)), false, true)
@@ -64,7 +69,9 @@ func build(world: IsoWorld) -> void:
 			"riffle":
 				_riffle(p, a[0] if a.size() > 0 else 1.5)
 			"wheel_stop":
-				_place(_wheel_stop(), p, a[0] if a.size() > 0 else 0.0, 0.0)
+				var stop := _wheel_stop()
+				w.rest(stop, p, a[0] if a.size() > 0 else 0.0, Vector2(0.4, 0.05))
+				add_child(stop)
 			"mats":
 				if a.size() >= 2:
 					mat_areas.append(Rect2(p, Vector2(a[0], a[1]) - p))
@@ -363,8 +370,7 @@ func _clearing(c: Vector2, r: float) -> void:
 
 func _junk(kind: String, p: Vector2, yaw: float) -> void:
 	var root := Node3D.new()
-	root.position = Vector3(p.x, w.ground_h(p.x, p.y), p.y)
-	root.rotation.y = yaw
+	w.rest(root, p, yaw, Vector2(0.2, 0.15))
 	add_child(root)
 	root.set_meta("junk", kind)
 	junk_nodes["lj%d" % junk_nodes.size()] = root
@@ -483,7 +489,7 @@ func _shore_plants() -> void:
 	var stalk_col: Color = [Color(0.4, 0.55, 0.25), Color(0.3, 0.46, 0.2), Color(0.62, 0.52, 0.3), Color(0.55, 0.47, 0.33)][season]
 	# the same lake in the same season again: where every plant stood last time (Loading.cache)
 	var key := "%s:%d" % [w._map_key, season]
-	var kept: Dictionary = Loading.cache.get("shore:" + w._map_id(), {})
+	var kept: Dictionary = Loading.kept("shore:" + w._map_id())
 	if kept.get("key", "") == key:
 		var a: Array = kept.a
 		xs = a[0]; cs = a[1]; xh = a[2]; ch = a[3]; xk = a[4]; ck = a[5]; xl = a[6]; cl = a[7]; xf = a[8]; cf = a[9]
@@ -495,8 +501,8 @@ func _shore_plants() -> void:
 		_rng.seed = 1967
 		await _plant_shore(stalk_col, xs, cs, xh, ch, xk, ck, xl, cl, xf, cf)
 		_rng = rng_was
-		Loading.cache["shore:" + w._map_id()] = {"key": key,
-				"a": [xs, cs, xh, ch, xk, ck, xl, cl, xf, cf].duplicate(true)}
+		Loading.keep_put("shore:" + w._map_id(), {"key": key,
+				"a": [xs, cs, xh, ch, xk, ck, xl, cl, xf, cf].duplicate(true)})
 	for pair in [[stalk, xs, cs], [head, xh, ch], [spike, xk, ck], [leaf, xl, cl], [fern, xf, cf]]:
 		if not (pair[1] as Array).is_empty():
 			w._multimesh(pair[0], pair[1], pair[2])
@@ -601,9 +607,12 @@ func _deer_point(c: Vector2, r: float) -> void:
 	log_.mesh = cm
 	log_.material_override = w._mat(SeasonLook.snowed(w.pal, Color(0.36, 0.3, 0.22), 0.5))
 	var lp := c + Vector2(-r * 0.45, -r * 0.35)
-	log_.position = Vector3(lp.x, w.ground_h(lp.x, lp.y) + 0.06, lp.y)
-	log_.rotation = Vector3(0, 0.6, PI / 2)
-	add_child(log_)
+	log_.position.y = 0.06
+	log_.rotation.z = PI / 2
+	var lie := Node3D.new()
+	w.rest(lie, lp, 0.6, Vector2(0.4, 0.06))
+	lie.add_child(log_)
+	add_child(lie)
 	if GameState.finds.has("antler"):
 		return   # already picked up
 	var antler := Node3D.new()

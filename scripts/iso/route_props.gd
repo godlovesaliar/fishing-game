@@ -41,6 +41,7 @@ func _place(n: Node3D, p: Vector2, yaw: float) -> void:
 	n.position = Vector3(p.x, w.ground_h(p.x, p.y), p.y)
 	n.rotation.y = -yaw
 	add_child(n)
+	w.seat(n)   # (its far legs down to the ground on a slope)
 
 
 func _town_sign(p: Vector2, i: int, yaw := 0.0) -> void:

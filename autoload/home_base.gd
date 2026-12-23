@@ -146,7 +146,7 @@ func setup(m: LakeMap) -> void:
 				culvert_yaw = sp.args[0]
 	# the same lake as last time (a reload): the same stones and island ring (Loading.cache)
 	var key := hash([map.chars, map.spots, map.player_start])
-	var kept: Dictionary = Loading.cache.get("home_base:%d" % key, {})
+	var kept: Dictionary = Loading.kept("home_base:%d" % key)
 	if not kept.is_empty():
 		stones = kept.stones.duplicate(true)
 		premade_rings = kept.rings.duplicate()
@@ -155,7 +155,7 @@ func setup(m: LakeMap) -> void:
 	var got: Dictionary = await _stones_and_rings(map)
 	stones = got.stones
 	premade_rings = got.rings
-	Loading.cache["home_base:%d" % key] = {"stones": stones.duplicate(true), "rings": premade_rings.duplicate()}
+	Loading.keep_put("home_base:%d" % key, {"stones": stones.duplicate(true), "rings": premade_rings.duplicate()})
 	_roll_sticks()
 
 
@@ -163,11 +163,11 @@ func setup(m: LakeMap) -> void:
 ## (IsoWorld.prefetch), into Loading.cache for setup() to find.
 func prefetch(m: LakeMap) -> void:
 	var key := hash([m.chars, m.spots, m.player_start])
-	if Loading.cache.has("home_base:%d" % key):
+	if not Loading.kept("home_base:%d" % key).is_empty():
 		return
 	var got: Dictionary = await _stones_and_rings(m)
 	if not Loading.prefetch_stopped():
-		Loading.cache["home_base:%d" % key] = got
+		Loading.keep_put("home_base:%d" % key, got)
 
 
 func _stones_and_rings(m: LakeMap) -> Dictionary:
@@ -615,6 +615,7 @@ func act(target: Dictionary) -> String:
 				return "Pack full"
 			add("stones", int(s.n))
 			taken.append(target.id)
+			Sfx.play("gather_stones_01", 0.5)
 			Camp.acted.emit("pickup")
 			world_changed.emit()
 			return "Stones %d/%d" % [pack.stones, carry("stones")]
@@ -624,6 +625,7 @@ func act(target: Dictionary) -> String:
 				return "Pack full"
 			add("sticks", int(s.n))
 			sticks_taken.append(target.id)
+			Sfx.play("gather_sticks_01", 0.5)
 			Camp.acted.emit("pickup")
 			world_changed.emit()
 			return "Sticks %d/%d" % [pack.sticks, carry("sticks")]
@@ -632,6 +634,7 @@ func act(target: Dictionary) -> String:
 				return "Pack full"
 			add("logs", 1)
 			_drop_remove(target.id)
+			Sfx.play("gather_sticks_01", 0.5)
 			Camp.acted.emit("pickup")
 			world_changed.emit()
 			return "Logs %d/%d" % [pack.logs, carry("logs")]
@@ -716,6 +719,7 @@ func chop(at: Vector2, from := Vector2.INF) -> bool:
 	add("sticks", STICKS_PER_TREE)
 	WorldClock.advance(CHOP_MIN)
 	Camp.drain(5.0)
+	Sfx.play_any("chop_tree_fall", 0.6)
 	Camp.acted.emit("chop")
 	world_changed.emit()
 	return true
@@ -767,6 +771,7 @@ func dump() -> int:
 			dumped.append(String(h.id))
 	haul.clear()
 	if n > 0:
+		Sfx.play("dump_junk_01", 0.6)
 		Camp.acted.emit("pickup")
 		changed.emit()
 		world_changed.emit()

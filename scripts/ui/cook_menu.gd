@@ -121,9 +121,9 @@ func _lay_out() -> void:
 		_entries["sandwich"] = {"name": f.display_name, "sub": "x%d" % fs_n, "act": "eat", "alt": "", "ok": true, "alt_ok": false, "why": ""}
 	var bread := GameState.lure_count(&"bread")
 	if bread > 0 and DB.lure(&"bread"):
-		var loaf := PackView.fitted(ItemView.model_for(DB.lure(&"bread")), Vector3(0.2, 0.1, 0.1))
+		var loaf := PackView.fitted(BreadLoaf.make_open(), Vector3(0.30, 0.14, 0.26))
 		loaf.rotation.y = 0.3
-		view.lay("bread", loaf, Vector2(-0.4, 0.5), Vector2(0.13, 0.08))
+		view.lay("bread", loaf, Vector2(-0.41, 0.53), Vector2(0.17, 0.11))
 		_entries["bread"] = {"name": DB.lure(&"bread").display_name, "sub": "x%d" % bread, "act": "", "alt": "", "ok": false, "alt_ok": false,
 			"why": "Sandwich: %d bread" % Camp.SANDWICH_BREAD}
 	var lg := HomeBase.have("logs", tile)
@@ -214,7 +214,7 @@ func _move(dir: Vector2i) -> void:
 			best = key
 	if best != "":
 		_sel = best
-		Sfx.play("rod_bail_open_01", 0.2)
+		Sfx.play("ui_move_01", 0.25)
 	_update()
 
 
@@ -223,10 +223,14 @@ func _do(alt: bool) -> void:
 		return
 	var e: Dictionary = _entries[_sel]
 	var act: String = e.alt if alt else e.act
+	if act != "" and not (e.alt_ok if alt else e.ok):
+		Sfx.play("ui_deny_01", 0.35)
 	if act == "" or not (e.alt_ok if alt else e.ok):
 		return
+	var lit := _fire()
 	match act:
 		"cook":
+			Sfx.play_any("cook_sizzle", 0.5)
 			var i := int(_sel.trim_prefix("fish:"))
 			view.cook(_sel, _slot(mini(Camp.cooked.size(), 2), 2), func():
 				_say(Camp.cook(i))
@@ -244,6 +248,7 @@ func _do(alt: bool) -> void:
 					_relay())
 			_update()
 		"sandwich":
+			Sfx.play("ui_select_01", 0.35)
 			var i := int(_sel.trim_prefix("cooked:"))
 			view.sandwich(_sel, func():
 				_say(Camp.make_fish_sandwich(i))
@@ -251,16 +256,26 @@ func _do(alt: bool) -> void:
 			_update()
 		"log":
 			if (HomeBase.add_log(tile) if _fire() else HomeBase.light_with(tile, "logs")):
-				Sfx.play("rod_bail_close_01", 0.4)
+				_fire_sound(lit)
 				_relay()
 		"firestarter":
 			if HomeBase.light_with(tile, "firestarter"):
-				Sfx.play("rod_bail_close_01", 0.4)
+				_fire_sound(lit)
 				_relay()
 		"sticks":
 			if HomeBase.light_fire(tile):
-				Sfx.play("rod_bail_close_01", 0.4)
+				_fire_sound(lit)
 				_relay()
+
+
+## Wood on the fire, or the match that starts it.
+func _fire_sound(was_lit: bool) -> void:
+	if not was_lit:
+		Sfx.play("camp_fire_light_01", 0.5)
+	elif Sfx.has("camp_fire_build_01"):
+		Sfx.play_any("camp_fire_build", 0.5)
+	else:
+		Sfx.play("rod_bail_close_01", 0.4)
 
 
 func _say(text: String) -> void:
