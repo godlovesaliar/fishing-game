@@ -59,6 +59,8 @@ var tree_spots := {}
 var _registering := true
 var _clears: Array = []   # [center, radius]: no trees where the landmarks stand (Landmarks.clearings)
 var _felled := {}          # snapped spot -> true: trees cut down (HomeBase.felled)
+var _moved := {}           # spots cut in another season, already matched to a tree here
+var _open := {}            # tile -> true: cleared for good (HomeBase.cleared), brush and all
 
 
 func build(w: IsoWorld) -> void:
@@ -429,7 +431,7 @@ func nearest_tree(at: Vector2, reach: float) -> Vector2:
 		for dx in range(-r, r + 1):
 			for p: Vector2 in tree_spots.get(t0 + Vector2i(dx, dy), []):
 				var d := at.distance_to(p)
-				if d <= best_d and not _felled.has(_key(p)):
+				if d <= best_d and not _felled.has(_key(p)) and not _open.has(Vector2i(p.floor())):
 					best_d = d
 					best = p
 	return best
@@ -437,19 +439,53 @@ func nearest_tree(at: Vector2, reach: float) -> Vector2:
 
 ## Cuts trees down: every model of them (both levels of detail and the shadow) goes.
 func fell(spots: Array) -> void:
+	var moved: Array = []
 	for p in spots:
-		_felled[_key(Vector2(float(p[0]) if p is Array else p.x, float(p[1]) if p is Array else p.y))] = true
+		var at := Vector2(float(p[0]) if p is Array else p.x, float(p[1]) if p is Array else p.y)
+		var here: Array = tree_spots.get(Vector2i(at.floor()), [])
+		if here.any(func(q: Vector2) -> bool: return _key(q) == _key(at)):
+			_felled[_key(at)] = true
+		elif not _moved.has(_key(at)):
+			_moved[_key(at)] = true
+			moved.append(at)
+	# the woods are planted a little differently each season: a tree you cut in another
+	# season is the nearest one on its tile now
+	for at: Vector2 in moved:
+		var best := Vector2.INF
+		for q: Vector2 in tree_spots.get(Vector2i(at.floor()), []):
+			if not _felled.has(_key(q)) and at.distance_to(q) < at.distance_to(best):
+				best = q
+		if best != Vector2.INF:
+			_felled[_key(best)] = true
 	_hide_felled()
 
 
-func _hide_felled() -> void:
-	if _felled.is_empty():
+## Is a tree standing on this tile?
+func standing_on(t: Vector2i) -> bool:
+	return not _open.has(t) and tree_spots.get(t, []).any(func(q: Vector2) -> bool: return not _felled.has(_key(q)))
+
+
+## Clears tiles for good: whatever grows there goes, brush too.
+func clear_tiles(tiles: Array) -> void:
+	for t: Vector2i in tiles:
+		_open[t] = true
+	if not tiles.is_empty():
+		_hide_felled(tiles)
+
+
+## `near`: only the batches over these tiles need looking at (empty: all of them).
+func _hide_felled(near: Array = []) -> void:
+	if _felled.is_empty() and _open.is_empty():
 		return
 	for c in get_children():
 		if not c is MultiMeshInstance3D:
 			continue
 		var mm := (c as MultiMeshInstance3D).multimesh
+		var box := mm.custom_aabb
+		if not near.is_empty() and not near.any(func(t: Vector2i) -> bool: return box.has_point(Vector3(t.x + 0.5, 0.0, t.y + 0.5))):
+			continue
 		for i in mm.instance_count:
 			var x := mm.get_instance_transform(i)
-			if x.basis.x.length_squared() > 0.0 and _felled.has(_key(Vector2(x.origin.x, x.origin.z))):
+			if x.basis.x.length_squared() > 0.0 and (_felled.has(_key(Vector2(x.origin.x, x.origin.z)))
+					or _open.has(Vector2i(floori(x.origin.x), floori(x.origin.z)))):
 				mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ZERO), x.origin))

@@ -493,6 +493,13 @@ func wake_up() -> float:
 	return 2.2 + stand
 
 
+## Straight out of the sleeping pose (the shack: up and standing beside the cot).
+func cancel_sleep() -> void:
+	_queue.clear()
+	_action_t = 0.0
+	play("idle", 0.0)
+
+
 func busy() -> bool:
 	return _action_t > 0.0
 

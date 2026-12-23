@@ -135,6 +135,8 @@ func _stock_list() -> void:
 	for g in DB.by_price(DB.gear):
 		if g.story_only and (not Story.active() or (g.needs_flag != "" and not Story.flag(g.needs_flag))):
 			continue   # (the cleanup's tools: story mode, and some only once you need them)
+		if HomeBase.indoors() and g.id in HomeBase.LEVELS[HomeBase.INDOORS].gear:
+			continue   # (the shack's up: no use for another door)
 		var b: String = {"terminal": "Jigs & Plastics", "clothing": "Clothing", "tool": "Tools"}.get(g.category, "Camp & Food")
 		_list(by_bay, b, "gear", g, g.price, not g.consumable and g.max_owned == 1)
 	for f in DB.by_price(DB.food):

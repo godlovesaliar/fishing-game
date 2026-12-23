@@ -100,20 +100,22 @@ func prompts() -> Array:
 		Player.State.FLIGHT:
 			return []
 		Player.State.DRIVE:
-			return [["steer", "Steer"], ["throttle", "Gas / brake"], ["interact", "Get out"], ["pack", "Pack"]]
+			return [["steer", "Steer"], ["throttle", "Gas / brake"], ["interact", "Get out"], ["horn", "Horn"], ["pack", "Pack"]]
 		Player.State.BOAT:
-			var p := [["steer", "Steer"], ["throttle", "Throttle" if boat.motor else "Paddle"], ["cast", "Cast"]]
-			var bt: Dictionary = player.boat_action.call() if player.boat_action.is_valid() else {}
-			if not bt.is_empty():
-				p.append(["interact", String(bt.label)])
-			elif player.near_shore_from_boat():
-				p.append(["interact", "Step ashore"])
+			var out: bool = player.rod_out()
+			var p := [["cast", "Cast"]] if out else [["steer", "Steer"], ["throttle", "Throttle" if boat.motor else "Paddle"]]
+			var act: String = player.boat_hold_label()
+			var rod := "" if not GameState.has_rod() else "Stow rod" if out else "Rod out"
+			if act != "":
+				p.append(["interact", "Hold: " + act.to_lower() if rod != "" else act])
+			if rod != "":
+				p.append(["interact", rod])   # (shown only when the usual prompts are)
 			p.append(["tackle", "Tackle"])
 			p.append(["pack", "Pack"])
 			return p
-	var p2 := [["move", "Walk"], ["jog", "Jog"]]
+	var p2 := [["move", "Walk"], ["jog_rod" if player.rod_out() else "jog", "Sprint"]]
 	if GameState.has_rod() and player.carrying == "":
-		p2.append(["cast", "Cast"])
+		p2.append(["cast", "Cast"] if player.rod_out() or not GameInput.using_pad else ["swap_rod", "Rod out"])
 	if player.carrying == "canoe":
 		p2.append(["interact", "Put in" if player._launch_spot() != Vector2.INF else "Set down"])
 	elif player.pushing_cart():
@@ -136,9 +138,10 @@ func prompts() -> Array:
 		elif not t.is_empty():
 			p2.append(["interact", String(t.label)])
 		# (Square with nothing near still stows / takes out the rod: no prompt for it, Booker)
-	if GameState.wearing(&"rod_quiver") and GameState.owned_rods.size() > 1:
+	if player.rod_out() and GameState.wearing(&"rod_quiver") and GameState.rod_choices().size() > 1:
 		p2.append(["swap_rod", "Swap rod"])
 	p2.append(["tackle", "Tackle"])
 	p2.append(["pack", "Pack"])
-	p2.append(["camp", "Camp"])
+	if not (GameInput.using_pad and player.rod_out()):
+		p2.append(["camp", "Camp"])
 	return p2

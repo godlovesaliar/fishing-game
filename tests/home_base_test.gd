@@ -93,11 +93,15 @@ func _run() -> void:
 	hb.unload_at(site)
 	_expect(hb.pile.logs == 3 and hb.pack.logs == 0, "coming home, what you carry goes on the woodpile")
 	_expect(not hb.can_build(site), "a platform takes four logs")
-	hb.pile.logs = 24
+	hb.pile.logs = 28
 	hb.pile.sticks = 12
 	hb.pile.stones = 12
 	var mults: Array = [hb.sleep_mult(site)]
 	for lvl in 3:
+		if lvl == 1:
+			_expect(not hb.can_build(site), "the shack takes bought nails, tar paper and a door")
+			for g in hb.LEVELS[2].gear:
+				gs.gear[g] = 1
 		_expect(hb.build(site), "built the %s" % hb.LEVELS[lvl + 1].name)
 		mults.append(hb.sleep_mult(site))
 	_expect(hb.home_level == 3 and mults[3] > mults[2] and mults[2] > mults[1] and mults[1] > mults[0], "each stage rests you better (%s)" % [mults])

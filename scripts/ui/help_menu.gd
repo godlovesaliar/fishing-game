@@ -26,7 +26,14 @@ func title() -> String:
 	return "Paused"
 
 
+## How many lines each of the two columns of the button list takes.
+func _col_rows() -> int:
+	return ceili((_rows().size() - 1) / 2.0)
+
+
 func page_size() -> Vector2:
+	if page == "controls":   # (too many buttons for one column: two, and Back under them)
+		return Vector2(W * 2.0, RULE0 + (_col_rows() + 1) * STEP + 12.0)
 	return Vector2(W, RULE0 + (_rows().size() + (0 if page == "main" else 1) - 1) * STEP + 12.0)
 
 
@@ -46,21 +53,22 @@ func _rows() -> Array:
 	if page == "controls":
 		var out: Array = []
 		var rows := [
-			["Walk / jog", ["move", "jog"]],
+			["Walk / sprint", ["move", "jog"]],
 			["Camera", ["cam_left"]],
-			["Cast", ["cast"]],
-			["Reel", ["reel"]],
+			["Cast, reel (rod out)", ["cast"]],
+			["Drive (rod stowed)", ["throttle"]],
 			["Set the hook", ["hookset"]],
 			["Hold rod (fish on)", ["rod_hold"]],
 			["Drag - / +", ["drag_down", "drag_up"]],
-			["Boat, shop", ["interact"]],
+			["Boat, shop, stow rod", ["interact"]],
+			["Out of the boat", ["interact_hold"]],
 			["Tackle box", ["tackle"]],
 			["Pack", ["pack"]],
-			["Swap rod (quiver)", ["swap_rod"]],
+			["Rod out, swap rod", ["swap_rod"]],
 			["Journal", ["cancel"]],
 			["Map", ["map"]],
 			["Camp", ["camp"]],
-			["Pause", ["help"]],
+			["Truck horn", ["horn"]],
 		]
 		for r in rows:
 			var names: PackedStringArray = []
@@ -118,12 +126,14 @@ func build() -> void:
 	for i in rows.size():
 		var row: Array = rows[i]
 		if row[1] == null:   # a line of the controls list: the action, then its button
-			Paper.on_line(c, pg, first + i, 24, row[0], 8, Paper.INK)
-			var k := Paper.on_line(c, pg, first + i, 0, row[2], 8, Paper.INK, true)
+			var n := _col_rows()
+			var left := W * floorf(float(i) / n)
+			Paper.on_line(c, pg, first + i % n, left + 24, row[0], 8, Paper.INK)
+			var k := Paper.on_line(c, pg, first + i % n, 0, row[2], 8, Paper.INK, true)
 			k.add_theme_font_override("font", UiTheme.stamp_font())
-			k.position.x = W - 10 - k.get_minimum_size().x
+			k.position.x = left + W - 10 - k.get_minimum_size().x
 			continue
-		var b := Paper.journal_button(c, pg, first + i, 22, W - 30, row[0])
+		var b := Paper.journal_button(c, pg, first + (_col_rows() if page == "controls" else i), 22, W - 30, row[0])
 		if row.size() > 2 and String(row[2]) != "":
 			var v := Paper.text(b, Vector2.ZERO, String(row[2]), 8, Paper.INK_SOFT)
 			v.position = Vector2(b.size.x - 4 - v.get_minimum_size().x, 3)

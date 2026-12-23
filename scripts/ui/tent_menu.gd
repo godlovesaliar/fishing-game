@@ -1,6 +1,7 @@
 class_name TentMenu
 extends MenuBase
-## Your camp (Square by the tent, the rented tent, or your shack or cabin). A 3D scene
+## Your camp (Square by the tent or the rented tent; the shack has an inside of its own,
+## HomeInterior). A 3D scene
 ## looking in at the door (TentView): the bedroll inside, your pack in the corner, and
 ## a plan staked outside with the woodpile beside it.
 ##   Bedroll: Cross sleeps; Triangle turns the watch to when you'll wake (dawn, noon,
@@ -26,6 +27,7 @@ var view: TentView
 var _entries := {}           # key -> {name, sub, act, alt, ok, why}
 var _sel := "bed"
 var _wake := 0
+var _sure := false           # the shack: asked once already (home stays put from then on)
 var _note: Control
 var _note_n := 0
 var _marks: Control
@@ -51,10 +53,10 @@ func _layout() -> void:
 	_add_backdrop()
 
 
-## Where you are: at your home (shack or cabin, or the tent on its platform), in the
+## Where you are: at your home (the tent, on its platform or not yet), in the
 ## rented tent, or at your own tent.
 func _home_here() -> bool:
-	return GameState.at_home() and HomeBase.near_home(tile) and HomeBase.can_sleep_at(tile)
+	return GameState.at_home() and not HomeBase.indoors() and HomeBase.near_home(tile) and HomeBase.can_sleep_at(tile)
 
 
 func _rented() -> bool:
@@ -82,6 +84,7 @@ func _bag_place() -> String:
 
 func build() -> void:
 	close_sound = "camp_tent_zip"
+	_sure = false
 	# wake at the next of dawn / noon / dusk / night
 	var h := WorldClock.hour()
 	_wake = 0 if h >= 19.0 or h < 5.0 else (1 if h < 11.0 else (2 if h < 17.0 else 3))
@@ -130,9 +133,9 @@ func _lay_out() -> void:
 	else:
 		_entries["pack"] = {"name": "Pack", "sub": "", "act": "", "alt": "", "ok": false, "why": "Home" if _home_here() else ""}
 	# the plan outside, and the woodpile beside it (Turner Pond's home base)
-	if GameState.at_home() and shelter != "rented":
+	if GameState.at_home() and shelter != "rented" and HomeBase.can_move():
 		view.lay("plan", view.plan(), Vector3(1.35, 0.0, 0.25), Vector2(0.2, 0.16))
-		if not HomeBase.has_home() or (HomeBase.home_level == 0 and not HomeBase.near_home(tile, 1)):
+		if not HomeBase.has_home() or (not HomeBase.near_home(tile, 1)):
 			var can := Camp.has_camp() and Camp.near_camp(tile)
 			_entries["plan"] = {"name": "Home", "sub": "", "act": "home", "alt": "", "ok": can, "why": ""}
 		else:
@@ -144,7 +147,9 @@ func _lay_out() -> void:
 				for k in ["logs", "sticks", "stones"]:
 					if int(nl[k]) > 0:
 						cost.append("%s %d/%d" % [k.capitalize(), HomeBase.have(k, tile), int(nl[k])])
-				_entries["plan"] = {"name": String(nl.name), "sub": "   ".join(cost), "act": "build", "alt": "", "ok": HomeBase.can_build(tile), "why": ""}
+				for id in nl.get("gear", []):
+					cost.append("%s %d/1" % [DB.gear[id].display_name, 1 if GameState.has_gear(id) else 0])
+				_entries["plan"] = {"name": String(nl.name), "sub": "\n".join(cost), "act": "build", "alt": "", "ok": HomeBase.can_build(tile), "why": HomeBase.TEXT.stay_put if _sure else ""}
 		var lg := HomeBase.have("logs", tile)
 		var st := HomeBase.have("sticks", tile)
 		var sn := HomeBase.have("stones", tile)
@@ -167,7 +172,7 @@ func _act_label(act: String) -> String:
 		"lay_bag": return "lay out"
 		"roll_bag": return "take sleeping bag"
 		"home": return "make home"
-		"build": return "build"
+		"build": return "build here" if _sure else "build"
 	return ""
 
 
@@ -211,6 +216,9 @@ func _move(dir: Vector2i) -> void:
 			best = key
 	if best != "":
 		_sel = best
+		if _sure:
+			_sure = false
+			_lay_out()
 		Sfx.play("ui_move_01", 0.25)
 	_update()
 
@@ -260,7 +268,11 @@ func _do(alt: bool) -> void:
 			message.emit(HomeBase.TEXT.home)
 			_relay()
 		"build":
-			if HomeBase.build(tile):
+			if HomeBase.home_level + 1 == HomeBase.INDOORS and not _sure:
+				_sure = true   # (say so before it's for good; Cross again builds)
+				Sfx.play("ui_select_01", 0.35)
+				_relay()
+			elif HomeBase.build(tile):
 				if Camp.bag_at == "tent":
 					Camp.bag_at = "home"   # (what was the tent's is the home's now)
 				message.emit(HomeBase.TEXT.built)

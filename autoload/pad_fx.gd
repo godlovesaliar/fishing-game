@@ -116,6 +116,72 @@ func boat_feedback(throttle: float, speed_frac: float, on := true) -> void:
 		_dirty = true
 
 
+# ------------------------------------------------------------ casting
+# (the rumble half follows Options > Rumble; the trigger half needs a DualSense)
+
+const TOP_TICK := 0.07       # seconds the knock at full power lasts
+var _top_until := 0
+
+
+## Each frame R2 is held back for a cast: the trigger stiffens as the rod loads up
+## (power 0..1), with a faint tremble near the top.
+func cast_hold(power: float) -> void:
+	if not GameInput.using_pad:
+		return
+	var p := clampf(power, 0.0, 1.0)
+	if Time.get_ticks_msec() < _top_until:
+		rumble(0.55, 0.25, 0.08)
+	else:
+		rumble(0.03 + 0.14 * p * p, 0.05 * p, 0.08)
+	if has_dualsense():
+		ds.set_trigger_feedback(true, 1, 1 + int(round(p * 5.0)))
+		_dirty = true
+
+
+## The power bar just touched full: a knock, so you can feel the best moment to let go.
+func cast_top() -> void:
+	_top_until = Time.get_ticks_msec() + int(TOP_TICK * 1000.0)
+
+
+## R2 let go: the trigger goes slack at once.
+func cast_let_go() -> void:
+	if has_dualsense():
+		ds.set_trigger_off(true)
+		_dirty = true
+
+
+## The rod whips through and the lure leaves the tip: a kick, bigger for a bigger cast.
+func cast_whip(power: float) -> void:
+	if GameInput.using_pad:
+		var p := clampf(power, 0.0, 1.0)
+		rumble(0.35 + 0.4 * p, 0.15 + 0.45 * p, 0.11)
+
+
+## Each frame the lure is in the air: line peeling off the spool, fading as it slows.
+func cast_line_out(speed: float) -> void:
+	if GameInput.using_pad:
+		rumble(0.04 + 0.16 * clampf(speed, 0.0, 1.0), 0.0, 0.06)
+
+
+## The lure comes down: a soft plop for a light one, a thump for a heavy one. On dry
+## land, a dull knock.
+func cast_landing(weight_oz: float, water: bool) -> void:
+	if not GameInput.using_pad:
+		return
+	var w := clampf(weight_oz / 0.75, 0.0, 1.0)
+	if water:
+		rumble(0.2 + 0.2 * w, 0.2 + 0.5 * w, 0.1 + 0.08 * w)
+	else:
+		rumble(0.5, 0.1, 0.07)
+
+
+## The cast was called off.
+func cast_off() -> void:
+	cast_let_go()
+	if GameInput.using_pad:
+		stop_rumble()
+
+
 func end_fight() -> void:
 	_fight = false
 	stop_rumble()

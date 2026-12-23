@@ -43,7 +43,7 @@ func _ready() -> void:
 func _process(dt: float) -> void:
 	_t += dt
 	queue_redraw()
-	if _t > 0.6 and (Input.is_action_just_pressed("cast") or Input.is_action_just_pressed("help")):
+	if _t > 0.6 and (Input.is_action_just_pressed("confirm") or Input.is_action_just_pressed("help")):
 		_t = maxf(_t, TIME)
 		_hurry = true
 	if follow_load:

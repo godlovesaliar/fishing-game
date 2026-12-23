@@ -43,6 +43,7 @@ var _g := 0.0                # 0 the groundsheet .. 1 the angler, eased toward `
 var _from := Vector3.ZERO    # the gear camera, eased between slots
 var _at := Vector3.ZERO
 var _yaw := 0.0
+var _seat_back: Node3D       # in the truck: the bench seat's back (hidden in the Gear view)
 
 
 func _init() -> void:
@@ -91,7 +92,10 @@ func setup(px: Vector2) -> void:
 	for n in scn.find_children("*", "MeshInstance3D", true, false):
 		_parts[String(n.name)] = (n as MeshInstance3D).mesh
 	scn.free()
-	_vp.add_child(part("PK_Tarp"))
+	if GameState.player_ref and bool(GameState.player_ref.get("driving")):
+		_bench_seat()   # in the truck: laid out on the seat beside you
+	else:
+		_vp.add_child(part("PK_Tarp"))
 	var bag := Node3D.new()
 	bag.position = BAG_AT
 	bag.rotation.y = 0.06
@@ -124,6 +128,36 @@ func setup(px: Vector2) -> void:
 	_from = CAM_GEAR[slot][0]
 	_at = CAM_GEAR[slot][1]
 	_apply(0.0)
+
+
+## The truck's bench seat in place of the groundsheet: a gray vinyl cushion as big as the
+## sheet (its top at y 0, where things lie), piped edges, and the seat back behind.
+func _bench_seat() -> void:
+	var vinyl := StandardMaterial3D.new()
+	vinyl.albedo_color = Color("6d7178")
+	vinyl.roughness = 0.55
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color("3c3f45")
+	dark.roughness = 0.7
+	var box := func(size: Vector3, at: Vector3, m: Material, parent: Node3D) -> MeshInstance3D:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = size
+		mi.mesh = bm
+		mi.position = at
+		mi.material_override = m
+		parent.add_child(mi)
+		return mi
+	var seat := Node3D.new()
+	_vp.add_child(seat)
+	box.call(Vector3(1.6, 0.12, 1.05), Vector3(0.0, -0.06, -0.02), vinyl, seat)
+	for k in 5:   # stitched pleats across the cushion
+		box.call(Vector3(0.006, 0.003, 1.0), Vector3(-0.64 + k * 0.32, 0.0005, -0.02), dark, seat)
+	box.call(Vector3(1.62, 0.02, 0.02), Vector3(0.0, -0.005, 0.505), dark, seat)   # piping along the front edge
+	_seat_back = Node3D.new()
+	_vp.add_child(_seat_back)
+	box.call(Vector3(1.6, 0.55, 0.12), Vector3(0.0, 0.2, -0.62), vinyl, _seat_back).rotation.x = -0.12
+	box.call(Vector3(1.62, 0.02, 0.13), Vector3(0.0, 0.47, -0.65), dark, _seat_back)
 
 
 ## One of the built models, by its node name.
@@ -287,6 +321,8 @@ func _apply(dt: float) -> void:
 		h.position.y = lerpf(h.position.y, 0.022 + 0.005 * sin(_t * 3.0) if on else 0.0, k)
 		h.rotation.y = lerp_angle(h.rotation.y, sin(_t * 1.4) * 0.16 if on else 0.0, k)
 	_ring.visible = _things.has(selected) and _t > 0.7 and _g < 0.5
+	if _seat_back:
+		_seat_back.visible = _g < 0.3   # (out of the way of the angler in the Gear view)
 	if _ring.visible:
 		var th: Dictionary = _things[selected]
 		_ring.position = th.at + Vector3(0, 0.006, 0)

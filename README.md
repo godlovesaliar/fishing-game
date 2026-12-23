@@ -53,6 +53,8 @@ and light bar through a small native extension, `addons/dualsense_fx`:
   snap, and goes light while a fish jumps. A bite gives R2 a small tick.
 - **Light bar** sits on dark lake blue, glows yellow on a bite, and runs
   green to yellow to red with tension during a fight.
+- **Casting**: R2 stiffens as the cast loads up and goes slack as you let go; the
+  pad knocks at full power, kicks as the lure leaves, and thumps when it lands.
 - **Rumble** goes through the extension too, so the two don't fight over
   the controller.
 
@@ -70,11 +72,12 @@ prompts switch to whichever device you used last.
 |---|---|---|
 | Walk / steer boat | Left stick | WASD |
 | Aim cast | Left stick | Mouse |
-| Cast (hold to charge, release) | Cross | Hold LMB or Space |
+| Cast (rod out: hold to charge, release) | R2 | Hold LMB or Space |
 | Reel | R2 (analog) | LMB or Space |
 | Twitch, set the hook, lower rod on a jump | Cross or flick right stick | RMB or Shift |
 | Drag down / up | L1 / R1 | Q / E |
-| Board boat, bait shop, step ashore | Square | F |
+| Board boat, bait shop, rod out / stow | Square | F |
+| In the boat: step ashore, mark a rock | Hold Square | Hold F |
 | Tackle box | Triangle | Tab |
 | Fish log | Create | L |
 | Back, reel in, cut a snagged line | Circle | Esc |

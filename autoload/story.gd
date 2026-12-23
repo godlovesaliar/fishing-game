@@ -12,6 +12,7 @@ extends Node
 signal entry_added(tab: String, id: String)   # something new in the journal
 signal changed
 signal map_hint(pos: Vector2, label: String)
+signal map_unhint(label: String)   # take a hint pin back off the map (by its label)
 signal thought(text: String)   # a thought to show now (main.gd puts it on the HUD)   # pencil a rough mark on the paper map (tiles)
 
 const TABS := ["Goals", "Rumors", "Tips", "Finds"]
@@ -99,7 +100,7 @@ const SHOP := {
 	"water_dam": "Seems a little less stagnant lately, I guess.",
 	"water_barrel": "Stinks a bit less. Think the bait is coming back on the north side.",
 	"water_both": "All things considered, pretty good. We need to do something about that mercury.",
-	"water_tip": "They said \"grow plants?\" As if it's that simple...Actually...It's not half bad of an idea...",
+	"water_tip": "They said 'grow pickerelweed?' We already got pickerelweed! Oh... the white one? Yeah, that might actually work, you know...",
 	"water_treating": "Finally starting to clear up, looks like.",
 	"water_clean": "I'll tell you what, I've never seen it this clean in my lifetime.",
 	# Harry (the 'Gwam): once you've met him, Bruce and Harry swap stories about each other.
@@ -270,8 +271,8 @@ const GOALS := {
 		"steps": [["sign", "Read the research sign"], ["proof", "Find where it was staged"], ["bruce", "Show Bruce"]]},
 	"herring": {"label": "Fix the fish ladder", "body": "I wonder if I could clear that fish ladder. If the herring run comes back, these bass will grow huge...",
 		"steps": [["junk", "Clear out the pools"], ["board", "Replace the broken baffle"], ["grate", "Clear the tunnel grate"]]},
-	"plants": {"label": "Grow some plants", "body": "Someone at Agawam suggested planting some pickerelweed in Turner to help with the chemicals. I might be able to dig some up here.",
-		"steps": [["dig", "Dig up plants at the 'Gwam (shovel)"], ["plant", "Plant them in Turner's muck"], ["root", "Let them take root"]]},
+	"plants": {"label": "Grow some plants", "body": "Someone at Agawam suggested planting some pickerelweed in Turner to help with the chemicals. I might be able to dig some up here. The white ones.",
+		"steps": [["dig", "Dig 4 white pickerelweed (shovel)"], ["plant", "Plant them in the West pond"], ["root", "Wait 5 days for roots"]]},
 	"barrel": {"label": "Get rid of the barrel", "body": "There's a pretty big barrel leaking...something up on the northeast part of the pond. Probably Synergy...",
 		"steps": [["dig", "Dig it out (shovel)"], ["wrap", "Contain it (spill kit)"], ["move", "Cart it to the bait shop lot"], ["pickup", "Hazmat pickup (every 7th day)"]]},
 }
@@ -295,7 +296,7 @@ const RUMORS := {
 const BAMPY_RUNGS := ["bampy1", "bampy2", "bampy3", "bampy4", "bampy5", "bampy6"]
 
 const TIPS := {
-	"gwam_water": {"label": "A local's idea", "body": "Somebody fishing at Agawam suggested I try to grow some plants in the pond. It might help to clear up the water."},
+	"gwam_water": {"label": "A local's idea", "body": "Somebody fishing at Agawam suggested I try to grow some plants in the pond. Some white pickerelweed? Most of it is purple. It might help to clear up the water."},
 	"lp_shells": {"label": "Another local's idea", "body": "[Booker: journal: a guy fishing Long Pond says all those empty clam shells would sweeten the bad water at Turner]"},
 }
 
@@ -305,7 +306,7 @@ const ANGLERS := {
 		"hello": "Hey there, how's it going?",
 		"chat": "Pretty good. A few nice bass.",
 		"secret": ["Green is the color!", "Red is the color!", "Can't go wrong with a plastic worm.", "I'd be using shiners if they weren't so damn expensive.", "I don't know, might try some mumpers."],   # one picked at random
-		"tip": "Ahh you're the one that bought Turner? I've fished there before. The bottom's all muck. If you got some plants growing in there, I bet it would help.",
+		"tip": "Ahh you're the one that bought Turner? I've fished there before. The bottom's all muck. If you got some plants growing in there, I bet it would help. There's a patch of pickerelweed up north. The white one. Maybe try that?",
 		"tip_shells": "[Booker: a local at Long Pond says to haul some of these empty clam shells home and spread them where Turner's bad water comes in]",
 		"bye": "Good luck!",
 	},
@@ -426,9 +427,9 @@ const THOUGHT_TEXT := {
 	"shells_dig": "[Booker: thought on filling the first pail of empty clam shells]",
 	"shells_spread": "[Booker: thought after spreading the last pail along Turner's shore]",
 	"shells_done": "[Booker: thought when the shells have worked and the water's a bit better]",
-	"plants_dig": "Yeah, this will do nicely.",
-	"plants_planted": "Well, let's see if this grows, or if the water just melts it...",
-	"plants_rooted": "I can't believe that worked. Score one for that guy.",
+	"plants_dig": "Yeah, this will do nicely. Should probably get a few more...",
+	"plants_planted": "Well, let's see if this grows, or if the water just melts it... I'll give it a few days.",
+	"plants_rooted": "I can't believe that worked. Score one for the \"white pickerelweed\" guy.",
 }
 
 ## The 'Gwam's quest, the herring run (Booker 2026-12-21). The herring ladder at the dam is
@@ -468,9 +469,13 @@ const GRINDLE_HOURS := Vector2(17.5, 21.5) # still evenings, around sundown
 ## Turner's muck bottom. Dig clumps of pickerelweed out of the 'Gwam's shallows (shovel),
 ## carry them home, plant one in each bed along the West pond shallows, and once they've
 ## had ROOT_DAYS to take hold (not while the pond's frozen) it counts as one treatment.
-## Map tiles: patches at the 'Gwam, beds at Turner.
-const PLANT_PATCHES := {"pp0": Vector2(21.3, 214.5), "pp1": Vector2(25.3, 210.5), "pp2": Vector2(35.6, 214.5), "pp3": Vector2(41.6, 208.5)}
-const PLANT_PATCH_PIN := Vector2(30.0, 212.0)
+## Map tiles: patches at the 'Gwam, beds at Turner. The patches are up the north arm toward
+## the Maple Springs Brook inflow (Booker 2026-12-23: away from the ramp, so the quest has
+## you explore), each at the bank of a narrow channel: reachable on foot or from a boat.
+## One area pin only (_gwam_poll). Old saves keep the ids they've dug.
+const PLANT_PATCHES := {"pp0": Vector2(71.4, 23.5), "pp1": Vector2(79.5, 32.5), "pp2": Vector2(70.4, 47.5), "pp3": Vector2(82.4, 62.5)}
+const PLANT_PATCH_PIN := Vector2(76.0, 42.0)
+const PLANT_BOAT_REACH := 2.3   # (from the boat's middle: the bow's closer)
 const PLANT_BEDS := {"pb0": Vector2(30.5, 172.7), "pb1": Vector2(51.7, 173.5), "pb2": Vector2(44.7, 194.5), "pb3": Vector2(44.7, 205.5)}
 const PLANT_REACH := 1.7
 const ROOT_DAYS := 5
@@ -870,9 +875,7 @@ func learn_tip(id: String, cue := true) -> void:
 	tips[id] = {"state": "heard", "day": WorldClock.day}
 	_added("Tips", id, cue)
 	if id == "gwam_water":
-		open_goal("plants", cue)
-		if at_gwam():
-			map_hint.emit(PLANT_PATCH_PIN, "Plants")
+		open_goal("plants", cue)   # (_gwam_poll pins the area)
 	elif id == "lp_shells":
 		open_goal("shells", cue)
 
@@ -1814,6 +1817,16 @@ func is_acre(i: int) -> bool:
 
 ## What Square does in the boat (tiles, px/s): mark the nearest rock not yet on the chart.
 func boat_nearest(at: Vector2, speed: float) -> Dictionary:
+	if at_gwam() and goal_open("plants") and absf(speed) <= MARK_SPEED:
+		var pick := ""
+		var pick_d := PLANT_BOAT_REACH
+		for id in PLANT_PATCHES:
+			var d := at.distance_to(PLANT_PATCHES[id])
+			if not id in plants_dug and d <= pick_d:
+				pick_d = d
+				pick = id
+		if pick != "":
+			return {"kind": "plant_dig", "id": pick, "label": "Dig plants" if GameState.has_gear(&"shovel") else "Water plants", "pos": PLANT_PATCHES[pick]}
 	if not goal_open("survey") or GameState.map_id != LONG_POND or absf(speed) > MARK_SPEED:
 		return {}
 	var best := -1
@@ -2307,6 +2320,7 @@ func _plant_act(t: Dictionary) -> String:
 				return ""
 			cuttings -= 1
 			beds[id] = WorldClock.day
+			map_unhint.emit("Plant %d" % (PLANT_BEDS.keys().find(id) + 1))
 			WorldClock.advance(PLANT_SET_MIN)
 			Camp.drain(3.0)
 			Camp.acted.emit("pickup")
@@ -2327,15 +2341,36 @@ func bed_growth(id: String) -> float:
 	return clampf(float(WorldClock.day - int(beds[id])) / float(ROOT_DAYS), 0.0, 1.0)
 
 
+## The Turner beds still to plant while you're carrying plants: [[tile, pin label], ...].
+## Each bed has its own label: the map keeps one hint pin per label.
+func bed_pins() -> Array:
+	var out: Array = []
+	if not active() or not goal_open("plants") or cuttings <= 0:
+		return out
+	var k := 0
+	for id in PLANT_BEDS:
+		k += 1
+		if not beds.has(id):
+			out.append([PLANT_BEDS[id], "Plant %d" % k])
+	return out
+
+
+## Where an unplanted bed waits for its plant (StoryProps draws the muck there) once
+## you've started gathering.
+func bed_marked(id: String) -> bool:
+	return active() and goal_open("plants") and not beds.has(id) and (cuttings > 0 or not plants_dug.is_empty())
+
+
 ## At home: pin the beds the first time you bring plants back, and root the plants once
 ## the last bed has had its days (the pond not frozen).
 func _plants_tick() -> void:
 	if not goal_open("plants"):
 		return
-	if cuttings > 0 and not flag("bed_pins"):
-		set_flag("bed_pins")
-		for id in PLANT_BEDS:
-			map_hint.emit(PLANT_BEDS[id], "Plant")
+	if cuttings > 0 and not flag("bed_pins2"):
+		set_flag("bed_pins2")   # (once, for the toast; main.gd re-adds them on every load, bed_pins())
+		map_unhint.emit("Plant")   # (an older build's single pin)
+		for p in bed_pins():
+			map_hint.emit(p[0], p[1])
 	if not beds.is_empty() and not plants_rooted and _grow_day != WorldClock.day:
 		_grow_day = WorldClock.day
 		changed.emit()   # (the beds fill in a little each day: StoryProps redraws them)
@@ -2523,6 +2558,10 @@ func _gwam_poll() -> String:
 	if not flag("saw_ladder") and player_tile.distance_to(LADDER_AT) < LADDER_SEEN:
 		set_flag("saw_ladder")
 		think_once("ladder")
+	if goal_open("plants") and plants_dug.size() < PLANT_PATCHES.size() and not flag("plants_north_pin"):
+		set_flag("plants_north_pin")
+		map_unhint.emit("Plants")   # (the old pin down by the ramp, from before the patches moved)
+		map_hint.emit(PLANT_PATCH_PIN, "Pickerelweed")
 	var hs := herring_season()
 	if hs != "" and player_tile.distance_to(HERRING_SPOTS[0]) < 9.0:
 		think_once("herring_spring" if hs == "run" else "herring_young")

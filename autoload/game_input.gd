@@ -14,7 +14,11 @@ const BINDINGS := {
 	"move_right": [[KEY_D, KEY_RIGHT], [], [JOY_BUTTON_DPAD_RIGHT], [JOY_AXIS_LEFT_X, 1.0]],
 	"move_up": [[KEY_W, KEY_UP], [], [JOY_BUTTON_DPAD_UP], [JOY_AXIS_LEFT_Y, -1.0]],
 	"move_down": [[KEY_S, KEY_DOWN], [], [JOY_BUTTON_DPAD_DOWN], [JOY_AXIS_LEFT_Y, 1.0]],
-	"cast": [[KEY_SPACE], [MOUSE_BUTTON_LEFT], [JOY_BUTTON_A], []],
+	# Hold and release. On a pad it shares R2 with reeling and the throttle: with the rod
+	# out it casts, with it stowed it drives (see cast_pressed).
+	"cast": [[KEY_SPACE], [MOUSE_BUTTON_LEFT], [], [JOY_AXIS_TRIGGER_RIGHT, 1.0]],
+	# Yes / place it / next, outside the menus that use ui_accept.
+	"confirm": [[KEY_SPACE], [MOUSE_BUTTON_LEFT], [JOY_BUTTON_A], []],
 	"reel": [[KEY_SPACE], [MOUSE_BUTTON_LEFT], [], [JOY_AXIS_TRIGGER_RIGHT, 1.0]],
 	# Twitch while retrieving, set the hook on a bite, lower the rod on a jump.
 	"rod": [[KEY_SHIFT], [MOUSE_BUTTON_RIGHT], [JOY_BUTTON_A], []],
@@ -30,35 +34,38 @@ const BINDINGS := {
 	"help": [[KEY_F1, KEY_H], [], [JOY_BUTTON_START], []],
 	"map_center": [[KEY_V], [], [JOY_BUTTON_LEFT_STICK], []],   # inside the map: find yourself again
 	# Prototype comparison keys: the 3D look, and skipping ahead in time.
-	"cycle_look": [[KEY_C], [], [JOY_BUTTON_RIGHT_STICK], []],
+	"cycle_look": [[KEY_C], [], [], []],   # (not on the pad: R3 went off by accident mid-fight)
 	"time_skip": [[KEY_T], [], [], []],
-	# On foot with a quiver on: swap to your next rod.
+	# On foot: takes the rod out wherever you are (Square may have something else to do
+	# there). With it out: your next rod if you wear a quiver, else back on your back.
 	"swap_rod": [[KEY_R], [], [], [JOY_AXIS_TRIGGER_LEFT, 1.0]],
 	# Boat reverse on L2 (R2 is the throttle, shared with reeling).
 	"reverse": [[], [], [], [JOY_AXIS_TRIGGER_LEFT, 1.0]],
 	# Camp and bait: make camp, sleep, cook, dig, seine and trap.
 	# (Pads with no touchpad hold Select instead, see main.gd.)
 	"camp": [[KEY_K], [], [JOY_BUTTON_TOUCHPAD], []],
+	# The truck's horn (R3: it does nothing else there).
+	"horn": [[KEY_G], [], [JOY_BUTTON_RIGHT_STICK], []],
 	# Turn the 3D camera (right stick left / right on a pad).
 	"cam_left": [[KEY_Z], [], [], []],
 	"cam_right": [[KEY_X], [], [], []],
-	# Jog on foot: R2, the same trigger that drives the boat (and later vehicles).
-	"jog": [[KEY_SHIFT], [], [], [JOY_AXIS_TRIGGER_RIGHT, 1.0]],
+	# Sprint on foot, and so does R2 with the rod stowed (Player._sprinting). (Cross is also "rod", but only while a line is in the water.)
+	"jog": [[KEY_SHIFT], [], [JOY_BUTTON_A], []],
 }
 
 # PlayStation names. Godot reads buttons by position, so Cross is JOY_BUTTON_A,
 # Circle is B, Square is X, Triangle is Y, Create is BACK and Options is START.
 const PAD_NAMES := {
-	"cast": "Cross", "reel": "R2", "rod": "R-Stick", "rod_hold": "R-Stick", "drag_down": "L1", "drag_up": "R1",
-	"interact": "Square", "tackle": "Triangle", "pack": "L3", "swap_rod": "L2", "fish_log": "Circle", "map": "Create / Select", "cancel": "Circle", "help": "Options",
+	"cast": "R2", "confirm": "Cross", "reel": "R2", "rod": "R-Stick", "rod_hold": "R-Stick", "drag_down": "L1", "drag_up": "R1",
+	"interact": "Square", "interact_hold": "hold Square", "tackle": "Triangle", "pack": "L3", "swap_rod": "L2", "fish_log": "Circle", "map": "Create / Select", "cancel": "Circle", "help": "Options",
 	"move": "L-Stick", "aim": "L-Stick", "hookset": "Cross / R-Stick", "accept": "Cross",
-	"cycle_look": "R3", "time_skip": "T", "camp": "Touchpad / hold Select", "throttle": "R2", "reverse": "L2", "steer": "L-Stick", "jog": "R2", "cam_left": "R-Stick",
+	"horn": "R3", "cycle_look": "C", "time_skip": "T", "camp": "Touchpad / hold Select", "throttle": "R2", "reverse": "L2", "steer": "L-Stick", "jog": "R2 / Cross", "jog_rod": "Cross", "cam_left": "R-Stick",
 }
 const KBM_NAMES := {
-	"cast": "Hold LMB", "reel": "LMB", "rod": "RMB", "rod_hold": "Arrows", "drag_down": "Q", "drag_up": "E",
-	"interact": "F", "tackle": "Tab", "pack": "I", "swap_rod": "R", "fish_log": "L", "map": "M", "cancel": "Esc", "help": "F1",
+	"cast": "Hold LMB", "confirm": "LMB", "reel": "LMB", "rod": "RMB", "rod_hold": "Arrows", "drag_down": "Q", "drag_up": "E",
+	"interact": "F", "interact_hold": "hold F", "tackle": "Tab", "pack": "I", "swap_rod": "R", "fish_log": "L", "map": "M", "cancel": "Esc", "help": "F1",
 	"move": "WASD", "aim": "Mouse", "hookset": "RMB", "accept": "Enter",
-	"cycle_look": "C", "time_skip": "T", "camp": "K", "throttle": "W / S", "reverse": "S", "steer": "A / D", "jog": "Shift", "cam_left": "Wheel, Z / X",
+	"horn": "G", "cycle_look": "C", "time_skip": "T", "camp": "K", "throttle": "W / S", "reverse": "S", "steer": "A / D", "jog": "Shift", "jog_rod": "Shift", "cam_left": "Wheel, Z / X",
 }
 
 
@@ -194,6 +201,27 @@ func boat_input() -> Vector2:
 	if using_pad:
 		return Vector2(raw.x, Input.get_action_strength("reel") - Input.get_action_strength("reverse"))
 	return Vector2(raw.x, -raw.y)
+
+
+## R2 pulled at all (well before it counts as a press).
+func trigger_down() -> bool:
+	return Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) > 0.1
+
+
+## R2 pulled far enough to count as held.
+func trigger_held() -> bool:
+	return Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) > 0.25
+
+
+## A cast begins this frame. With the rod stowed R2 sprints or drives instead, so only
+## the keyboard and mouse can start one (and take the rod out as they do).
+func cast_pressed(stowed := false) -> bool:
+	return Input.is_action_just_pressed("cast") and not (stowed and trigger_down())
+
+
+## The cast is let go this frame.
+func cast_released() -> bool:
+	return Input.is_action_just_released("cast")
 
 
 func move_vector() -> Vector2:

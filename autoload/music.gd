@@ -64,9 +64,10 @@ const TRAVEL_TRACK := "res://assets/audio/music/travel.ogg"
 const TRAVEL_LEVEL := 0.5
 const TRAVEL_AFTER := 14.0   # seconds under way before it starts: a hop to the next spot isn't travel
 const TRAVEL_AFTER_ROAD := 4.0   # on the drive between lakes
+const TRAVEL_AFTER_WATER := 7.0  # in a boat, where the rod has to be put away first: that already says you're off
 const TRAVEL_GRACE := 8.0    # and stopped before it gives up (a turn, a stop sign)
 const TRAVEL_RESUME := 180.0 # off again within this: it picks up where it left off
-const AFTER_TRAVEL := 2.0    # quiet on arrival, before the lake's piece
+const AFTER_TRAVEL := 1.0    # quiet on arrival, before the lake's piece
 
 var _menu: AudioStreamPlayer
 var _lake: AudioStreamPlayer
@@ -76,6 +77,7 @@ var _radio: AudioStreamPlayer
 var _radio_on := false
 var _travel: AudioStreamPlayer
 var _travel_on := false
+var _angling := false
 var _travel_t := 0.0      # how long under way, or stopped, against the current state
 var _travel_pos := 0.0
 var _travel_left := -1.0e6   # when it last stopped, in seconds
@@ -220,8 +222,10 @@ func shop_leave() -> void:
 	_gap = maxf(_gap, FIRST_GAP)
 
 
-## Called every frame of play: is the boat or truck moving? fishing ends the song at once.
-func travel(moving: bool, dt: float, fishing := false) -> void:
+## Called every frame of play: is the boat or truck moving? fishing (casting, or the rod
+## out in a boat) ends the song and brings the lake's piece straight back.
+func travel(moving: bool, dt: float, fishing := false, on_water := false) -> void:
+	_angling = fishing
 	if fishing or _travel.stream == null or _mode != "game":
 		_travel_on = false
 		_travel_t = 0.0
@@ -230,12 +234,14 @@ func travel(moving: bool, dt: float, fishing := false) -> void:
 		_travel_t = 0.0
 		return
 	_travel_t += dt
-	if _travel_t >= (_travel_after() if moving else TRAVEL_GRACE):
+	if _travel_t >= (_travel_after(on_water) if moving else TRAVEL_GRACE):
 		_travel_on = moving
 		_travel_t = 0.0
 
 
-func _travel_after() -> float:
+func _travel_after(on_water: bool) -> float:
+	if on_water:
+		return TRAVEL_AFTER_WATER
 	return TRAVEL_AFTER if _lake_for(GameState.map_id) != &"" else TRAVEL_AFTER_ROAD
 
 
@@ -331,7 +337,7 @@ func _run_travel(want: bool, dt: float) -> void:
 		_travel_pos = _travel.get_playback_position()
 		_travel_left = now
 		_gap = AFTER_TRAVEL
-	_fade(_travel, TRAVEL_LEVEL if want else 0.0, dt * (1.0 if want else SLOW_FADE / FADE), false)
+	_fade(_travel, TRAVEL_LEVEL if want else 0.0, dt * (1.0 if want or _angling else SLOW_FADE / FADE), false)
 
 
 func _run_fight(on: bool, dt: float) -> void:

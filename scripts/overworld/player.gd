@@ -53,14 +53,21 @@ var _approach_t := 0.0
 var placing := false
 var jogging := false
 var _cast_armed := false
+var _still_pull := 0.0      # how long R2 has been held standing still with the rod stowed
+const PULL_HINT := 0.4
+## The frame Circle called off a cast, so the same press doesn't also open the journal.
+var cancelled_frame := -1
 ## The rod slung on the back (Square on foot, with nothing else to do there) or in
-## hand. Casting always takes it back out. The 3D angler follows this.
+## hand. R2 goes by it: with the rod out it casts and reels, stowed it sprints on foot and
+## is the throttle in a boat. Square takes it out or stows it, and L2 does on foot whatever
+## is nearby. (A mouse or keyboard cast takes it out by itself.) Getting in or out of a
+## boat stows it. The 3D angler follows this.
 var rod_stowed := true
 ## Chopping (a tree, the culvert jam) needs Square held: a tap there stows the rod as
 ## anywhere else, and holding HOLD_TO_CHOP seconds starts the swing. main.gd stops the
 ## chop if Square is let go before the tree comes down.
 const HOLD_TO_CHOP := 0.3
-const HOLD_KINDS := ["tree", "culvert", "dam_tree", "dam_log", "barrel_dig", "canoe_board"]
+const HOLD_KINDS := ["tree", "culvert", "dam_tree", "dam_log", "barrel_dig", "stump", "canoe_board"]
 ## Carrying something heavy (a portage with the canoe, or pushing the hand cart):
 ## slow going, no jogging, no casting. Square sets it down (or puts the canoe in the water).
 const CARRY_MULT := 0.6
@@ -134,26 +141,36 @@ func _physics_process(dt: float) -> void:
 				_hold_tick(dt)
 			elif placing:
 				pass
-			elif Input.is_action_just_pressed("cast") and _cast_armed:
+			elif GameInput.cast_pressed(not rod_out()) and _cast_armed:
 				_start_aim()
 			elif Input.is_action_just_pressed("interact"):
 				_interact()
 		State.BOAT:
-			var bi := GameInput.boat_input()
-			boat.drive_tank(dt, Vector2(bi.x, -bi.y))
-			PadFX.boat_feedback(bi.y, absf(boat.speed) / boat.max_speed, boat.motor)
-			if bi.length() > 0.2:
-				Camp.drain(Camp.DRAIN_BOAT * dt)
+			if rod_out():   # hands full: the boat drifts to a stop
+				boat.coast(dt)
+				PadFX.boat_feedback(0.0, 0.0, false)
+				if Input.is_action_just_pressed("reverse") or (not GameInput.using_pad \
+						and (Input.is_action_just_pressed("move_up") or Input.is_action_just_pressed("move_down"))):
+					toast.emit("Stow rod first")
+			else:
+				var bi := GameInput.boat_input()
+				boat.drive_tank(dt, Vector2(bi.x, -bi.y))
+				PadFX.boat_feedback(bi.y, absf(boat.speed) / boat.max_speed, boat.motor)
+				if bi.length() > 0.2:
+					Camp.drain(Camp.DRAIN_BOAT * dt)
+				_face(Vector2.from_angle(boat.heading))
 			position = boat.position
-			_face(Vector2.from_angle(boat.heading))
-			if Input.is_action_just_pressed("cast") and _cast_armed:
+			if _hold_t >= 0.0:
+				_boat_hold_tick(dt)
+			elif GameInput.cast_pressed(not rod_out()) and _cast_armed:
 				_start_aim()
 			elif Input.is_action_just_pressed("interact"):
-				var bt: Dictionary = boat_action.call() if boat_action.is_valid() else {}
-				if bt.is_empty():
-					_leave_boat()
+				if not GameState.has_rod():
+					_boat_act()
+				elif boat_hold_label() == "":
+					toggle_rod()
 				else:
-					world_do.call(bt)
+					_hold_t = 0.0   # a tap is still the rod, holding does what's there
 		State.DRIVE:
 			_drive_truck(dt)
 		State.AIM:
@@ -173,8 +190,9 @@ func _drive_truck(dt: float) -> void:
 	if _getting_out:
 		truck.brake(dt)
 		if absf(truck.speed) < 2.0:
-			get_out()
-			Sfx.play("truck_door_01", 0.6)
+			if get_out():
+				Sfx.play("truck_door_01", 0.6)
+				return   # (out the door: don't put you back in the seat below)
 	else:
 		truck.drive(dt, bi.y, bi.x)
 		if Input.is_action_just_pressed("interact"):
@@ -197,25 +215,52 @@ func get_in() -> void:
 
 
 ## Out the driver's door, the truck parked where it stopped.
-func get_out() -> void:
+## `force`: out whatever (the truck's going away): beside it even with no clear ground.
+func get_out(force := false) -> bool:
 	if truck == null or not driving:
-		return
+		return false
+	var door := truck.door_spot()
+	if door == Vector2.INF and force:
+		door = truck.position + Vector2.from_angle(truck.heading).orthogonal() * (Truck.HALF_W + 8.0)
+	if door == Vector2.INF:
+		_getting_out = false
+		toast.emit("No room to get out here")
+		return false
 	truck.speed = 0.0
 	driving = false
 	_getting_out = false
+	_cast_armed = false   # (still on the gas: that's not a cast)
 	state = State.WALK
-	position = truck.door_spot()
+	position = door
 	_face(position - truck.position)   # (away from the truck)
+	return true
+
+
+## Sprint: Cross or Shift any time, or R2 while the rod is stowed.
+func _sprinting() -> bool:
+	return Input.is_action_pressed("jog") or (not rod_out() and GameInput.trigger_held())
+
+
+## Pulling R2 on the spot with the rod stowed looks like trying to cast: say how to get it out.
+func _pull_hint(dt: float, still: bool) -> void:
+	if not still or rod_out() or not GameInput.trigger_held() or carrying != "" or placing or not GameState.has_rod():
+		_still_pull = 0.0
+		return
+	var before := _still_pull
+	_still_pull += dt
+	if before < PULL_HINT and _still_pull >= PULL_HINT:
+		toast.emit(GameInput.prompt([["swap_rod", "Rod out"]]))
 
 
 func _walk(dt: float) -> void:
 	var v := GameInput.move_vector()
+	_pull_hint(dt, v.length() <= 0.1)
 	if v.length() > 0.1:
 		_face(v)
 		var wm := ground_mult()
 		if carrying != "":
 			wm *= CARRY_MULT
-		jogging = carrying == "" and not wading() and Input.is_action_pressed("jog") and (Camp.energy > JOG_MIN_ENERGY or not Camp.enabled)
+		jogging = carrying == "" and not wading() and _sprinting() and (Camp.energy > JOG_MIN_ENERGY or not Camp.enabled)
 		var step := v.limit_length(1.0) * WALK_SPEED * wm * dt * (JOG_MULT if jogging else 1.0)
 		Camp.drain(Camp.DRAIN_WALK * dt / wm * (JOG_DRAIN if jogging else 1.0))   # rough ground is harder going
 		if _feet_ok(position + Vector2(step.x, 0)):
@@ -299,6 +344,8 @@ func _walk_to(dt: float) -> void:
 
 
 func _feet_ok(p: Vector2) -> bool:
+	if truck and not driving and truck.blocks(p + Vector2(0, 2), 3.0) and not truck.blocks(position + Vector2(0, 2), 3.0):
+		return false   # (the truck's solid; if you're somehow inside it, you can always walk out)
 	for off in [Vector2(-4, 0), Vector2(4, 0), Vector2(-4, 4), Vector2(4, 4)]:
 		if not map.is_walkable_at(p + off) and not _can_wade(LakeMap.to_tile(p + off)):
 			return false
@@ -372,12 +419,16 @@ func _aim(dt: float) -> void:
 	if power >= 1.0:
 		power = 1.0
 		_power_dir = -1.0
+		PadFX.cast_top()
 	elif power <= 0.0:
 		power = 0.0
 		_power_dir = 1.0
-	if Input.is_action_just_released("cast"):
+	PadFX.cast_hold(power)
+	if GameInput.cast_released():
 		_release_cast()
 	elif Input.is_action_just_pressed("cancel"):
+		cancelled_frame = Engine.get_process_frames()
+		PadFX.cast_off()
 		state = State.BOAT if in_boat else State.WALK
 
 
@@ -391,6 +442,7 @@ func _release_cast() -> void:
 	_flight_from = position + Vector2(0, -8)
 	_flight_to = position + aim_dir * cast_distance(power)
 	_flight_t = 0.0
+	PadFX.cast_let_go()
 	_release_wait = RELEASE_WAIT_MAX if release_gate.is_valid() else 0.0
 	state = State.FLIGHT
 	Camp.drain(Camp.DRAIN_CAST)
@@ -410,13 +462,17 @@ func _flight(dt: float) -> void:
 		if _release_wait > 0.0 and not release_gate.call():
 			return
 		_release_wait = 0.0
+	if _flight_t == 0.0:
+		PadFX.cast_whip(power)   # (the lure leaves the rod tip)
 	_flight_t += dt
 	if _flight_t >= (FLIGHT_CUT if cut_to_side and map.is_water(LakeMap.to_tile(_flight_to)) else FLIGHT_TIME):
 		state = State.BOAT if in_boat else State.WALK
 		var tile := LakeMap.to_tile(_flight_to)
 		if map.is_water(tile):
 			cast_landed.emit(position, _flight_to, in_boat)
-		elif map.char_at(tile) == "T":
+			return
+		PadFX.cast_landing(GameState.lure().weight_oz, false)
+		if map.char_at(tile) == "T":
 			toast.emit("Snagged a tree branch... it popped free. Try again!")
 		elif map.char_at(tile) == "D":
 			toast.emit("Clunk. That landed on the dock.")
@@ -484,11 +540,46 @@ func _story_first() -> bool:
 	return false
 
 
+## The rod is in hand (with no rod at all, your hands are free).
+func rod_out() -> bool:
+	return not rod_stowed and GameState.has_rod()
+
+
+## What holding Square does in the boat (a tap is always the rod), or "" when there's
+## nothing here to do.
+func boat_hold_label() -> String:
+	var bt: Dictionary = boat_action.call() if boat_action.is_valid() else {}
+	if not bt.is_empty():
+		return String(bt.label)
+	return "Step ashore" if near_shore_from_boat() else ""
+
+
+func _boat_act() -> void:
+	var bt: Dictionary = boat_action.call() if boat_action.is_valid() else {}
+	if bt.is_empty():
+		_leave_boat()
+	else:
+		world_do.call(bt)
+
+
+## Square went down in the boat by the shore (or something to do): tap or hold?
+func _boat_hold_tick(dt: float) -> void:
+	if not Input.is_action_pressed("interact"):
+		_hold_t = -1.0
+		toggle_rod()
+		return
+	_hold_t += dt
+	if _hold_t >= HOLD_TO_CHOP:
+		_hold_t = -1.0
+		_boat_act()   # (still held as you step off: boarding or lifting the canoe needs a fresh press)
+
+
 ## Square with nothing else to do: rod on the back, or back in hand.
 func toggle_rod() -> void:
 	if not GameState.has_rod():
 		return
 	rod_stowed = not rod_stowed
+	_cast_armed = false   # (R2 may still be down from driving: a cast needs a fresh pull)
 	Sfx.play("ui_equip_rod_01", 0.5)
 
 
@@ -544,6 +635,8 @@ func _hold_tick(dt: float) -> void:
 func _board() -> void:
 	_step_aboard_sound()
 	in_boat = true
+	rod_stowed = true
+	_cast_armed = false
 	state = State.BOAT
 	position = boat.position
 	toast.emit("Aboard the %s. Steer with %s." % [boat.display_name, GameInput.name_of("move")])
@@ -642,6 +735,8 @@ func _leave_boat() -> void:
 	else:
 		Sfx.play("boat_disembark_01", 0.6)
 	in_boat = false
+	rod_stowed = true
+	_cast_armed = false   # (still on the throttle: that's not a cast)
 	state = State.WALK
 	position = best
 

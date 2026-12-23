@@ -55,7 +55,7 @@ func _ready() -> void:
 	_prompts.size = SCREEN
 	_prompts.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_prompts.draw.connect(func():
-		var pairs := [["cast", "next"], ["help", "skip"]]
+		var pairs := [["confirm", "next"], ["help", "skip"]]
 		var w := Gauges.prompt_row_width(pairs)
 		Gauges.prompt_row(_prompts, Vector2(470.0 - w, 262.0), pairs, 0.7))
 	add_child(_prompts)
@@ -97,7 +97,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("help") or event.is_action_pressed("ui_cancel"):
 		skip()
-	elif event.is_action_pressed("cast") or event.is_action_pressed("ui_accept"):
+	elif event.is_action_pressed("confirm") or event.is_action_pressed("ui_accept"):
 		next()
 	else:
 		return

@@ -179,6 +179,8 @@ func _own_world() -> void:
 # ------------------------------------------------------------ the world around
 
 func _hide_world() -> void:
+	if _done:
+		return   # (closed before a deferred _rehide got here: what's just been built stays in view)
 	_hidden.clear()
 	if world.player_model:
 		world.player_model.visible = false

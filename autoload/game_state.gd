@@ -44,6 +44,8 @@ var arrive_at := ""
 ## The story's spot only: Free Fish keeps the one it loaded. main.gd sets player_ref.
 var saved_spot: Dictionary = {}
 var player_ref: Node2D
+## In your shack or cabin (main.gd's HomeInterior): saved, so a load puts you back inside.
+var inside := false
 const HOME_MAP := &"turner_pond"
 const BUS_FARE := 5
 const CREEL_LIMIT := 8
@@ -190,12 +192,12 @@ func give_rod(id: StringName) -> void:
 
 
 ## The rods you can pick up now: what you own, except that Free Fish puts story-only
-## rods away and lends you its default rods.
+## rods away and lends you its default rods. Rods hung on the pegs at home stay there.
 func rod_choices() -> Array[StringName]:
 	var out: Array[StringName] = []
 	for id in owned_rods:
 		var r := DB.rod(id)
-		if r and not (free_fish and r.story_only):
+		if r and not (free_fish and r.story_only) and (free_fish or not HomeBase.room.is_hung(id)):
 			out.append(id)
 	if free_fish:
 		for id in FREE_FISH_RODS:
@@ -596,7 +598,7 @@ func _spot_now() -> Dictionary:
 		return saved_spot
 	var p = player_ref
 	var d := {"map": String(map_id), "x": p.position.x, "y": p.position.y,
-		"in_boat": bool(p.in_boat), "carry_canoe": p.carrying == "canoe", "rental": has_rental()}
+		"in_boat": bool(p.in_boat), "carry_canoe": p.carrying == "canoe", "rental": has_rental(), "inside": inside}
 	var b = p.boat
 	if b and is_instance_valid(b) and b.position.x > -1000.0:   # (off the map: the truck bed, or no boat today)
 		d["boat"] = [b.position.x, b.position.y, b.heading, bool(b.ashore or b.carried), String(b.kind)]

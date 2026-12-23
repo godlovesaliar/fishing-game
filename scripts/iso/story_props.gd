@@ -515,6 +515,8 @@ func _trash_barrel(p: Vector2) -> void:
 # ------------------------------------------------------------ water plants (treatment 1)
 
 ## The 'Gwam's pickerelweed patches in the shallows, till you dig them up (story mode).
+## The quest's are a white-flowered kind, taller and fuller than the purple scenery clumps
+## (PondContent), so a white spike always means "dig this" (Booker 2026-12-23).
 func _plant_patches() -> void:
 	if not Story.active():
 		return
@@ -522,13 +524,16 @@ func _plant_patches() -> void:
 		if id in Story.plants_dug:
 			continue
 		var at: Vector2 = Story.PLANT_PATCHES[id]
-		for k in 3:   # a thick stand: a big clump with two smaller ones off it
-			var off := Vector2(cos(k * 2.1 + 0.4), sin(k * 2.1 + 0.4)) * (0.0 if k == 0 else 0.28)
-			_clump(at + off, 1.0 if k == 0 else 0.7, hash(id) + k)
+		for k in 5:   # a thick stand: one tall clump with a ring of smaller ones round it
+			var off := Vector2(cos(k * 1.6 + 0.4), sin(k * 1.6 + 0.4)) * (0.0 if k == 0 else 0.3 + 0.06 * (k % 2))
+			_clump(at + off, 1.6 if k == 0 else 1.15, hash(id) + k)
 
 
 ## Turner's beds: small once planted, filling in over the days, spreading once rooted.
 func _plant_beds() -> void:
+	for id in Story.PLANT_BEDS:
+		if Story.bed_marked(id):
+			_bed_marker(Story.PLANT_BEDS[id], hash(id))
 	for id in Story.beds:
 		var at: Vector2 = Story.PLANT_BEDS.get(id, Vector2.INF)
 		if at == Vector2.INF:
@@ -539,6 +544,31 @@ func _plant_beds() -> void:
 			for k in 3:
 				var off := Vector2(cos(k * 2.3 + 1.0), sin(k * 2.3 + 1.0)) * 0.34
 				_clump(at + off, 0.65, hash(id) + k + 1)
+
+
+## A bed waiting for its plant: a dark patch of muck at the waterline with a faint white
+## outline of the plant over it, so you can tell from the shore where they go.
+func _bed_marker(p: Vector2, seed_n: int) -> void:
+	var muck := _mesh(_cyl(0.42, 0.02, 14), _float(p, 0.012), Vector3.ZERO, Color(0.16, 0.11, 0.07))
+	muck.scale = Vector3(1.0, 1.0, 0.8)
+	var ring := _mesh(_cyl(0.46, 0.012, 14), _float(p, 0.006), Vector3.ZERO, Color(0.27, 0.2, 0.12))
+	ring.scale = Vector3(1.0, 1.0, 0.8)
+	var before := get_child_count()
+	_clump(p, 0.75, seed_n)
+	for i in range(before, get_child_count()):
+		_ghost(get_child(i))
+
+
+## Makes a built model a faint see-through white (the bed marker's outline).
+func _ghost(n: Node) -> void:
+	if n is MeshInstance3D:
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.95, 0.97, 0.95, 0.3)
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		(n as MeshInstance3D).material_override = m
+	for ch in n.get_children():
+		_ghost(ch)
 
 
 ## Long Pond's marked rocks: a white can buoy with the orange bands and diamond of a state
@@ -595,8 +625,10 @@ func _shell_beds() -> void:
 				Color(0.86, 0.8, 0.66).lerp(Color(0.97, 0.96, 0.92), rng.randf()))
 
 
-## A clump of pickerelweed standing out of the water: stalks with long heart-ish leaves,
-## purple flower spikes in summer, brown and flattened in winter.
+## A clump of white pickerelweed standing out of the water (the quest's kind, here and in
+## Turner's beds): stalks with long heart-ish leaves and upright white flower spikes well
+## above them, short and green-white in spring, full in summer, cream in fall, dry pale
+## tips on brown flattened stalks in winter.
 func _clump(p: Vector2, size: float, seed_n: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_n
@@ -622,12 +654,21 @@ func _clump(p: Vector2, size: float, seed_n: int) -> void:
 		var tip := Vector3(sin(a) * lean * hgt, hgt, cos(a) * lean * hgt)
 		var lf := _mesh(leaf, tip + Vector3(0, 0.02, 0), Vector3(0.9 + rng.randf() * 0.3, a, 0), green.lightened(rng.randf() * 0.12), n)
 		lf.scale = Vector3(1.0, 1.0, 1.9)
-	if season == 1:
-		for k in 2:
-			var sp := CylinderMesh.new()
-			sp.top_radius = 0.008
-			sp.bottom_radius = 0.022
-			sp.height = 0.12
-			sp.radial_segments = 5
-			sp.rings = 1
-			_mesh(sp, Vector3(rng.randf_range(-0.05, 0.05), 0.4, rng.randf_range(-0.05, 0.05)), Vector3.ZERO, Color(0.45, 0.3, 0.65), n)
+	var white: Color = [Color(0.86, 0.92, 0.8), Color(0.97, 0.97, 0.95), Color(0.92, 0.88, 0.74), Color(0.72, 0.66, 0.55)][season]
+	var spike_h: float = [0.12, 0.2, 0.17, 0.1][season]
+	for k in 4:
+		var sp := CylinderMesh.new()
+		sp.top_radius = 0.01
+		sp.bottom_radius = 0.026
+		sp.height = spike_h
+		sp.radial_segments = 6
+		sp.rings = 1
+		var base := Vector3(rng.randf_range(-0.07, 0.07), 0.0, rng.randf_range(-0.07, 0.07))
+		var top := 0.44 + rng.randf() * 0.08 if season != 3 else 0.24
+		_mesh(_cyl(0.007, top, 4), base + Vector3(0, top * 0.5, 0), Vector3.ZERO, green.darkened(0.15), n)   # (the flower stalk, up past the leaves)
+		var fl := _mesh(sp, base + Vector3(0, top + spike_h * 0.5, 0), Vector3.ZERO, white, n)
+		if season != 3:
+			var fm := fl.material_override as StandardMaterial3D
+			fm.emission_enabled = true   # (a touch of glow so the white carries at a distance)
+			fm.emission = white
+			fm.emission_energy_multiplier = 0.2

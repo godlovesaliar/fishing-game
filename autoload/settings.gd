@@ -9,7 +9,7 @@ var music := true        # background music on / off (Music)
 var fullscreen := false
 var rumble := true       # controller rumble (PadFX)
 var show_fps := false    # the frame rate in the corner (FpsCounter; F3 or Options)
-var look := 1            # the 3D look (main.gd LOOK_NAMES): 1 Painterly, 3 Hybrid, 0 Plain 3D
+var look := 3            # the 3D look (main.gd LOOK_NAMES): 1 Painterly, 3 Hybrid, 0 Plain 3D
 
 
 func _ready() -> void:
@@ -26,7 +26,7 @@ func load_settings() -> void:
 	fullscreen = bool(cf.get_value("video", "fullscreen", fullscreen))
 	rumble = bool(cf.get_value("controls", "rumble", rumble))
 	show_fps = bool(cf.get_value("video", "show_fps", show_fps))
-	look = int(cf.get_value("video", "look", look))
+	look = int(cf.get_value("video", "look_pick", look))   # (was "look": everyone starts over on Hybrid)
 
 
 func save_settings() -> void:
@@ -36,7 +36,7 @@ func save_settings() -> void:
 	cf.set_value("video", "fullscreen", fullscreen)
 	cf.set_value("controls", "rumble", rumble)
 	cf.set_value("video", "show_fps", show_fps)
-	cf.set_value("video", "look", look)
+	cf.set_value("video", "look_pick", look)
 	cf.save(PATH)
 
 

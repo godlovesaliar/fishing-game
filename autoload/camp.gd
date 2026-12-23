@@ -257,7 +257,7 @@ func bag_loose() -> bool:
 		return false
 	match bag_at:
 		"tent": return camp_tile.x < 0
-		"home": return HomeBase.home_level == 1 and camp_tile != HomeBase.home_tile   # (the tent's off the platform)
+		"home": return HomeBase.home_level < HomeBase.INDOORS and camp_tile != HomeBase.home_tile   # (the tent's off the platform)
 	return true
 
 

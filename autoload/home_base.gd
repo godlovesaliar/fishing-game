@@ -6,7 +6,7 @@ extends Node
 ##  - Stones lie along the shore and in the clearings (they don't come back). Sticks fall
 ##    in the woods; a fresh lot turns up every day. Both go in your pack.
 ##  - The wood axe is stuck in a stump at the island's old fire ring. With it you can fell
-##    trees (they leave a stump and two logs to carry) and cut out the culvert jam.
+##    trees (they leave a stump and two logs to carry; a shovel digs the stump out) and cut out the culvert jam.
 ##  - Eight stones make a fire ring anywhere you can camp (the island keeps its own).
 ##    Sticks or a log keep a fire going; cooking wants a fire.
 ##  - "Make home" at your camp starts a woodpile there; what you carry goes on the pile
@@ -32,19 +32,24 @@ const HAUL_MAX := 6             # pieces of junk you can carry to the dumpster
 const LOGS_PER_TREE := 2
 const STICKS_PER_TREE := 2
 const CHOP_MIN := 30.0          # game minutes to fell a tree
+const STUMP_MIN := 20.0         # to dig a stump out
+const STICKS_PER_STUMP := 1     # (a root worth keeping)
 const CULVERT_MIN := 120.0
 const REACH := 0.9              # tiles: how close you stand to pick something up
 const TREE_REACH := 1.1
 const DUMP_REACH := 1.7
 const CULVERT_REACH := 2.4
 ## The tent, then what you build up from it (labels only). Each step is built at home
-## from your pack and the woodpile; "sleep" multiplies the energy a night gives back.
+## from your pack and the woodpile; "gear" is what you have to buy for it (GearData ids);
+## "sleep" multiplies the energy a night gives back.
 const LEVELS := [
 	{"name": "Tent", "logs": 0, "sticks": 0, "stones": 0, "hours": 0.0, "sleep": 1.0},
 	{"name": "Platform", "logs": 4, "sticks": 4, "stones": 0, "hours": 2.0, "sleep": 1.15},
-	{"name": "Shack", "logs": 8, "sticks": 8, "stones": 0, "hours": 4.0, "sleep": 1.3},
+	{"name": "Shack", "logs": 12, "sticks": 8, "stones": 0, "hours": 6.0, "sleep": 1.3, "gear": [&"nails", &"tar_paper", &"door"]},
 	{"name": "Cabin", "logs": 12, "sticks": 0, "stones": 12, "hours": 8.0, "sleep": 1.6},
 ]
+## From this level the home is a building you walk into (HomeInterior), and its spot is fixed.
+const INDOORS := 2
 ## How the cleanup adds up (to 1.0), and how fast the water follows: a day's worth.
 const W_WATER := 0.5
 const W_SHORE := 0.2
@@ -66,6 +71,7 @@ const TEXT := {
 	"culvert": "I can't get my canoe through the water at the north bridge. I'll need something to clear the logs.",
 	"home": "Seems like a good enough place as any.",
 	"built": "My home just got a bit cozier.",
+	"stay_put": "[Booker: once the shack is up, home stays on this spot]",
 	"water_1": "Water has cleared a bit.",
 	"water_2": "Water's looking okay.",
 	"water_3": "Water is looking nice today.",
@@ -84,13 +90,15 @@ var rings: Array = []           # Vector2i: fire rings you built
 var ring_spots := {}            # "x,y" (a ring's tile) -> [x, y, yaw]: exactly where it was placed
 var home_spot := Vector2.INF    # where the home stands (map tiles; INF: the old spot on its tile)
 var home_yaw := 0.4
+var room := HomeRoom.new()      # what's inside, once there's an inside
 var fire_tile := Vector2i(-1, -1)
 var fire_until := -1.0          # absolute game minute the fire burns down
 # --- the world
 var taken: Array = []           # ids of stones, shore junk and the axe you picked up
 var sticks_taken: Array = []    # today's sticks you picked up
 var sticks_day := -1
-var felled: Array = []          # [x, z] of trees you cut down (the stump stays)
+var felled: Array = []          # [x, z] of trees you cut down (the stump stays), [x, z, 1] once it's dug out
+var cleared: Array = []         # [x, y]: woods tiles you've cleared, open to the truck (_clear_round)
 var dropped: Array = []         # {id, kind, x, y}: logs by a stump, junk set down on a bank
 var dumped: Array = []          # junk ids in the dumpster
 var culvert_clear := false
@@ -113,6 +121,9 @@ var premade_rings: Array = []   # Vector2i: the island's old fire ring
 ## reach), and cutting one down.
 var tree_near: Callable
 var tree_fell: Callable
+## And: is a tree standing on this tile, and tidying up the tiles just cleared.
+var tree_on: Callable
+var trees_clear: Callable
 
 
 func _ready() -> void:
@@ -123,6 +134,7 @@ func _ready() -> void:
 ## the culvert jam, and which campsite is the island's.
 func setup(m: LakeMap) -> void:
 	map = m
+	_open_map()
 	stones.clear()
 	shore_junk.clear()
 	premade_rings.clear()
@@ -336,11 +348,28 @@ func near_home(t: Vector2i, r: int = 3) -> bool:
 	return has_home() and GameState.at_home() and absi(t.x - home_tile.x) <= r and absi(t.y - home_tile.y) <= r
 
 
-## Making a camp your home starts a woodpile there. Allowed until you build on it. The
-## home goes up where the tent stands, turned the way it is.
+## A shack or better: you walk into it.
+func indoors() -> bool:
+	return has_home() and home_level >= INDOORS
+
+
+## The home's spot can still change: until the shack goes up.
+func can_move() -> bool:
+	return home_level < INDOORS
+
+
+## Making a camp your home starts a woodpile there. Allowed until the shack is built. The
+## home goes up where the tent stands, turned the way it is. (Moving a built home later
+## only takes a new home_tile, home_spot and home_yaw: what's inside isn't tied to the map.)
 func make_home(t: Vector2i) -> void:
-	if home_level > 0:
+	if not can_move() or (home_level > 0 and t == home_tile):
 		return
+	if home_level > 0:   # the platform comes apart and its wood comes along
+		for k in pile:
+			pile[k] = int(pile[k]) + int(LEVELS[home_level][k])
+		home_level = 0
+		if Camp.bag_at == "home":
+			Camp.bag_at = "tent"
 	home_tile = t   # (a pile already started comes along: nothing's built on it yet)
 	if Camp.has_camp() and Camp.camp_tile == t:
 		home_spot = Camp.tent_spot()
@@ -379,6 +408,9 @@ func can_build(at: Vector2i) -> bool:
 	for k in ["logs", "sticks", "stones"]:
 		if have(k, at) < int(nl[k]):
 			return false
+	for id in nl.get("gear", []):
+		if not GameState.has_gear(id):
+			return false
 	return true
 
 
@@ -388,13 +420,27 @@ func build(at: Vector2i) -> bool:
 	var nl := next_level()
 	for k in ["logs", "sticks", "stones"]:
 		use(k, int(nl[k]), at)
+	for id in nl.get("gear", []):
+		GameState.gear.erase(id)   # (it's part of the building now)
 	home_level += 1
+	if home_level >= INDOORS:
+		_move_in()
 	WorldClock.advance(float(nl.hours) * 60.0)
 	Camp.drain(float(nl.hours) * 3.0)
 	Camp.acted.emit("pull")
 	changed.emit()
 	world_changed.emit()
 	return true
+
+
+## The first night indoors: the tent and bag come off the platform (the tent is free to
+## pitch somewhere else), and the room gets what it starts with.
+func _move_in() -> void:
+	room.furnish()
+	if Camp.camp_tile == home_tile and Camp.camp_map == GameState.HOME_MAP:
+		if Camp.bag_at == "tent":
+			Camp.bag_at = "home"
+		Camp.pack_up()
 
 
 ## Where you can sleep: your tent, or the shack or cabin at home.
@@ -482,7 +528,7 @@ func can_place(kind: String, spot: Vector2) -> bool:
 		if kind == "tent" and Camp.pup_pitched() and spot.distance_to(Camp.pup_spot()) < 0.9:
 			return false
 		return kind == "pup" or GameState.has_gear(&"tent")
-	var on_home := has_home() and home_level >= 1 and spot.distance_to(home_at()) < 1.2
+	var on_home := has_home() and home_level == 1 and spot.distance_to(home_at()) < 1.2
 	if kind == "tent" and on_home:
 		return true
 	if not Camp.can_camp_on(map, t):
@@ -597,10 +643,13 @@ func nearest(at: Vector2) -> Dictionary:
 		return {"kind": "dump", "id": "", "label": "Dump junk", "pos": dumpster_pos}
 	if has_axe and not culvert_clear and culvert_pos != Vector2.INF and at.distance_to(culvert_pos) <= CULVERT_REACH:
 		return {"kind": "culvert", "id": "", "label": "Clear jam", "pos": culvert_pos}
+	var stump := stump_near(at) if GameState.has_gear(&"shovel") else Vector2.INF
 	if has_axe and tree_near.is_valid():
 		var tp: Vector2 = tree_near.call(at, TREE_REACH)
-		if tp != Vector2.INF:
+		if tp != Vector2.INF and at.distance_to(tp) <= at.distance_to(stump):
 			return {"kind": "tree", "id": "", "label": "Chop tree", "pos": tp}
+	if stump != Vector2.INF:
+		return {"kind": "stump", "id": "", "label": "Dig up stump", "pos": stump}
 	return {}
 
 
@@ -669,6 +718,8 @@ func act(target: Dictionary) -> String:
 			return "Culvert clear"
 		"tree":
 			return "Tree down" if chop(target.pos, target.get("from", Vector2.INF)) else ""
+		"stump":
+			return "Stump out" if dig_stump(target.pos) else ""
 	return ""
 
 
@@ -723,6 +774,70 @@ func chop(at: Vector2, from := Vector2.INF) -> bool:
 	Camp.acted.emit("chop")
 	world_changed.emit()
 	return true
+
+
+## The nearest stump still in the ground (tiles), or Vector2.INF if none is in reach.
+func stump_near(at: Vector2) -> Vector2:
+	var best := Vector2.INF
+	for f in felled:
+		var p := Vector2(float(f[0]), float(f[1]))
+		if f.size() < 3 and at.distance_to(p) <= minf(REACH, at.distance_to(best)):
+			best = p
+	return best
+
+
+## Digs out the stump at a point (needs the shovel): the ground there is clear for good.
+func dig_stump(at: Vector2) -> bool:
+	var p := stump_near(at)
+	if p == Vector2.INF or not GameState.has_gear(&"shovel"):
+		return false
+	for f in felled:
+		if f.size() < 3 and Vector2(float(f[0]), float(f[1])) == p:
+			f.append(1)
+			break
+	_clear_round(Vector2i(p.floor()))
+	add("sticks", STICKS_PER_STUMP)
+	WorldClock.advance(STUMP_MIN)
+	Camp.drain(4.0)
+	Camp.acted.emit("dig")
+	world_changed.emit()
+	return true
+
+
+## Opens the tile a stump came out of, and any bare woods tiles touching it (no tree, no
+## stump, no landmark), so a cleared strip has no invisible walls left in it.
+func _clear_round(at: Vector2i) -> void:
+	var stumps := {}
+	for f in felled:
+		if f.size() < 3:
+			stumps[Vector2i(floori(float(f[0])), floori(float(f[1])))] = true
+	var keep: Array = Landmarks.clearings(map)
+	var fresh: Array = []
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var t := at + Vector2i(dx, dy)
+			if not map.in_bounds(t) or not map.char_at(t) in ["T", "C"] or map.cleared.has(t) or stumps.has(t):
+				continue
+			if tree_on.is_valid() and tree_on.call(t):
+				continue
+			var mid := Vector2(t) + Vector2(0.5, 0.5)
+			if t != at and keep.any(func(c: Array) -> bool: return mid.distance_to(c[0]) < float(c[1])):
+				continue
+			map.cleared[t] = true
+			cleared.append([t.x, t.y])
+			fresh.append(t)
+	if trees_clear.is_valid():
+		trees_clear.call(fresh)
+
+
+## Puts the tiles you've cleared on the map (Turner Pond only: that's where you can chop).
+func _open_map() -> void:
+	if map == null:
+		return
+	map.cleared.clear()
+	if GameState.at_home():
+		for c in cleared:
+			map.cleared[Vector2i(int(c[0]), int(c[1]))] = true
 
 
 func clear_culvert() -> void:
@@ -863,9 +978,9 @@ func to_dict() -> Dictionary:
 	return {"pack": pack.duplicate(), "axe": has_axe, "haul": haul.duplicate(true),
 		"home": [home_tile.x, home_tile.y], "level": home_level, "pile": pile.duplicate(),
 		"rings": rs, "ring_spots": ring_spots.duplicate(true), "home_spot": [home_spot.x, home_spot.y] if home_spot != Vector2.INF else [], "home_yaw": home_yaw,
-		"fire": [fire_tile.x, fire_tile.y], "fire_until": fire_until,
+		"fire": [fire_tile.x, fire_tile.y], "fire_until": fire_until, "room": room.to_dict(),
 		"taken": taken.duplicate(), "sticks_taken": sticks_taken.duplicate(), "sticks_day": sticks_day,
-		"felled": felled.duplicate(true), "dropped": dropped.duplicate(true), "next_drop": _next_drop,
+		"felled": felled.duplicate(true), "cleared": cleared.duplicate(true), "dropped": dropped.duplicate(true), "next_drop": _next_drop,
 		"dumped": dumped.duplicate(), "culvert": culvert_clear, "health": health, "health_day": _health_day}
 
 
@@ -888,10 +1003,15 @@ func from_dict(d: Dictionary) -> void:
 	var f: Array = d.get("fire", [-1, -1])
 	fire_tile = Vector2i(int(f[0]), int(f[1]))
 	fire_until = float(d.get("fire_until", -1.0))
+	room.from_dict(d.get("room", {}))
+	if indoors():
+		_move_in()   # (a shack or cabin from before they had an inside)
 	taken = Array(d.get("taken", []))
 	sticks_taken = Array(d.get("sticks_taken", []))
 	sticks_day = int(d.get("sticks_day", -1))
 	felled = Array(d.get("felled", []))
+	cleared = Array(d.get("cleared", []))
+	_open_map()
 	dropped = Array(d.get("dropped", []))
 	for dr in dropped:
 		dr.x = float(dr.x)

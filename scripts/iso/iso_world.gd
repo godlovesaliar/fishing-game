@@ -134,6 +134,8 @@ func build(overworld: Overworld) -> void:
 	add_child(home)
 	HomeBase.tree_near = func(at: Vector2, reach: float) -> Vector2: return trees.nearest_tree(at, reach)
 	HomeBase.tree_fell = func(at: Vector2) -> void: trees.fell([at])
+	HomeBase.tree_on = func(t: Vector2i) -> bool: return trees.standing_on(t)
+	HomeBase.trees_clear = func(tiles: Array) -> void: trees.clear_tiles(tiles)
 	home.build(self)
 	HomeBase.water_changed.connect(refresh_water)
 	await Loading.step(0.81)
@@ -1436,7 +1438,7 @@ func _process(dt: float) -> void:
 		boat_model.rotation = Vector3(sin(_t * 1.3) * 0.02, -b.heading, sin(_t * 1.1) * 0.025)
 	# angler
 	var ppos := to3(p.position)
-	var driving: bool = p.in_boat and p.state == Player.State.BOAT
+	var driving: bool = p.in_boat and p.state == Player.State.BOAT and not p.rod_out()   # (rod out: up on his feet with it)
 	if _boat_prop:
 		_boat_prop.rotate_x(dt * b.speed * 0.6)
 	if p.in_boat and _boat_built:

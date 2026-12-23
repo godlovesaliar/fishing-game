@@ -312,6 +312,26 @@ static func _gear(n: Node3D, g: GearData) -> void:
 			_add(n, pm, Vector3.ZERO, Color(0.24, 0.4, 0.28), Vector3.ONE, Vector3(0, PI / 2, 0))
 		"sleeping_bag":
 			_add(n, _cyl(0.25, 0.25, 0.9), Vector3.ZERO, Color(0.3, 0.4, 0.6), Vector3.ONE, Vector3(0, 0, PI / 2))
+		"nails":   # a paper box of them, a few spilled
+			_add(n, _box(Vector3(0.5, 0.36, 0.34)), Vector3(0, 0.02, 0), Color(0.72, 0.6, 0.42))
+			_add(n, _box(Vector3(0.51, 0.16, 0.35)), Vector3(0, 0.0, 0), Color(0.62, 0.2, 0.15))
+			for i in 4:
+				_add(n, _cyl(0.012, 0.008, 0.2), Vector3(-0.18 + i * 0.12, -0.14, 0.27 + (i % 2) * 0.05), Color(0.55, 0.56, 0.58), Vector3.ONE, Vector3(0, i * 0.7, PI / 2))
+		"tar_paper":   # a black roll, its end hanging loose
+			_add(n, _cyl(0.17, 0.17, 0.95), Vector3.ZERO, Color(0.14, 0.14, 0.15), Vector3.ONE, Vector3(0, 0, PI / 2))
+			_add(n, _cyl(0.05, 0.05, 0.96), Vector3.ZERO, Color(0.6, 0.47, 0.32), Vector3.ONE, Vector3(0, 0, PI / 2))
+			_add(n, _box(Vector3(0.95, 0.02, 0.24)), Vector3(0, -0.165, 0.12), Color(0.17, 0.17, 0.18))
+			_add(n, _cyl(0.174, 0.174, 0.14), Vector3.ZERO, Color(0.86, 0.8, 0.66), Vector3.ONE, Vector3(0, 0, PI / 2))
+		"door":   # planks and two battens
+			for i in 4:
+				_add(n, _box(Vector3(0.125, 1.0, 0.04)), Vector3(-0.195 + i * 0.13, 0, 0), Color(0.62, 0.47, 0.31).darkened(0.07 * (i % 2)))
+			for y in [-0.32, 0.32]:
+				_add(n, _box(Vector3(0.5, 0.08, 0.03)), Vector3(0, y, 0.03), Color(0.5, 0.37, 0.24))
+			_add(n, _box(Vector3(0.03, 0.12, 0.05)), Vector3(0.19, 0.0, 0.04), Color(0.18, 0.18, 0.19))
+		"rug":   # rolled, tied with twine
+			_add(n, _cyl(0.18, 0.18, 0.9), Vector3.ZERO, Color(0.55, 0.24, 0.2), Vector3.ONE, Vector3(0, 0, PI / 2))
+			for x in [-0.36, -0.12, 0.12, 0.36]:
+				_add(n, _cyl(0.184, 0.184, 0.07), Vector3(x, 0, 0), Color(0.82, 0.72, 0.52), Vector3.ONE, Vector3(0, 0, PI / 2))
 		"seine":
 			n.add_child(BaitGear.seine_rolled())
 		"minnow_trap":

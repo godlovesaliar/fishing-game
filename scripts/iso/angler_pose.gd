@@ -120,6 +120,11 @@ const SIT_HIP := 0.31
 const SIT_ANKLE := 0.08
 const SIT_FEET_OUT := 0.15
 const SIT_REACH := 0.76
+## On a chair at home: the hip joints at this height instead (0: the canoe's seat), feet
+## flat on the floor nearer in, and the hands resting on the thighs.
+var chair_hip := 0.0
+const CHAIR_REACH := 0.80
+const CHAIR_ANKLE := 0.127
 ## Portaging the canoe (Booker, 2026-12-21): the yoke rests on the shoulders behind the
 ## neck, both hands up on the gunwales a little ahead of it, elbows bent out to the
 ## sides, knees a little bent on the walk. Canoe metres (see build_canoe.py): the yoke's
@@ -374,17 +379,18 @@ func _fit_seat(sk: Skeleton3D, w: float) -> void:
 	var hips := _bone("Hips")
 	var lu := sk.get_bone_global_pose(_bone("LeftUpLeg")).origin
 	var ru := sk.get_bone_global_pose(_bone("RightUpLeg")).origin
-	var lift := SIT_HIP - (lu.y + ru.y) * 0.5
+	var lift := (chair_hip if chair_hip > 0.0 else SIT_HIP) - (lu.y + ru.y) * 0.5
 	sk.set_bone_pose_position(hips, sk.get_bone_pose_position(hips) + Vector3(0, lift * w, 0))
 	for side in ["Left", "Right"]:
 		var out := 1.0 if side == "Left" else -1.0      # the angler faces +Z, his left is +X
 		var up := sk.get_bone_global_pose(_bone(side + "UpLeg")).origin
 		var knee := sk.get_bone_global_pose(_bone(side + "Leg")).origin
 		var foot := sk.get_bone_global_pose(_bone(side + "Foot"))
-		var reach := (up.distance_to(knee) + knee.distance_to(foot.origin)) * SIT_REACH
-		var drop := up.y - SIT_ANKLE
+		var reach := (up.distance_to(knee) + knee.distance_to(foot.origin)) * (CHAIR_REACH if chair_hip > 0.0 else SIT_REACH)
+		var ankle_y := CHAIR_ANKLE if chair_hip > 0.0 else SIT_ANKLE
+		var drop := up.y - ankle_y
 		var ahead := sqrt(maxf(reach * reach - drop * drop, 0.0))
-		var ankle := Vector3(out * SIT_FEET_OUT, SIT_ANKLE, up.z + ahead)
+		var ankle := Vector3(out * SIT_FEET_OUT, ankle_y, up.z + ahead)
 		# the foot keeps the seated pose's tilt, turned to point down the canoe
 		var toe := foot.basis.y
 		var flat := Vector2(toe.x, toe.z)
@@ -392,6 +398,20 @@ func _fit_seat(sk: Skeleton3D, w: float) -> void:
 		var fb := Basis(Vector3.UP, yaw) * foot.basis
 		var target := Transform3D(foot.basis.slerp(fb.orthonormalized(), w), foot.origin.lerp(ankle, w))
 		_reach(sk, side + "UpLeg", side + "Leg", side + "Foot", target, up + Vector3(out * 0.12, 0.8, 0.5))
+	if chair_hip > 0.0:
+		for side in ["Left", "Right"]:
+			var out := 1.0 if side == "Left" else -1.0
+			var hand := sk.get_bone_global_pose(_bone(side + "Hand"))
+			var up := sk.get_bone_global_pose(_bone(side + "UpLeg")).origin
+			var knee := sk.get_bone_global_pose(_bone(side + "Leg")).origin
+			var on := up.lerp(knee, 0.72) + Vector3(0, 0.13, 0)
+			# palm down on the thigh, fingers toward the knee
+			var fingers := (knee - up).normalized()
+			var over := (Vector3.UP - fingers * fingers.y).normalized()
+			var hb := Basis(fingers.cross(-over) * 1.0, fingers, -over).orthonormalized()
+			var rest := Transform3D(Basis(hand.basis.get_rotation_quaternion().slerp(hb.get_rotation_quaternion(), w)), hand.origin.lerp(on, w))
+			var arm := sk.get_bone_global_pose(_bone(side + "Arm")).origin
+			_reach(sk, side + "Arm", side + "ForeArm", side + "Hand", rest, arm + Vector3(out * 0.5, -0.3, -0.35))
 
 
 ## Moves the hips by `brace` and bends the legs to keep both feet where the clip has them.

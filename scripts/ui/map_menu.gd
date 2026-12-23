@@ -263,7 +263,7 @@ func _process(dt: float) -> void:
 		explore.end_stroke()
 	if rubber:
 		explore.erase_at(at, 5.0 / zoom)
-	if Input.is_action_just_pressed("cast"):
+	if Input.is_action_just_pressed("confirm"):
 		_primary(at)
 	if Input.is_action_just_pressed("map"):
 		close()

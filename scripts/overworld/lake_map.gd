@@ -50,6 +50,9 @@ var props: Array[Dictionary] = []
 var spots: Array[Dictionary] = []
 ## Which path runs where: tile -> [[from, to, half width, line index, is road], ...], from `lines`.
 var _path_segs := {}
+## Woods tiles you've cleared, stumps and all (HomeBase.cleared): tile -> true. The truck
+## fits through and it's easy walking.
+var cleared := {}
 const ON_ROAD := 100000       # path_at() on a road
 
 
@@ -190,7 +193,7 @@ func is_water(t: Vector2i) -> bool:
 
 
 func walk_mult(t: Vector2i) -> float:
-	return float(WALK_MULT.get(char_at(t), 1.0))
+	return 1.0 if cleared.has(t) else float(WALK_MULT.get(char_at(t), 1.0))
 
 
 func is_walkable(t: Vector2i) -> bool:

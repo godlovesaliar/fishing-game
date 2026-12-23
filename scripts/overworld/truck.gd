@@ -253,7 +253,8 @@ func fits(p: Vector2, h: float) -> bool:
 
 
 ## Can a wheel go here? Roads (and the road over the culvert and the dam), dirt tracks,
-## open ground. Not water, buildings, woods or cedar swamp.
+## open ground, woods you've cleared (trees and stumps). Not water, buildings, woods or
+## cedar swamp.
 func drivable(p: Vector2) -> bool:
 	var t := LakeMap.to_tile(p)
 	if not map.in_bounds(t):
@@ -271,7 +272,7 @@ func drivable(p: Vector2) -> bool:
 		return false
 	if pa >= 0 and WIDE_PATHS.has(String(map.lines[pa].kind)):
 		return true
-	return not "TC".contains(c)
+	return not "TC".contains(c) or map.cleared.has(t)
 
 
 ## The ramp lot's fence, and its gates when they're shut for the night.
@@ -305,11 +306,49 @@ func ground_at(p: Vector2) -> String:
 	return "grass"
 
 
-## Where you climb out: the driver's door (left), else the other side, else behind.
+## Where you climb out: beside the driver's door (left), else the other door, else behind
+## (not with the trailer on), else in front, else the nearest clear ground round it.
+## Vector2.INF when there's nowhere to stand (you stay at the wheel).
 func door_spot() -> Vector2:
 	var d := Vector2.from_angle(heading)
-	for off in [d.orthogonal() * (HALF_W + 7.0), d.orthogonal() * -(HALF_W + 7.0),   # (orthogonal() is the left side)
-			 -d * (HALF_LEN + 7.0), d * (HALF_LEN + 7.0)]:
-		if map.is_walkable_at(position + off):
+	var tries: Array = [d.orthogonal() * (HALF_W + 8.0) + d * 3.0, d.orthogonal() * -(HALF_W + 8.0) + d * 3.0]   # (orthogonal() is the left side)
+	if not towing:
+		tries.append(-d * (HALF_LEN + 8.0))
+	tries.append(d * (HALF_LEN + 8.0))
+	for off: Vector2 in tries:
+		if clear_to_stand(position + off):
 			return position + off
-	return position
+	for r: float in [26.0, 34.0, 44.0]:
+		for k in 16:
+			var off: Vector2 = Vector2.from_angle(heading + PI * 0.5 + TAU * k / 16.0) * r
+			if clear_to_stand(position + off):
+				return position + off
+	return Vector2.INF
+
+
+## Somewhere a person can stand: dry walkable ground under both feet and clear of the
+## truck and trailer.
+func clear_to_stand(p: Vector2) -> bool:
+	if blocks(p, 2.0):
+		return false
+	for off in [Vector2(-4, 0), Vector2(4, 0), Vector2(-4, 4), Vector2(4, 4)]:
+		var t := LakeMap.to_tile(p + off)
+		if not map.in_bounds(t) or not map.is_walkable_at(p + off) or map.is_water(t):
+			return false
+	return true
+
+
+## Is `p` (map px) inside the truck's body, or the hitched trailer's, give or take `pad`?
+## The player on foot walks round them.
+func blocks(p: Vector2, pad := 0.0) -> bool:
+	if _in_box(p, position, heading, HALF_LEN + pad, HALF_W + pad):
+		return true
+	if towing:
+		var c := ball(position, heading) - Vector2.from_angle(trailer_heading) * TRAILER_HALF_LEN
+		return _in_box(p, c, trailer_heading, TRAILER_HALF_LEN + pad, TRAILER_HALF_W + pad)
+	return false
+
+
+static func _in_box(p: Vector2, c: Vector2, h: float, half_len: float, half_w: float) -> bool:
+	var v := (p - c).rotated(-h)
+	return absf(v.x) <= half_len and absf(v.y) <= half_w

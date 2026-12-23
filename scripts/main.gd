@@ -1,7 +1,7 @@
 extends Node
 ## Wires the two views together: overworld -> cast -> underwater -> result.
 
-enum Mode { OVERWORLD, UNDERWATER, MENU }
+enum Mode { OVERWORLD, UNDERWATER, MENU, INSIDE }
 
 var mode: Mode = Mode.OVERWORLD
 var map_data: MapData
@@ -53,6 +53,9 @@ var population: FishPopulation
 var camp_menu: CampMenu
 var cook_menu: CookMenu
 var tent_menu: TentMenu
+var home_in: HomeInterior    # inside your shack: the room, while you're in it
+var home_layer: CanvasLayer
+var home_list: HomeList
 var _motor_on := false
 var _motor_warmup := 0.0
 var _motor_stop := ""    # the sound for this motor cutting off
@@ -69,7 +72,7 @@ var post: ColorRect
 var power_meter: Control
 var view_label: Label
 var view_3d := true
-var look := 1
+var look := LOOK_HYBRID
 
 
 ## Builds the lake a piece at a time when a load screen is up (Loading: the intros at
@@ -173,6 +176,13 @@ func _ready() -> void:
 	Story.map_hint.connect(func(pos: Vector2, label: String):
 		explore.add_hint_pin(pos, label)
 		hud.toast("Marked on your map", 3.0))
+	if GameState.at_home():
+		for bp in Story.bed_pins():   # (the beds left to plant, on every load: no toast)
+			explore.add_hint_pin(bp[0], bp[1])
+	Story.map_unhint.connect(func(label: String):
+		for i in range(explore.pins.size() - 1, -1, -1):
+			if String(explore.pins[i].note) == label:
+				explore.remove_pin(i))
 
 	await Loading.step(0.08)
 	iso = IsoWorld.new()
@@ -214,6 +224,9 @@ func _ready() -> void:
 	underwater = UnderwaterView.new()
 	uw_layer.add_child(underwater)
 	underwater.finished.connect(_on_underwater_finished)
+	home_layer = CanvasLayer.new()
+	home_layer.layer = 2
+	add_child(home_layer)
 	# The lake's fish live in the map, so every cast along the same line shows the same ones.
 	population = FishPopulation.new()
 	population.generate(overworld.map, map_data, WorldClock.day, WorldClock.season)
@@ -271,6 +284,7 @@ func _ready() -> void:
 	tent_menu = TentMenu.new()
 	tent_menu.message.connect(func(t): hud.toast(t, 5.0))
 	tent_menu.slept.connect(_on_slept)
+	home_list = HomeList.new()
 	angler_talk = AnglerTalk.new()
 	yard_menu = YardMenu.new()
 	yard_menu.rent_requested.connect(func(kind: StringName, price: int): rent_boat(kind, price))
@@ -293,7 +307,7 @@ func _ready() -> void:
 	var fps := preload("res://scripts/ui/fps_counter.gd").new()
 	fps.look_name = func() -> String: return LOOK_NAMES[look]
 	ui_layer.add_child(fps)
-	for m in [shop, tackle, pack_menu, journal, catch_popup, help, camp_menu, cook_menu, tent_menu, map_menu, bus_menu, yard_menu, angler_talk, truck_menu, drive_menu, herring_count]:
+	for m in [shop, tackle, pack_menu, journal, catch_popup, help, camp_menu, cook_menu, tent_menu, home_list, map_menu, bus_menu, yard_menu, angler_talk, truck_menu, drive_menu, herring_count]:
 		ui_root.add_child(m)
 		m.closed.connect(_on_menu_closed.bind(m))
 	ui_root.add_child(fade)
@@ -306,7 +320,7 @@ func _ready() -> void:
 	get_tree().node_added.connect(func(n: Node):
 		if LookMask.wants(n):
 			(n as VisualInstance3D).layers |= LookMask.BIT)
-	set_look(Settings.look if Settings.look in LOOK_ORDER else 1)
+	set_look(Settings.look if Settings.look in LOOK_ORDER else LOOK_HYBRID)
 	GameState.worn_changed.connect(_dress_anglers)
 	GameState.equipment_changed.connect(func():
 		iso.player_model.refresh_rod()   # (a rod in hand that wasn't: the shopkeeper's gift)
@@ -331,6 +345,8 @@ func _ready() -> void:
 		hud.toast("Free Fish: %s, %s" % [map_data.display_name, WorldClock.season_text()])
 	elif loaded:
 		hud.toast("Welcome back to %s." % map_data.display_name)
+		if GameState.inside:
+			_go_inside()
 	elif Story.auto_intro and not Story.intro_seen:
 		play_opening()
 	else:
@@ -358,6 +374,8 @@ func _process(dt: float) -> void:
 			WorldClock.minutes += 180.0
 			hud.toast("Skipped ahead to " + WorldClock.time_text(), 2.0)
 	WorldClock.fishing = mode == Mode.UNDERWATER
+	if home_in:
+		home_in.active = mode == Mode.INSIDE and _grace <= 0.0
 	_watch_chop()
 	_apply_views()
 	if view_3d and actor_vp:
@@ -379,7 +397,7 @@ func _process(dt: float) -> void:
 			var map_btn := ""
 			if idle and _grace <= 0.0 and _placing == "":
 				map_btn = _map_button(dt)
-			else:
+			elif overworld.player.state != Player.State.DRIVE:   # (_driving_buttons has its own)
 				_map_held = -1.0
 			if _placing != "":
 				_update_placing()
@@ -388,17 +406,22 @@ func _process(dt: float) -> void:
 					_open_menu(tackle)
 				elif Input.is_action_just_pressed("pack"):
 					_open_menu(pack_menu)
-				elif Input.is_action_just_pressed("swap_rod") and overworld.player.state == Player.State.WALK and GameState.wearing(&"rod_quiver") and GameState.rod_choices().size() > 1:
-					GameState.next_rod()
-					iso.player_model.refresh_rod()
-					Sfx.play("ui_equip_rod_01", 0.5)
-					hud.toast(GameState.rod().display_name, 2.0)
+				elif Input.is_action_just_pressed("swap_rod") and overworld.player.state == Player.State.WALK and overworld.player.carrying == "":
+					if overworld.player.rod_out() and GameState.wearing(&"rod_quiver") and GameState.rod_choices().size() > 1:
+						GameState.next_rod()
+						iso.player_model.refresh_rod()
+						Sfx.play("ui_equip_rod_01", 0.5)
+						hud.toast(GameState.rod().display_name, 2.0)
+					else:
+						overworld.player.toggle_rod()
 				elif map_btn == "map":
 					_open_menu(map_menu)
-				elif Input.is_action_just_pressed("fish_log") or (Input.is_action_just_pressed("cancel") and overworld.player.state == Player.State.WALK):   # (Circle on foot: nothing else uses it there)
+				elif Input.is_action_just_pressed("fish_log") or (Input.is_action_just_pressed("cancel") and overworld.player.state == Player.State.WALK and overworld.player.cancelled_frame != Engine.get_process_frames()):   # (Circle on foot: nothing else uses it there)
 					_open_menu(journal)   # the journal: goals, rumors, tips, finds and the fish log
 				elif Input.is_action_just_pressed("help"):
 					_open_menu(help)
+				elif Input.is_action_just_pressed("camp") and GameInput.using_pad and overworld.player.rod_out():
+					hud.toast("Stow rod first", 2.0)   # (the touchpad is the reel's while the rod's out)
 				elif map_btn == "camp" or Input.is_action_just_pressed("camp"):
 					camp_menu.tile = LakeMap.to_tile(overworld.player.position)
 					camp_menu.in_boat = overworld.player.in_boat
@@ -407,6 +430,8 @@ func _process(dt: float) -> void:
 					GameState.set_drag(GameState.drag + 0.1)
 				elif Input.is_action_just_pressed("drag_down"):
 					GameState.set_drag(GameState.drag - 0.1)
+			elif overworld.player.state == Player.State.DRIVE and _grace <= 0.0:
+				_driving_buttons(dt)
 			if mode == Mode.OVERWORLD:   # (a menu opened just above keeps the player locked)
 				overworld.player.locked = _grace > 0.0
 		Mode.UNDERWATER:
@@ -415,10 +440,25 @@ func _process(dt: float) -> void:
 			hud.show_tag = false
 			hud.fishing = true
 			hud.anchor = Vector2.INF
+		Mode.INSIDE:
+			_inside_tick()
 		Mode.MENU:
 			hud.set_prompts([])
 			if title:
 				iso.yaw = wrapf(iso.yaw + dt * TitleScreen.CAM_DRIFT, -PI, PI)
+
+
+## At the wheel of the truck: R3 is the horn, and the pack, the map and the pause
+## menu open as they do on foot. The truck rolls to a stop behind any of them.
+func _driving_buttons(dt: float) -> void:
+	if Input.is_action_just_pressed("pack"):
+		_open_menu(pack_menu)
+	elif _map_button(dt) == "map":
+		_open_menu(map_menu)
+	elif Input.is_action_just_pressed("help"):
+		_open_menu(help)
+	elif Input.is_action_just_pressed("horn"):
+		Sfx.play("car_horn_01", 0.5, 0.0)
 
 
 ## What the map button asks for this frame: "map", "camp" or "". On a pad a tap (as it
@@ -454,6 +494,8 @@ func set_view_3d(on: bool) -> void:
 
 func set_look(m: int) -> void:
 	look = m
+	if home_in:
+		home_in.set_look(m, post.material)
 	(post.material as ShaderMaterial).set_shader_parameter("mode", m)
 	var hybrid := m == LOOK_HYBRID
 	RenderingServer.global_shader_parameter_set("paint_amount", 1.0 if hybrid else 0.0)
@@ -528,14 +570,16 @@ func _apply_views() -> void:
 	overworld.visible = lake_shown and not view_3d
 	overworld.tint.visible = overworld.visible
 	# The 3D world stays up while fishing in 3D: its sun, sky and fog light the slice.
-	get_viewport().disable_3d = not view_3d
+	# (nothing of it shows from inside the shack, which is a little world of its own)
+	get_viewport().disable_3d = not view_3d or home_in != null
 	if iso.visible != view_3d:
 		iso.visible = view_3d
 	var iso_cam := view_3d and lake_shown
 	if iso.camera.current != iso_cam:
 		iso.camera.current = iso_cam
 	slice.set_active(view_3d and not lake_shown)
-	post_layer.visible = view_3d
+	post_layer.visible = view_3d and home_in == null
+	mask_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if look == LOOK_HYBRID and home_in == null else SubViewport.UPDATE_DISABLED
 	view_label.text = "%s  [%s] Look  [%s] +3 h" % [
 		LOOK_NAMES[look], GameInput.name_of("cycle_look"), GameInput.name_of("time_skip")]
 	view_label.visible = lake_shown and mode != Mode.MENU and hud.peek > 0.01
@@ -576,12 +620,14 @@ func _depth_readout() -> String:
 	return "%s: %.1f m (%d ft)%s" % [what, map.depth_at(at), int(round(map.depth_at(at) * 3.28)), ("  " + cover) if cover != "" else ""]
 
 
-## The travel song plays while a boat or the truck is really going somewhere.
+## The travel song plays while a boat or the truck is really going somewhere. In a boat, the
+## rod out means you are fishing, even adrift; putting it away and moving off is travel.
 func _travel_music(dt: float) -> void:
 	var p := overworld.player
 	var moving: bool = (p.driving and truck != null and absf(truck.speed) > Truck.MAX_SPEED * 0.2) \
 		or (p.in_boat and absf(overworld.boat.speed) > overworld.boat.max_speed * 0.3)
-	Music.travel(moving, dt, mode == Mode.UNDERWATER)
+	var rod_out: bool = p.in_boat and not p.rod_stowed
+	Music.travel(moving and not rod_out, dt, mode == Mode.UNDERWATER or rod_out, p.in_boat)
 
 
 ## The boat's outboard: it starts when you climb in, idles while you sit, and the running
@@ -659,7 +705,7 @@ func _ambience() -> void:
 		m = "off"
 	elif mode == Mode.UNDERWATER:
 		m = "fishing"
-	elif mode == Mode.MENU:
+	elif mode == Mode.MENU or home_in:   # (through the walls)
 		m = "menu"
 	Ambience.set_mode(m)
 	Ambience.update(overworld.player.position / LakeMap.TILE, overworld.player.in_boat)
@@ -668,7 +714,7 @@ func _ambience() -> void:
 ## Placing a tent or a fire ring: a ghost of it stands a step ahead of the angler, green
 ## where it can go and red where it can't. Walk to move it, L1 / R1 to turn it, Cross to
 ## put it there, Circle to think better of it.
-const PLACE_PROMPTS := [["move", "Move"], ["drag_up", "Turn"], ["cast", "Place"], ["cancel", "Back"]]
+const PLACE_PROMPTS := [["move", "Move"], ["drag_up", "Turn"], ["confirm", "Place"], ["cancel", "Back"]]
 const PLACE_AHEAD := {"tent": 1.25, "pup": 1.25, "ring": 1.0}   # tiles in front of the angler
 const PLACE_TURN := PI / 8.0
 var _placing := ""
@@ -711,7 +757,7 @@ func _update_placing() -> void:
 		_place_yaw += PLACE_TURN
 	elif Input.is_action_just_pressed("cancel"):
 		_stop_placing()
-	elif Input.is_action_just_pressed("cast"):
+	elif Input.is_action_just_pressed("confirm"):
 		if ok:
 			place_here(spot)
 		else:
@@ -728,7 +774,7 @@ func place_here(spot: Vector2) -> void:
 		hud.toast("Tent up", 2.0)
 	elif kind == "tent":
 		Sfx.play("camp_tent_pitch_01", 0.55)
-		if GameState.at_home() and HomeBase.has_home() and HomeBase.home_level >= 1 and spot.distance_to(HomeBase.home_at()) < 1.2:
+		if GameState.at_home() and HomeBase.has_home() and HomeBase.home_level == 1 and spot.distance_to(HomeBase.home_at()) < 1.2:
 			Camp.pitch(HomeBase.home_tile)   # onto the platform at home
 			Camp.acted.emit("place")
 		else:
@@ -744,8 +790,8 @@ func place_here(spot: Vector2) -> void:
 ## A thing to do in the world (Square): walk up to it and face it, play the chore, and
 ## let it happen at the right moment of the swing or the grab (the tree comes down on
 ## the last swing, a pickup goes from the ground as the hand gets there).
-const CHORE_FOR := {"tree": "chop", "culvert": "chop", "dam_tree": "chop", "dam_log": "chop", "barrel_dig": "dig", "plant_dig": "dig", "shell_dig": "dig"}
-const STAND_OFF := {"trap": 0.35, "tree": 0.42, "dump": 0.8, "culvert": 0.0, "dam_tree": 0.42, "dam_log": 0.5, "barrel_dig": 0.5}   # tiles back from it
+const CHORE_FOR := {"tree": "chop", "culvert": "chop", "dam_tree": "chop", "dam_log": "chop", "barrel_dig": "dig", "plant_dig": "dig", "shell_dig": "dig", "stump": "dig"}
+const STAND_OFF := {"trap": 0.35, "tree": 0.42, "dump": 0.8, "culvert": 0.0, "dam_tree": 0.42, "dam_log": 0.5, "barrel_dig": 0.5, "stump": 0.35}   # tiles back from it
 const TRAP_REACH := 1.3   # tiles from a minnow trap stake that Square picks it up
 const HAPPEN_AT := {"chop": 0.92, "pickup": 0.45, "dig": 0.8}
 const BAMPY_FREEZE := 5.0   # seconds the Bampy photo holds before the catch card
@@ -763,8 +809,15 @@ func _world_do(t: Dictionary) -> void:
 	if String(t.kind) == "bus":
 		_open_menu(bus_menu)   # (the timetable on the post: nothing to walk up and do)
 		return
+	if String(t.kind) == "home_door":
+		_enter_home()
+		return
 	if String(t.kind) == "herring_count":
 		_open_menu(herring_count)   # (the 'Gwam's spring herring count, at the ladder)
+		return
+	if String(t.kind) == "plant_dig" and p.in_boat:   # (from the boat: over the side with the shovel)
+		Sfx.play("dig_shovel_01", 0.6)
+		_world_happen(t)
 		return
 	if String(t.kind) == "rock_mark":   # (from the boat: a buoy over the side)
 		Sfx.play("splash_lure_big_01", 0.6)
@@ -948,7 +1001,9 @@ func _on_slept(hours: float) -> void:
 	tw.tween_property(fade, "color:a", 0.0, 0.6)   # quick, so you see yourself still lying there
 	hud.toast("You sleep %.0f hours. It's %s, day %d.%s" % [hours, WorldClock.time_text(), WorldClock.day,
 			" Well rested: you'll tire less today." if Camp.is_well_rested() else ""], 5.0)
-	if view_3d:
+	if home_in:
+		home_in.wake()
+	elif view_3d:
 		# wake by the tent: a moment lying there, then getting up
 		if Camp.has_camp():
 			overworld.player.position = LakeMap.tile_center(Camp.camp_tile) + Vector2(6, 6)
@@ -961,9 +1016,12 @@ func _on_slept(hours: float) -> void:
 func _wake_into_season() -> void:
 	GameState.wake_at_camp = false
 	fade.color.a = 1.0
-	if Camp.has_camp():
+	if GameState.inside:
+		_go_inside()
+		home_in.wake()
+	elif Camp.has_camp():
 		overworld.player.position = LakeMap.tile_center(Camp.camp_tile) + Vector2(6, 6)
-	if view_3d:
+	if view_3d and not home_in:
 		overworld.player.busy_t = minf(iso.player_model.wake_up(), 6.0)
 	create_tween().tween_property(fade, "color:a", 0.0, 0.8).set_delay(0.3)
 	hud.toast("%s. It's %s, day %d.%s" % [WorldClock.season_text(), WorldClock.time_text(), WorldClock.day,
@@ -974,6 +1032,8 @@ func _wake_into_season() -> void:
 func _dress_anglers() -> void:
 	WornGear.dress(iso.player_model, GameState.worn)
 	WornGear.dress(slice.angler, GameState.worn)
+	if home_in:
+		home_in.dress()
 
 
 func _open_menu(m: MenuBase) -> void:
@@ -1162,8 +1222,11 @@ func _on_title_chosen(what: String, arg: String) -> void:
 		"continue":
 			_leave_title()
 			hud.toast("Welcome back to %s." % map_data.display_name)
+			if GameState.inside:
+				_go_inside()
 		"new":
 			GameState.show_title = false
+			GameState.inside = false
 			if _loaded:
 				# start over: the save is erased and everything goes back to day one
 				GameState.new_game()
@@ -1178,6 +1241,7 @@ func _on_title_chosen(what: String, arg: String) -> void:
 					_open_menu(help)
 		"free":
 			GameState.career_camp_enabled = Camp.enabled
+			GameState.inside = false
 			GameState.enter_free_fish()   # (story-only rods go away: the default rods come out)
 			Camp.set_enabled(false)
 			GameState.show_title = false
@@ -1234,8 +1298,10 @@ func _place_story_canoe() -> void:
 ## a rental (still today's), or your own canoe taken out of the truck at another lake.
 func _restore_spot() -> void:
 	var s := GameState.saved_spot
+	GameState.inside = false
 	if s.is_empty() or StringName(s.get("map", "")) != GameState.map_id:
 		return
+	GameState.inside = bool(s.get("inside", false)) and GameState.at_home() and HomeBase.indoors() and not GameState.free_fish
 	var p := overworld.player
 	var b := overworld.boat
 	var m := overworld.map
@@ -1583,7 +1649,7 @@ func _sync_truck() -> void:
 	if not Story.truck_here():
 		if truck:
 			if p.driving:
-				p.get_out()
+				p.get_out(true)   # (the truck is going away: out whatever)
 			truck.queue_free()
 			truck = null
 			p.truck = null
@@ -2038,23 +2104,106 @@ func _fire_near(at: Vector2) -> Dictionary:
 		spots.append(Camp.tent_spot())
 	if Camp.pup_pitched():
 		spots.append(Camp.pup_spot())
-	if HomeBase.has_home() and GameState.at_home() and HomeBase.home_level >= 2:
-		spots.append(HomeBase.home_spot if HomeBase.home_spot != Vector2.INF else Vector2(HomeBase.home_tile) + Vector2(0.5, 0.5))
 	var yaws := []
 	if Camp.has_camp():
 		var tent_home := HomeBase.has_home() and GameState.at_home() and Camp.camp_tile == HomeBase.home_tile and HomeBase.home_level >= 1
 		yaws.append(HomeBase.home_yaw if tent_home else Camp.camp_yaw)
 	if Camp.pup_pitched():
 		yaws.append(float(Camp.pup.get("yaw", 0.4)))
-	if spots.size() > yaws.size():
-		yaws.append(HomeBase.home_yaw)
 	for i in spots.size():
 		var c: Vector2 = spots[i]
 		var d := at.distance_to(c)
 		if d <= TENT_REACH and d < best_d:
 			best_d = d
 			best = {"kind": "tent", "label": "Camp", "pos": c, "yaw": yaws[i]}
+	if GameState.at_home() and HomeBase.indoors():
+		var c := HomeBase.home_at()
+		var d := at.distance_to(c)
+		if d <= TENT_REACH and d < best_d:
+			best = {"kind": "home_door", "label": "Go in", "pos": c}
 	return best
+
+
+# ------------------------------------------------------------ inside your home
+
+const DOOR_FADE := 0.18
+
+## In at the door: a quick dip to black while the room is set up.
+func _enter_home() -> void:
+	if home_in or mode != Mode.OVERWORLD:
+		return
+	mode = Mode.MENU   # (nothing else starts while the door swings)
+	overworld.player.locked = true
+	Sfx.play("place_shop_door_01", 0.4)
+	var tw := create_tween()
+	tw.tween_property(fade, "color:a", 1.0, DOOR_FADE)
+	tw.tween_callback(func():
+		_go_inside()
+		GameState.save_game())
+	tw.tween_property(fade, "color:a", 0.0, DOOR_FADE * 1.6).set_delay(0.05)
+
+
+func _go_inside() -> void:
+	overworld.player.locked = true
+	GameState.inside = true
+	home_in = HomeInterior.new()
+	home_layer.add_child(home_in)
+	home_in.build(look, post.material)
+	home_in.message.connect(func(t): hud.toast(t, 3.0))
+	home_in.left.connect(_leave_home)
+	home_in.slept.connect(_on_slept)
+	home_in.changed.connect(GameState.save_game)
+	home_in.list_wanted.connect(func(page: Callable):
+		home_list.show_page(page)
+		_open_menu(home_list))
+	mode = Mode.INSIDE
+	hud.show_tag = false
+	hud.fishing = false
+	hud.depth_label.text = ""
+	_grace = 0.25
+	_apply_views()
+
+
+## Out of the door: standing in front of the shack, or where you went in if that's blocked.
+func _leave_home() -> void:
+	if mode != Mode.INSIDE:
+		return
+	mode = Mode.MENU
+	Sfx.play("place_shop_door_01", 0.4)
+	var tw := create_tween()
+	tw.tween_property(fade, "color:a", 1.0, DOOR_FADE)
+	tw.tween_callback(func():
+		home_in.queue_free()
+		home_in = null
+		GameState.inside = false
+		var p := overworld.player
+		var out := Vector2(sin(HomeBase.home_yaw), cos(HomeBase.home_yaw))
+		var step := HomeBase.home_at() + out * 1.15
+		if overworld.map.is_walkable(LakeMap.to_tile(step * LakeMap.TILE)):
+			p.position = step * LakeMap.TILE
+		p.facing = out
+		mode = Mode.OVERWORLD
+		_grace = 0.3
+		HomeBase.world_changed.emit()   # (the lantern in the window)
+		_apply_views()
+		GameState.save_game())
+	tw.tween_property(fade, "color:a", 0.0, DOOR_FADE * 1.6).set_delay(0.05)
+
+
+func _inside_tick() -> void:
+	overworld.player.locked = true
+	hud.set_prompts(home_in.prompts())
+	hud.anchor = home_in.anchor()
+	if _grace > 0.0 or not home_in.idle():
+		return
+	if Input.is_action_just_pressed("tackle"):
+		_open_menu(tackle)
+	elif Input.is_action_just_pressed("pack"):
+		_open_menu(pack_menu)
+	elif Input.is_action_just_pressed("fish_log") or Input.is_action_just_pressed("cancel"):
+		_open_menu(journal)
+	elif Input.is_action_just_pressed("help"):
+		_open_menu(help)
 
 
 func _yard_near(at: Vector2) -> Dictionary:

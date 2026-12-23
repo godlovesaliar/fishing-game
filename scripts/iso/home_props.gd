@@ -8,12 +8,14 @@ extends Node3D
 
 const STONE := Color(0.5, 0.49, 0.46)
 const BARK := Color(0.36, 0.28, 0.2)
+const EARTH := Color(0.33, 0.24, 0.16)
 const WOOD := Color(0.62, 0.5, 0.34)       # cut ends, split wood
 const STICK := Color(0.4, 0.32, 0.22)
 const CANVAS := Color(0.24, 0.4, 0.28)     # the tent (as before)
 const TARP := Color(0.3, 0.38, 0.46)
 const ROOF := Color(0.33, 0.27, 0.22)
 const DUMPSTER := Color(0.2, 0.33, 0.24)
+var _shack_glass: StandardMaterial3D   # the shack's window: lit when the lantern is
 
 var w: IsoWorld
 var _items := {}          # id -> Node3D: pickups, stumps, dropped logs and junk
@@ -99,7 +101,8 @@ func _sync_items() -> void:
 		want[dr.id] = [_log if dr.kind == "log" else _junk, Vector2(dr.x, dr.y), String(dr.kind)]
 	var k := 0
 	for f in HomeBase.felled:
-		want["stump%d" % k] = [_stump, Vector2(float(f[0]), float(f[1])), 0]
+		var out: bool = f.size() > 2
+		want[("hole%d" if out else "stump%d") % k] = [_hole if out else _stump, Vector2(float(f[0]), float(f[1])), 0]
 		k += 1
 	for id in _items.keys():
 		if not want.has(id):
@@ -115,6 +118,7 @@ func _sync_items() -> void:
 		_items[id] = n
 	if w.trees and HomeBase.felled.size() != _felled_n:
 		_felled_n = HomeBase.felled.size()
+		w.trees.clear_tiles(w.map.cleared.keys())
 		w.trees.fell(HomeBase.felled)
 
 
@@ -210,6 +214,27 @@ func _stump(p: Vector2, _n: int) -> Node3D:
 	top.position.y = 0.121
 	top.material_override = _mat(WOOD)
 	root.add_child(top)
+	return root
+
+
+## Where a stump came out: a low patch of turned earth, filled back in.
+func _hole(p: Vector2, _n: int) -> Node3D:
+	var root := Node3D.new()
+	w.rest(root, p, float(hash(p) % 628) / 100.0, Vector2(0.15, 0.15))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(p) + 3
+	for i in 4:
+		var mi := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = rng.randf_range(0.09, 0.14)
+		sm.height = sm.radius * 2.0
+		sm.radial_segments = 8
+		sm.rings = 4
+		mi.mesh = sm
+		mi.scale.y = 0.14   # (nearly flat: the truck rolls over it)
+		mi.position = Vector3(rng.randf_range(-0.09, 0.09), 0.0, rng.randf_range(-0.09, 0.09))
+		mi.material_override = _mat(EARTH.lightened(rng.randf() * 0.08))
+		root.add_child(mi)
 	return root
 
 
@@ -483,7 +508,8 @@ func _platform(p: Vector2) -> void:
 		_wood(root, Vector3(-0.48 + i * 0.16, 0.1, 0), 0.07, 1.25, PI / 2, BARK.lightened((i % 2) * 0.06))
 
 
-## Log half-walls on three sides and a tarp roof on poles.
+## The shack: boards up on a log deck, a tar paper roof that sheds to the back, a plank
+## door and one small window that glows when the lantern's lit inside.
 func _shack(p: Vector2) -> void:
 	var root := Node3D.new()
 	root.position = _ground(p)
@@ -491,16 +517,68 @@ func _shack(p: Vector2) -> void:
 	_built.add_child(root)
 	_piers(root, Vector2(0.6, 0.5))
 	_platform_in(root)
-	for row in 4:
-		var y := 0.2 + row * 0.13
-		_wood(root, Vector3(0, y, -0.6), 0.065, 1.4, 0.0, BARK.lightened((row % 2) * 0.05))            # back
-		for s in [-0.66, 0.66]:
-			_wood(root, Vector3(s, y + 0.065, -0.05), 0.065, 1.2, PI / 2, BARK.lightened(((row + 1) % 2) * 0.05))   # sides
-	for x in [-0.66, 0.66]:
-		w._box(root, Vector3(0.05, 1.05, 0.05), Vector3(x, 0.55, 0.55), STICK)   # front poles
-	var tarp := w._box(root, Vector3(1.6, 0.025, 1.45), Vector3(0, 0.98, -0.02), TARP)
-	tarp.rotation.x = 0.22   # sheds rain off the back
-	w._box(root, Vector3(1.0, 0.04, 0.5), Vector3(0, 0.2, -0.25), Color(0.5, 0.36, 0.26))   # bedroll
+	var wx := 0.62
+	var wz := 0.5
+	var deck := 0.15
+	var front := 1.04   # wall heights
+	var back := 0.86
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 64
+	var n := 9
+	for i in n:   # front and back: upright boards, none quite the same
+		var wide := wx * 2.0 / n
+		var x := -wx + wide * (i + 0.5)
+		for z in [wz, -wz]:
+			var h: float = (front if z > 0.0 else back) + rng.randf_range(-0.012, 0.0)
+			w._box(root, Vector3(wide - 0.008, h, 0.03), Vector3(x, deck + h * 0.5, z), _board(rng))
+	n = 7
+	for i in n:   # the sides, cut to the slope
+		var wide := wz * 2.0 / n
+		var z := -wz + wide * (i + 0.5)
+		var h := lerpf(back, front, (z + wz) / (wz * 2.0))
+		for s in [-wx, wx]:
+			w._box(root, Vector3(0.03, h, wide - 0.008), Vector3(s, deck + h * 0.5, z), _board(rng))
+	for x in [-wx, wx]:   # corner posts
+		w._box(root, Vector3(0.055, front, 0.055), Vector3(x, deck + front * 0.5, wz), BARK)
+		w._box(root, Vector3(0.055, back, 0.055), Vector3(x, deck + back * 0.5, -wz), BARK)
+	# the roof: boards under tar paper, lapped in three runs and battened down
+	var roof := Node3D.new()
+	roof.position = Vector3(0, deck + (front + back) * 0.5 + 0.03, 0)
+	roof.rotation.x = atan2(front - back, wz * 2.0)
+	root.add_child(roof)
+	w._box(roof, Vector3(wx * 2.0 + 0.2, 0.025, wz * 2.0 + 0.3), Vector3.ZERO, _board(rng))
+	for i in 3:
+		var lap := w._box(roof, Vector3(wx * 2.0 + 0.23, 0.014, 0.47), Vector3(0, 0.022 + i * 0.005, -0.43 + i * 0.43), HomeKit.TAR.lightened(0.05 + 0.03 * (i % 2)))
+		lap.rotation.x = 0.012
+	for x in [-0.55, 0.0, 0.55]:
+		w._box(roof, Vector3(0.03, 0.014, wz * 2.0 + 0.3), Vector3(x, 0.045, 0), BARK.lightened(0.15))
+	# the door, with its battens and a peg for a handle
+	var d := 0.22
+	for i in 3:
+		w._box(root, Vector3(0.118, 0.8, 0.025), Vector3(d - 0.12 + i * 0.12, deck + 0.4, wz + 0.025), Color(0.6, 0.46, 0.3).darkened(0.05 * (i % 2)))
+	for y in [0.16, 0.64]:
+		w._box(root, Vector3(0.34, 0.06, 0.015), Vector3(d, deck + y, wz + 0.045), Color(0.5, 0.38, 0.25))
+	w._box(root, Vector3(0.03, 0.03, 0.04), Vector3(d - 0.14, deck + 0.4, wz + 0.055), HomeKit.IRON)
+	w._box(root, Vector3(0.42, 0.06, 0.2), Vector3(d, 0.07, wz + 0.24), BARK.lightened(0.1))   # step
+	# the window
+	_shack_glass = StandardMaterial3D.new()
+	_shack_glass.albedo_color = Color(0.3, 0.38, 0.42)
+	_shack_glass.roughness = 0.25
+	_shack_glass.emission_enabled = true
+	_shack_glass.emission = HomeKit.GLOW
+	_shack_glass.emission_energy_multiplier = 0.0
+	var pane := w._box(root, Vector3(0.28, 0.24, 0.02), Vector3(-0.28, deck + 0.58, wz + 0.018), Color.WHITE) as MeshInstance3D
+	pane.material_override = _shack_glass
+	for k in [[Vector3(0.34, 0.03, 0.03), Vector3(0, 0.135, 0)], [Vector3(0.36, 0.035, 0.045), Vector3(0, -0.135, 0)],
+			[Vector3(0.03, 0.27, 0.03), Vector3(-0.155, 0, 0)], [Vector3(0.03, 0.27, 0.03), Vector3(0.155, 0, 0)],
+			[Vector3(0.015, 0.24, 0.02), Vector3.ZERO], [Vector3(0.28, 0.015, 0.02), Vector3.ZERO]]:
+		w._box(root, k[0], Vector3(-0.28, deck + 0.58, wz + 0.028) + k[1], BARK.lightened(0.12))
+	if Angler.CRISP:
+		w._occlude(root)
+
+
+func _board(rng: RandomNumberGenerator) -> Color:
+	return Color(0.55, 0.43, 0.3).lerp(Color(0.44, 0.38, 0.32), rng.randf()).darkened(rng.randf() * 0.08)
 
 
 func _platform_in(root: Node3D) -> void:
@@ -631,6 +709,8 @@ func _hearth_glow(p: Vector2) -> void:
 
 
 func _process(dt: float) -> void:
+	if _shack_glass:
+		_shack_glass.emission_energy_multiplier = 1.0 * (1.0 - WorldClock.daylight()) if HomeBase.room.light else 0.0
 	_t += dt
 	if HomeBase.fire_lit() != (_fire_light != null):
 		_refresh_built()   # burned down (or lit elsewhere)

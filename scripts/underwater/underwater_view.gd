@@ -244,6 +244,7 @@ func _splash_down() -> void:
 	else:
 		Sfx.play("splash_lure_small_01")
 	Sfx.play("uw_transition_in_01", 0.35)
+	PadFX.cast_landing(lure.weight_oz, true)
 	_splash_reaction()
 	phase = Phase.RETRIEVE
 
@@ -273,6 +274,7 @@ func _cast(dt: float) -> void:
 	bobber_pos = p
 	bait_pos = p + Vector2(-dir * lerpf(3.0, 9.0, k), lerpf(6.0, -4.0, k))   # the bait trails the bobber
 	_line_sag = sin(minf(k * 1.4, 1.0) * PI * 0.5) * 15.0
+	PadFX.cast_line_out(1.0 - k)
 	if k < 1.0:
 		return
 	lure_pos = to
