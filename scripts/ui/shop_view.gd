@@ -20,9 +20,14 @@ const CAM_WALL := [Vector3(0.06, 1.14, 1.60), Vector3(0.06, 0.185, -0.30)]
 const CAM_PAY := [Vector3(0.40, 1.02, 1.42), Vector3(0.40, 0.20, -0.05)]
 const FLY := 0.42
 ## Where things sit on the counter: the middle of each place, left to right.
-const SPOT_X := [-0.66, -0.515, -0.37, -0.225, -0.08, 0.065, 0.21, 0.355]
+const SPOT_X := [-0.43, -0.296, -0.162, -0.028, 0.106, 0.240, 0.374]
 const SPOT_Z := 0.34
 const ROD_Z := 0.075
+## The coffee end of the counter, at your left: the machine, then where its things stand.
+const MACHINE_AT := Vector3(-0.775, 0.0, 0.125)
+const COUNTER_AT := {&"coffee": Vector3(-0.590, 0.0, 0.115), &"sandwich": Vector3(-0.690, 0.0, 0.315)}
+const COUNTER_TAG := {&"coffee": Vector3(0.055, 0.0, 0.090), &"sandwich": Vector3(0.165, 0.0, 0.055)}   # from each
+const ON_COUNTER := -1         # the "bay" of things sold off the counter
 ## The shopkeep (a placeholder look: any of AnglerLook's rows).
 const KEEP_LOOK := {"face": "bruce", "body": "m", "build": "normal", "skin": "Fair", "hair": "Short", "hair_color": "Gray",
 	"beard": "Goatee", "hat": "Cap", "hat_color": "Khaki", "top": "Flannel", "top_color": "Blue",
@@ -140,6 +145,7 @@ func setup(px: Vector2) -> void:
 	_total.shaded = false
 	_total.position = Vector3(0, 0.267, 0.0175)
 	till.add_child(_total)
+	_coffee_machine()
 	var bell := ShopPacks.part("SH_Bell")
 	bell.position = Vector3(0.45, 0, 0.09)
 	_vp.add_child(bell)
@@ -287,6 +293,50 @@ func _boat_gear(board: Node3D) -> void:
 		_solid(oar, blade, Vector3(0, -0.46, 0), Color(0.72, 0.56, 0.36))
 
 
+## The shop's coffee, on the counter with a ring or two where the pot's been put down.
+func _coffee_machine() -> void:
+	var m := CoffeeKit.machine()
+	m.position = MACHINE_AT
+	m.rotation.y = 0.22
+	m.scale = Vector3.ONE * 0.92
+	_vp.add_child(m)
+	var marks := Node3D.new()
+	_vp.add_child(marks)
+	for r in [[Vector3(-0.490, 0.0, 0.265), 0.046], [Vector3(-0.445, 0.0, 0.300), 0.030]]:
+		var ring := TorusMesh.new()
+		ring.inner_radius = r[1] - 0.0045
+		ring.outer_radius = r[1]
+		ring.rings = 28
+		ring.ring_segments = 4
+		var mark := _solid(marks, ring, r[0], Color(0.16, 0.08, 0.03, 0.55), 0.6)
+		(mark.material_override as StandardMaterial3D).transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mark.scale.y = 0.15
+		mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## Things sold off the counter, in little piles by the coffee machine. `entries` as in stock().
+func stock_counter(entries: Array) -> void:
+	var top := Node3D.new()
+	_vp.add_child(top)
+	for i in entries.size():
+		var e: Dictionary = entries[i]
+		var at: Vector3 = COUNTER_AT.get(e.res.id, Vector3(-0.60 + i * 0.15, 0.0, 0.40))
+		var m := _food_pile(top, e.res, at)
+		var holder := Node3D.new()
+		holder.position = at + _pile_top
+		holder.add_child(m)
+		top.add_child(holder)
+		var tg := ShopPacks.part("SH_Tag")
+		tg.position = at + (COUNTER_TAG.get(e.res.id, Vector3(0.0, 0.0, 0.115)) as Vector3)
+		tg.rotation.y = 0.10
+		top.add_child(tg)
+		var l := _print(String(e.tag), 0.026, Color("3a2c22"))
+		l.rotation.x = -PI / 2.0
+		l.position = Vector3(0.006, 0.0032, 0.0)
+		tg.add_child(l)
+		_shelf_items[e.key] = {"holder": holder, "at": holder.position, "spot": Vector2(wall_x(at.x), 0.0), "zoom": 1.12, "lift": 0.0, "bay": ON_COUNTER, "res": e.res, "tag": l, "boxes": []}
+
+
 ## A small chalkboard on the counter, left end: the boat rental prices.
 func _rental_sign() -> void:
 	var sign := Node3D.new()
@@ -389,7 +439,7 @@ func _rows(b: Node3D, entries: Array, ys: Array, hang: bool) -> void:
 			if res is FoodData:
 				_put(b, entries[i], _food_pile(b, res, Vector3(x, y + 0.002, 0.095)), Vector3(x, y + 0.002, 0.095) + _pile_top, 0.0, y - 0.008, y)
 				continue
-			var m := _sized(ShopPacks.make(res, Vector3(0.2, 0.2, 0.14)), Vector2(1.06 / n, 0.30))
+			var m := _sized(ShopPacks.make(res, Vector3(0.2, 0.105 if res.id == &"coffee_grounds" else 0.2, 0.14)), Vector2(1.06 / n, 0.30))
 			var line := res is LineData
 			if line and res.line_type != "mono":
 				m.rotation.x = -0.16                 # tipped back so its label faces you
@@ -693,7 +743,7 @@ func _apply(dt: float) -> void:
 		var on: bool = key == selected and not paying and not on_counter
 		it.lift = lerpf(it.lift, 1.0 if on else 0.0, k)
 		var h: Node3D = it.holder
-		h.position = it.at + Vector3(0, -0.015, 0.15) * it.lift
+		h.position = it.at + (Vector3(0, 0.035, 0.03) if it.bay == ON_COUNTER else Vector3(0, -0.015, 0.15)) * it.lift
 		h.rotation.y = sin(_t * 1.5) * 0.22 * it.lift
 		h.scale = Vector3.ONE * lerpf(1.0, it.zoom, it.lift)
 		for bx in it.boxes:              # (opens up to show you what's in it)

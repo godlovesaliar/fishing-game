@@ -58,7 +58,18 @@ const START_ROD := &"princess_rod"
 var cash: int = START_CASH
 var owned_rods: Array[StringName] = []
 var rod_lines: Dictionary = {}   # rod id -> line id
-var equipped_rod: StringName = &""   # &"": no rod yet
+## The rod in your hands (&"": no rod yet). Each rod keeps its own rig: changing this puts
+## the lure, bobber depth, leader and drag away with the old rod and brings back the new one's.
+var equipped_rod: StringName = &"":
+	set(id):
+		if id == equipped_rod:
+			return
+		var old := equipped_rod
+		if old != &"":
+			rod_rigs[old] = _rig_now()
+		equipped_rod = id
+		if id != &"":
+			_take_up_rig(id)
 ## The story's own rod while Free Fish lends you another (that's what goes in the save).
 var career_rod: StringName = &""
 var equipped_lure: StringName = &"nightcrawlers"
@@ -66,6 +77,9 @@ var tackle: Dictionary = {&"nightcrawlers": 1}
 var bobber_depth_m: float = 1.5
 ## Drag as a fraction of line strength. Above 1.0 the line can snap on a surge.
 var drag: float = 0.7
+## How your other rods are rigged: rod id -> {lure, depth, leader, drag}. The rod in hand
+## isn't in here; its rig is equipped_lure, bobber_depth_m, use_leader and drag.
+var rod_rigs: Dictionary = {}
 var creel: Array = []   # {species, weight, length, lure}
 var map_id: StringName = &"turner_pond"
 var owned_reels: Array[StringName] = []
@@ -225,6 +239,9 @@ func leave_free_fish() -> void:
 		equipped_rod = career_rod
 	elif not equipped_rod in owned_rods:
 		equipped_rod = owned_rods[0] if not owned_rods.is_empty() else &""
+	for id in rod_rigs.keys():   # (the lent rods go back, with nothing of yours on them)
+		if not id in owned_rods:
+			rod_rigs.erase(id)
 	equipment_changed.emit()
 
 
@@ -282,14 +299,38 @@ func retie() -> void:
 
 
 func can_respool() -> bool:
-	return float(line_rolls.get(line().id, 0.0)) >= line_capacity() - 0.5
+	return can_wind(line().id)
 
 
 ## Strip the reel and fill it again from a roll of the same line.
 func respool() -> bool:
-	if not can_respool():
+	return wind_on(line().id)
+
+
+## The lines you could have on this reel: what's on it now, then every roll you own.
+func line_choices() -> Array[StringName]:
+	var out: Array[StringName] = [line().id]
+	for l in DB.lines.values():
+		if float(line_rolls.get(l.id, 0.0)) >= 1.0 and not l.id in out:
+			out.append(l.id)
+	return out
+
+
+## Metres of this line it takes to fill the reel on the rod in hand.
+func fill_m(line_id: StringName) -> float:
+	return ReelView.capacity_for(reel(), DB.line(line_id))
+
+
+func can_wind(line_id: StringName) -> bool:
+	return float(line_rolls.get(line_id, 0.0)) >= fill_m(line_id) - 0.5
+
+
+## Fills the reel from a roll you own. What was on it is stripped off and lost.
+func wind_on(line_id: StringName) -> bool:
+	if not can_wind(line_id):
 		return false
-	line_rolls[line().id] = float(line_rolls[line().id]) - line_capacity()
+	rod_lines[equipped_rod] = line_id
+	line_rolls[line_id] = maxf(0.0, float(line_rolls[line_id]) - fill_m(line_id))
 	rod_spooled[equipped_rod] = line_capacity()
 	rod_knot[equipped_rod] = 1.0
 	WorldClock.minutes += RESPOOL_MIN
@@ -379,9 +420,41 @@ func buy_reel(id: StringName) -> bool:
 		if not spend(r.price):
 			return false
 		owned_reels.append(id)
+	put_reel(id)
+	return true
+
+
+## The reels that can go on the rod in hand: the basic one it came with, and the better
+## ones you own for its type. (One on a rod you don't have with you stays there.)
+func reel_choices() -> Array[StringName]:
+	var out: Array[StringName] = []
+	if rod() == null:
+		return out
+	var with_you := rod_choices()
+	for r in DB.reels.values():
+		if r.reel_type != rod().rod_type or not (r.basic or r.id in owned_reels):
+			continue
+		var away := false
+		for other in rod_reels:
+			if rod_reels[other] == r.id and not r.basic and other != equipped_rod and not other in with_you:
+				away = true
+		if not away:
+			out.append(r.id)
+	return out
+
+
+## Puts a reel you own on the rod in hand. There's only one of each better reel, so if it
+## was on another rod, that rod gets its basic one back.
+func put_reel(id: StringName) -> void:
+	var r := DB.reel(id)
+	if r == null or rod() == null or r.reel_type != rod().rod_type:
+		return
+	if not r.basic:
+		for other in rod_reels.keys():
+			if other != equipped_rod and rod_reels[other] == id:
+				rod_reels[other] = DB.basic_reel(r.reel_type).id
 	rod_reels[equipped_rod] = id
 	equipment_changed.emit()
-	return true
 
 
 func lure() -> LureData:
@@ -428,19 +501,82 @@ func consume(id: StringName) -> void:
 		if equipped_lure == id:
 			var left := tackle.keys()
 			if not left.is_empty():
-				equipped_lure = left[0]
+				var spare := _spare_lure()
+				equipped_lure = spare if spare != &"" else left[0]
+				_untie_short(equipped_lure)
 			equipment_changed.emit()
+	_untie_short(id)
 	tackle_changed.emit()
+
+
+# ------------------------------------------------------------ each rod's own rig
+
+func _rig_now() -> Dictionary:
+	return {"lure": String(equipped_lure), "depth": bobber_depth_m, "leader": use_leader, "drag": drag}
+
+
+## Which of your other rods have this tied on.
+func rods_with(id: StringName) -> Array[StringName]:
+	var out: Array[StringName] = []
+	for r in rod_rigs:
+		if rod_rigs[r].lure == String(id):
+			out.append(r)
+	return out
+
+
+## How many of a lure or bait are tied on, on any rod.
+func tied_count(id: StringName) -> int:
+	return rods_with(id).size() + (1 if equipped_lure == id else 0)
+
+
+## Something you carry that isn't tied on another rod ("" if it all is).
+func _spare_lure() -> StringName:
+	for id in tackle:
+		if lure_count(id) > rods_with(id).size():
+			return id
+	return &""
+
+
+## The last one of a lure can't be on two rods: the one in hand has it, and the others
+## come up empty.
+func _untie_short(id: StringName) -> void:
+	for r in rods_with(id):
+		if tied_count(id) <= lure_count(id):
+			return
+		rod_rigs[r].lure = ""
+
+
+## Brings back a rod's rig as you pick it up. A rod with nothing tied on gets what the last
+## rod had if there's another, or something else you have to spare.
+func _take_up_rig(id: StringName) -> void:
+	var rig: Dictionary = rod_rigs.get(id, {})
+	rod_rigs.erase(id)
+	use_leader = bool(rig.get("leader", use_leader))
+	drag = float(rig.get("drag", drag))
+	var tied := StringName(rig.get("lure", ""))
+	if tied != &"" and lure_count(tied) > 0:
+		equipped_lure = tied
+		bobber_depth_m = float(rig.depth)
+		return
+	if lure_count(equipped_lure) <= rods_with(equipped_lure).size():
+		var spare := _spare_lure()
+		if spare != &"":
+			equipped_lure = spare
+	_untie_short(equipped_lure)
+	var l := lure()
+	if l and l.uses_bobber:
+		bobber_depth_m = l.default_bobber_depth_m
 
 
 func equip_lure(id: StringName) -> void:
 	if lure_count(id) > 0:
 		if id != equipped_lure:
 			retie()   # changing lures means cutting the old one off and tying on again
-		equipped_lure = id
-		var l := DB.lure(id)
-		if l and l.uses_bobber:
-			bobber_depth_m = l.default_bobber_depth_m
+			equipped_lure = id
+			var l := DB.lure(id)
+			if l and l.uses_bobber:
+				bobber_depth_m = l.default_bobber_depth_m
+			_untie_short(id)
 		equipment_changed.emit()
 
 
@@ -547,16 +683,25 @@ func noise_near(pos: Vector2, radius: float = 96.0) -> float:
 
 
 func save_game() -> void:
+	# (the save has the story's rod in hand, even from Free Fish)
+	var held := career_rod if free_fish else equipped_rod
+	var rigs := rod_rigs.duplicate(true)
+	rigs[equipped_rod] = _rig_now()
+	var rig: Dictionary = rigs.get(held, _rig_now())
+	for id in rigs.keys():
+		if id == held or not id in owned_rods:
+			rigs.erase(id)
 	var data := {
 		"version": 1,
 		"cash": cash,
 		"owned_rods": owned_rods.map(func(x): return String(x)),
 		"rod_lines": _keys_to_str(rod_lines),
-		"equipped_rod": String(career_rod if free_fish else equipped_rod),
-		"equipped_lure": String(equipped_lure),
+		"equipped_rod": String(held),
+		"equipped_lure": rig.lure,
+		"rod_rigs": _keys_to_str(rigs),
 		"tackle": _keys_to_str(tackle),
-		"bobber_depth_m": bobber_depth_m,
-		"drag": drag,
+		"bobber_depth_m": rig.depth,
+		"drag": rig.drag,
 		"creel": creel,
 		"day": WorldClock.day,
 		"minutes": WorldClock.minutes,
@@ -566,7 +711,7 @@ func save_game() -> void:
 		"rod_reels": _keys_to_str(rod_reels),
 		"gear": _keys_to_str(gear),
 		"gear_wear": _keys_to_str(gear_wear),
-		"use_leader": use_leader,
+		"use_leader": rig.leader,
 		"worn": _keys_to_str(worn),
 		"headlamp_on": headlamp_on,
 		"rod_spooled": _keys_to_str(rod_spooled),
@@ -622,8 +767,6 @@ func load_game() -> bool:
 	if not equipped_rod in owned_rods:
 		equipped_rod = owned_rods[0] if not owned_rods.is_empty() else &""
 	career_rod = equipped_rod
-	if free_fish and not equipped_rod in rod_choices():
-		equipped_rod = rod_choices()[0]
 	equipped_lure = StringName(data.get("equipped_lure", "nightcrawlers"))
 	tackle = _keys_to_sn(data.get("tackle", {}), false)
 	for k in tackle:
@@ -644,6 +787,11 @@ func load_game() -> bool:
 		gear[k] = int(gear[k])
 	gear_wear = _keys_to_sn(data.get("gear_wear", {}), false)
 	use_leader = bool(data.get("use_leader", false))
+	rod_rigs.clear()
+	for k in data.get("rod_rigs", {}):
+		var id := StringName(k)
+		if id in owned_rods and id != equipped_rod:
+			rod_rigs[id] = data.rod_rigs[k]
 	worn.clear()
 	for slot in data.get("worn", {}):
 		var w := StringName(data.worn[slot])
@@ -674,6 +822,8 @@ func load_game() -> bool:
 		Story.from_dict(data.story)
 	else:
 		Story.adopt_old_save()   # (a save from before story mode)
+	if free_fish and not equipped_rod in rod_choices():
+		equipped_rod = rod_choices()[0]
 	cash_changed.emit(cash)
 	tackle_changed.emit()
 	equipment_changed.emit()

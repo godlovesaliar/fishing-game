@@ -5,8 +5,9 @@ extends Node2D
 ## left and right steer) but it drives like a truck, not a boat: it has to roll to turn
 ## (no spinning on the spot), the wheel takes a moment to come round, it builds speed
 ## slowly and coasts when you let off, the brakes bite hard, and it's only quick on the
-## road (dirt is slower, grass slower still, a bog barely moves). Woods, water and
-## buildings stop it with a jolt. Rolling off the edge of the map along a road calls
+## road (dirt is slower, grass slower still, a bog or the shallows barely move). Tree
+## trunks, stumps, buildings and water more than most of the way up the tires stop it with
+## a jolt. Rolling off the edge of the map along a road calls
 ## `off_edge` (main.gd decides where that road goes). Map px; heading 0 is +X.
 
 const MAX_SPEED := 125.0      # px/s on the road (walking is 30, jogging 54, the jon boat 72)
@@ -19,8 +20,16 @@ const STEER_RATE := 3.0       # how fast the wheel comes round (per second, -1..
 const MAX_YAW := 2.2          # rad/s turning at low speed; much less at speed (it swings wide)
 const HALF_LEN := 15.0        # footprint, px from the middle (the model is about 2 tiles long)
 const HALF_W := 6.0
+const REACH := 16.0           # how close to its side (or the trailer's) you have to be to use it
+## The tires, px ahead of and beside the middle (as TruckProps.WHEELS), and how deep the
+## water round them can get, in tiles of height: 3/4 of the way up a tire (0.33 tall; Booker 12-23).
+const AXLE := 9.4
+const TRACK := 5.4
+const FORD := 0.24
+const TRAILER_FORD := 0.45    # the trailer can go in over its wheels (that's how it launches)
+const TRUNK_PAD := 0.06       # tiles of a tree's trunk that count, round its middle
 ## Share of top speed by ground under the truck.
-const GROUND := {"road": 1.0, "dirt": 0.7, "grass": 0.45, "bog": 0.25}
+const GROUND := {"road": 1.0, "dirt": 0.7, "grass": 0.45, "bog": 0.25, "water": 0.3}
 ## Drawn paths wide enough to drive (foot trails and deer paths aren't).
 const WIDE_PATHS := ["road", "dirt", "gravel"]
 ## Towing the boat trailer. It hangs off the ball behind the bumper and follows round;
@@ -115,7 +124,7 @@ func _move(dt: float, yaw: float) -> void:
 		return
 	if _into_car(next, h):
 		return
-	if fits(next, h):
+	if fits(next, h) or _climbing_out(next, h):
 		position = next
 		heading = h
 	elif yaw != 0.0 and fits(position, h):
@@ -156,7 +165,7 @@ func _tow(next: Vector2, h: float) -> void:
 			jackknifed = true
 			return
 		th = trailer_heading
-	if not fits(next, h):
+	if not fits(next, h) and not _climbing_out(next, h):
 		_hit(1.0)
 		return
 	if _into_car(next, h, th):
@@ -184,7 +193,40 @@ func _trailer_fits(p: Vector2, h: float, th: float, full: bool) -> bool:
 			continue   # (still coming in off the edge of the map)
 		if past_shore(q) == -INF and not drivable(q):
 			return false
-	return true
+		if _depth_at(q) > TRAILER_FORD:
+			return false
+	if full:
+		return not _trunk(axle - d * TRAILER_TAIL * 0.3, th, TRAILER_TAIL * 1.3, TRAILER_HALF_W)
+	return not _trunk(axle, th, 5.0, TRAILER_HALF_W * 0.6)
+
+
+## Water over the tires at a point (map px): over a launch ramp's slab, else over the bottom.
+func _depth_at(p: Vector2) -> float:
+	if past_shore(p) > -INF:
+		var y := RampLot.slab_y(_ramps, p / LakeMap.TILE)
+		if y < INF:
+			return maxf(0.0, -y)
+	return map.water_over(p)
+
+
+## The deepest any of the truck's tires would be.
+func water_depth(p: Vector2, h: float) -> float:
+	var d := Vector2.from_angle(h) * AXLE
+	var s := d.orthogonal().normalized() * TRACK
+	return maxf(maxf(_depth_at(p + d + s), _depth_at(p + d - s)), maxf(_depth_at(p - d + s), _depth_at(p - d - s)))
+
+
+## A tree or stump in the way of a box (map px)?
+func _trunk(p: Vector2, h: float, half_len: float, half_w: float) -> bool:
+	return map.trunk_in.is_valid() and map.trunk_in.call(p / LakeMap.TILE, h, half_len / LakeMap.TILE + TRUNK_PAD, half_w / LakeMap.TILE + TRUNK_PAD)
+
+
+## Somehow in where it doesn't fit (an old save, a tree that's shifted with the season)?
+## It can still move, as long as that's not further into a building or deeper water.
+func _climbing_out(p: Vector2, h: float) -> bool:
+	return not fits(position, heading) and not LakeMap.BLOCKING.contains(map.char_at(LakeMap.to_tile(p))) \
+			and map.in_bounds(LakeMap.to_tile(p)) and not _at_gate(p) \
+			and water_depth(p, h) <= maxf(FORD, water_depth(position, heading))
 
 
 ## Tiles past the waterline on a launch ramp (RampLot.past_shore) of a point (map px).
@@ -249,12 +291,12 @@ func fits(p: Vector2, h: float) -> bool:
 			-d * HALF_LEN + s * HALF_W, -d * HALF_LEN - s * HALF_W]:
 		if not drivable(p + off):
 			return false
-	return true
+	return water_depth(p, h) <= FORD and not _trunk(p, h, HALF_LEN, HALF_W)
 
 
 ## Can a wheel go here? Roads (and the road over the culvert and the dam), dirt tracks,
-## open ground, woods you've cleared (trees and stumps). Not water, buildings, woods or
-## cedar swamp.
+## open ground, the woods wherever there's room between the trees, and water (how deep is
+## up to `fits`, and so are the trees themselves). Not buildings or landmarks in the woods.
 func drivable(p: Vector2) -> bool:
 	var t := LakeMap.to_tile(p)
 	if not map.in_bounds(t):
@@ -265,14 +307,15 @@ func drivable(p: Vector2) -> bool:
 	if pa == LakeMap.ON_ROAD:
 		return true
 	var c := map.char_at(t)
-	if map.is_water(t):   # (the back wheels can go a little way down a launch ramp)
-		var wet := past_shore(p)
-		return wet > -INF and wet <= RampLot.TRUCK_WET
+	if map.is_water(t) or c == "D":
+		return c != "D"
 	if LakeMap.BLOCKING.contains(c):
 		return false
 	if pa >= 0 and WIDE_PATHS.has(String(map.lines[pa].kind)):
 		return true
-	return not "TC".contains(c) or map.cleared.has(t)
+	if not "TC".contains(c) or map.cleared.has(t):
+		return true
+	return map.landmark_at.is_valid() and not map.landmark_at.call(p / LakeMap.TILE)
 
 
 ## The ramp lot's fence, and its gates when they're shut for the night.
@@ -293,15 +336,17 @@ func on_road(p: Vector2) -> bool:
 	return pa == LakeMap.ON_ROAD or (pa >= 0 and WIDE_PATHS.has(String(map.lines[pa].kind)))
 
 
-## What's under the wheels: "road", "dirt", "grass" or "bog".
+## What's under the wheels: "road", "dirt", "grass", "bog" or "water".
 func ground_at(p: Vector2) -> String:
+	if _depth_at(p) > 0.05:
+		return "water"
 	var pa := map.path_at(p / LakeMap.TILE, 0.3)
 	var c := map.char_at(LakeMap.to_tile(p))
 	if pa == LakeMap.ON_ROAD or c == "=" or c == "Z":
 		return "road"
 	if pa >= 0 and WIDE_PATHS.has(String(map.lines[pa].kind)):
 		return "dirt"
-	if c == "M":
+	if c == "M" or c == "C":
 		return "bog"
 	return "grass"
 
@@ -326,14 +371,16 @@ func door_spot() -> Vector2:
 	return Vector2.INF
 
 
-## Somewhere a person can stand: dry walkable ground under both feet and clear of the
-## truck and trailer.
+## Somewhere a person can stand: ground (or water you can wade) under both feet and clear
+## of the truck and trailer.
 func clear_to_stand(p: Vector2) -> bool:
 	if blocks(p, 2.0):
 		return false
 	for off in [Vector2(-4, 0), Vector2(4, 0), Vector2(-4, 4), Vector2(4, 4)]:
 		var t := LakeMap.to_tile(p + off)
-		if not map.in_bounds(t) or not map.is_walkable_at(p + off) or map.is_water(t):
+		if not map.in_bounds(t) or (not map.is_walkable_at(p + off) and not map.is_water(t)):
+			return false
+		if map.water_over(p + off) > Wear.wade_depth():
 			return false
 	return true
 
@@ -347,6 +394,12 @@ func blocks(p: Vector2, pad := 0.0) -> bool:
 		var c := ball(position, heading) - Vector2.from_angle(trailer_heading) * TRAILER_HALF_LEN
 		return _in_box(p, c, trailer_heading, TRAILER_HALF_LEN + pad, TRAILER_HALF_W + pad)
 	return false
+
+
+## How far `p` (map px) is from the edge of a box turned to `h`, 0 inside it.
+static func box_gap(p: Vector2, c: Vector2, h: float, half_len: float, half_w: float) -> float:
+	var v := (p - c).rotated(-h).abs() - Vector2(half_len, half_w)
+	return v.max(Vector2.ZERO).length()
 
 
 static func _in_box(p: Vector2, c: Vector2, h: float, half_len: float, half_w: float) -> bool:

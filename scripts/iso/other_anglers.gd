@@ -9,6 +9,12 @@ extends Node3D
 ##   hostile  - moves in on your spot when you're catching a lot
 ## Passive and hostile anglers get mad if you fish too close to them.
 ##
+## The standoff (Booker, 2026-12-23): when one is mad at you or has moved in on your spot,
+## you can wave them off (Square, from the bank or your boat). They shout and shake a fist
+## back until their nerve runs out, then motor off in a huff. Landing a fish in front of
+## them costs them more nerve than a gesture, and landing one of their own gives some back.
+## Seeing off a spot thief wins you a lure they left behind, and they leave you be all day.
+##
 ## Where they go comes from the map's spots: "angler_local" / "angler_shore" (x,y facing)
 ## stand on the bank; "angler_boats" (x,y count) is where the boats put in; the boats move
 ## between "fishing_hole" spots, sit and cast, land a fish now and then, and take a hole
@@ -41,7 +47,18 @@ const HOT_MINUTES := 90.0
 const VOICE_LEVEL := 0.8
 const VOICE_PITCH := 0.09       # each angler is pitched up or down by as much as this
 const TALK_REACH := 1.8        # tiles (on foot); from a boat, BOAT_TALK_REACH
-const BOAT_TALK_REACH := 3.0
+const BOAT_TALK_REACH := 4.0   # with either of you in a boat
+const SHOUT_REACH := 7.0       # tiles: waving off someone who's after your spot
+const MAD_REACH := 5.0         # ...or who's mad at you for crowding theirs
+const NERVE := {"hostile": 2, "passive": 1}   # gestures they stand (a spot thief may have one more)
+const NERVE_MAX := 4
+const OUTFISHED := 2           # nerve lost when you land one in front of them
+const REPLY_AFTER := 1.1       # seconds from your gesture to their answer
+const HUFF := 1.6              # how much faster they motor off after losing
+const GESTURES := ["fist", "shoo", "what"]   # (AnglerPose chores)
+## What a spot thief may leave behind.
+const LEFT_BEHIND: Array[StringName] = [&"spinnerbait", &"inline_spinner", &"squarebill_crank", &"jerkbait",
+	&"chug_popper", &"hollow_frog", &"weedless_spoon", &"texas_worm", &"tube_jig"]
 
 var w: IsoWorld
 var npcs: Array = []           # see _npc()
@@ -100,6 +117,8 @@ func _npc(kind: String, pos: Vector2, facing: float, in_boat: bool, local: bool)
 		"face": facing, "state": "fish", "path": PackedVector2Array(), "hole": -1, "t": _rng.randf_range(1.0, 4.0),
 		"stay": _rng.randf_range(STAY_RANGE.x, STAY_RANGE.y), "phase": "wait", "lure": pos + Vector2.from_angle(facing) * 5.0,
 		"mad": 0.0, "caught": 0, "bob": null, "mood": null, "stealing": false,
+		"nerve": int(NERVE.get(kind, 0)), "beaten": false, "outfished": false, "huff": false,
+		"reply_t": 0.0, "argue_t": 0.0,
 	}
 	_give_voice(n, look)
 	if in_boat:
@@ -230,26 +249,28 @@ func _process(dt: float) -> void:
 			continue
 		# mad at you for crowding them
 		n.mad = maxf(0.0, float(n.mad) - dt)
-		if n.kind != "friendly" and n.mad <= 0.0 and p_fishing and player.distance_to(n.pos) < TOO_CLOSE:
+		if n.kind != "friendly" and not n.beaten and not n.stealing and n.mad <= 0.0 and p_fishing and player.distance_to(n.pos) < TOO_CLOSE:
 			n.mad = MAD_SECS
 			said.emit("%s: %s" % [n.name, _line(n.kind, "mad")])
 			speak(n, "mad")
 			if n.kind == "passive" and n.boat != null:
 				_go_to_hole(n, _free_hole(n))   # (they'd rather move than argue)
-		(n.mood as Label3D).visible = float(n.mad) > 0.0
+		(n.mood as Label3D).visible = standoff(n)
 		(n.mood as Label3D).position = a.position + Vector3(0, Angler.HEIGHT * 1.35, 0)
 		# a hostile angler moves in on you when you're on a hot streak
-		if n.kind == "hostile" and n.boat != null and not n.stealing and n.state == "fish" and _hot():
+		if n.kind == "hostile" and n.boat != null and not n.stealing and not n.beaten and n.state == "fish" and _hot():
 			var near := _water_near(player, 2.6)
 			if near != Vector2.INF:
 				n.stealing = true
+				n.nerve = int(NERVE.hostile) + _rng.randi() % 2
 				n.hole = -1
 				_go_to(n, near)
 				said.emit("%s %s" % [n.name, "is moving in on your spot"])
 				speak(n, "talk", 0.6)
+		_argue(n, dt)
 		if n.state == "travel":
 			_travel(n, dt)
-		else:
+		elif float(n.reply_t) <= 0.0 and float(n.argue_t) <= 0.0:
 			_fish(n, dt)
 		_place(n, dt)
 
@@ -267,13 +288,14 @@ func _travel(n: Dictionary, dt: float) -> void:
 		return
 	var want := d.angle()
 	n.heading = rotate_toward(float(n.heading), want, TURN_RATE * dt * 2.0)
-	var speed := BOAT_SPEED * clampf(1.0 - absf(angle_difference(float(n.heading), want)) / PI, 0.3, 1.0)
+	var speed := BOAT_SPEED * (HUFF if n.huff else 1.0) * clampf(1.0 - absf(angle_difference(float(n.heading), want)) / PI, 0.3, 1.0)
 	n.pos += Vector2.from_angle(n.heading) * speed * dt
 
 
 func _arrive(n: Dictionary) -> void:
 	n.state = "fish"
 	n.phase = "wait"
+	n.huff = false
 	n.t = _rng.randf_range(1.0, 3.0)
 	n.stay = _rng.randf_range(STAY_RANGE.x, STAY_RANGE.y) * (2.0 if n.stealing else 1.0)
 	n.face = float(n.heading) + _rng.randf_range(-1.2, 1.2)
@@ -325,6 +347,10 @@ func _fish(n: Dictionary, dt: float) -> void:
 				a.set_fishing(false)
 				n.t = a.act("land") + 0.4
 				n.caught = int(n.caught) + 1
+				if n.stealing:   # (out of your own spot, too)
+					n.nerve = mini(int(n.nerve) + 1, NERVE_MAX)
+					said.emit("%s: %s" % [n.name, _line(n.kind, "gloat")])
+					speak(n, "talk")
 		"land":
 			if n.t <= 0.0:
 				n.phase = "cast"
@@ -386,6 +412,105 @@ func note_catch() -> void:
 	var now := Camp.now_abs()
 	_catches.append(now)
 	_catches = _catches.filter(func(t): return now - float(t) <= HOT_MINUTES)
+	for n in npcs:   # landed one right in front of whoever moved in
+		if n.stealing and n.state == "fish" and _player_tile().distance_to(n.pos) < SHOUT_REACH:
+			n.nerve = int(n.nerve) - OUTFISHED
+			n.outfished = n.nerve <= 0
+			_stop_to_argue(n)
+
+
+# ------------------------------------------------------------ the standoff
+
+## Mad at you, or after your spot: someone you can wave off.
+static func standoff(n: Dictionary) -> bool:
+	return n.kind != "friendly" and not n.beaten and (n.stealing or float(n.mad) > 0.0)
+
+
+## You waved an arm at them (main.gd plays your side). They answer in a moment.
+func wave_off(i: int) -> void:
+	var n: Dictionary = npcs[i]
+	if not standoff(n) or float(n.reply_t) > 0.0 or float(n.argue_t) > 0.0:
+		return
+	n.nerve = int(n.nerve) - 1
+	n.mad = maxf(float(n.mad), MAD_SECS)   # (it isn't over until somebody gives)
+	_stop_to_argue(n)
+
+
+func _stop_to_argue(n: Dictionary) -> void:
+	n.reply_t = REPLY_AFTER
+	if n.state == "fish":
+		(n.model as Angler).set_fishing(false)
+		(n.model as Angler).play("idle", 0.3)
+		face_player(n)
+
+
+func face_player(n: Dictionary) -> void:
+	n.face = (_player_tile() - (n.pos as Vector2)).angle()
+
+
+## Their side of it: the answer, then back to fishing (or off in a huff).
+func _argue(n: Dictionary, dt: float) -> void:
+	if WorldClock.paused:
+		return   # (the catch card or a menu is up: they wait)
+	if float(n.reply_t) > 0.0:
+		n.reply_t = float(n.reply_t) - dt
+		if n.reply_t <= 0.0:
+			if int(n.nerve) <= 0:
+				_give_up(n)
+			else:
+				n.argue_t = (n.model as Angler).act(GESTURES[_rng.randi() % GESTURES.size()]) + 0.3
+				said.emit("%s: %s" % [n.name, _line(n.kind, "shout")])
+				speak(n, "mad")
+	elif float(n.argue_t) > 0.0:
+		n.argue_t = float(n.argue_t) - dt
+		if n.argue_t <= 0.0:
+			_back_to_fishing(n)
+
+
+func _back_to_fishing(n: Dictionary) -> void:
+	if n.state != "fish":
+		return
+	n.phase = "wait"
+	n.t = _rng.randf_range(1.5, 3.0)
+	n.lure = _lure_spot(n)
+	(n.model as Angler).set_fishing(true)
+
+
+func _give_up(n: Dictionary) -> void:
+	var thief: bool = n.stealing
+	n.beaten = true
+	n.stealing = false
+	n.mad = 0.0
+	n.reply_t = 0.0
+	n.argue_t = 0.0
+	var key := "outfished" if n.outfished else "back_down" if n.kind == "hostile" else "bye"
+	said.emit("%s: %s" % [n.name, _line(n.kind, key)])
+	speak(n, "bye")
+	if n.boat == null:
+		_back_to_fishing(n)   # (on the bank: they were there first, but they'll let it go)
+		return
+	var hole := _free_hole(n)
+	if hole >= 0:
+		_go_to_hole(n, hole)
+	else:
+		n.hole = -1
+		_go_to(n, _launch)
+	n.huff = true
+	Sfx.play("motor_small_start_01", 0.4)
+	if thief:
+		_catches.clear()
+		get_tree().create_timer(3.0).timeout.connect(_leave_lure.bind(String(n.name).split(" ")[0]))
+
+
+## In the rush, something went over the side.
+func _leave_lure(who: String) -> void:
+	var have := LEFT_BEHIND.filter(func(id): return DB.lures.has(id))
+	if have.is_empty():
+		return
+	var id: StringName = have[_rng.randi() % have.size()]
+	GameState.add_tackle(id, 1)
+	Sfx.play("splash_lure_small_01", 0.6)
+	said.emit("%s left behind: %s +1" % [who, (DB.lures[id] as LureData).display_name])
 
 
 func _hot() -> bool:
@@ -397,19 +522,29 @@ func _hot() -> bool:
 	return n >= HOT_CATCHES
 
 
-## Someone you can talk to from here: {"kind": "angler", "label", "pos", "i"}.
-func nearest(at: Vector2, in_boat: bool) -> Dictionary:
-	var reach := BOAT_TALK_REACH if in_boat else TALK_REACH
+## Someone to deal with from here: {"kind", "label", "pos", "i"}. "angler_wave" is someone
+## to wave off (they come first, from further away), "angler" someone to talk to. Anyone in
+## a boat can be talked to from the bank or from yours. `by_shore`: you're in your boat with
+## somewhere to step ashore, so people on the bank and boats passing by don't get in the way.
+func nearest(at: Vector2, in_boat: bool, by_shore := false) -> Dictionary:
 	var best := {}
-	var bd := reach
+	var bd := INF
+	for i in npcs.size():
+		var n: Dictionary = npcs[i]
+		var d: float = at.distance_to(n.pos)
+		if standoff(n) and (n.model as Angler).visible and d < (SHOUT_REACH if n.stealing else MAD_REACH) and d < bd:
+			bd = d
+			best = {"kind": "angler_wave", "label": "Wave off %s" % String(n.name).split(" ")[0], "pos": n.pos, "i": i}
+	if not best.is_empty():
+		return best
 	for i in npcs.size():
 		var n: Dictionary = npcs[i]
 		if not (n.model as Angler).visible:
 			continue
-		if (n.boat != null) != in_boat and not (in_boat and n.boat == null):
-			continue   # (a boat from the bank, no; the bank from your boat, yes)
+		if by_shore and (n.boat == null or n.state == "travel"):
+			continue
 		var d: float = at.distance_to(n.pos)
-		if d < bd:
+		if d < (BOAT_TALK_REACH if in_boat or n.boat != null else TALK_REACH) and d < bd:
 			bd = d
 			best = {"kind": "angler", "label": "Talk to %s" % String(n.name).split(" ")[0], "pos": n.pos, "i": i}
 	return best

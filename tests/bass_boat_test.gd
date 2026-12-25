@@ -98,7 +98,7 @@ func _run() -> void:
 		await _wait(0.5)
 		print("    axle ", story.axle_spot(), " truck ", t.position / 16.0)
 		check(main._trailer_wet(), "backed down the ramp")
-		main._trailer_do(false)
+		main._haul_do("launch")
 		check(story.jon == "water" and b.kind == &"bass", "launched")
 		p.position = Vector2(25.7, 225.3) * 16.0
 		await _wait(0.6)

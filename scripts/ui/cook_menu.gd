@@ -126,6 +126,7 @@ func _lay_out() -> void:
 		view.lay("bread", loaf, Vector2(-0.41, 0.53), Vector2(0.17, 0.11))
 		_entries["bread"] = {"name": DB.lure(&"bread").display_name, "sub": "x%d" % bread, "act": "", "alt": "", "ok": false, "alt_ok": false,
 			"why": "Sandwich: %d bread" % Camp.SANDWICH_BREAD}
+	_lay_coffee()
 	var lg := HomeBase.have("logs", tile)
 	if lg > 0:
 		view.lay("logs", view.logs(lg), Vector2(0.64, -0.06), Vector2(0.17, 0.16))
@@ -146,6 +147,27 @@ func _lay_out() -> void:
 		_sel = _entries.keys()[0] if not _entries.is_empty() else ""
 
 
+## Your coffee pot and its mug, and the bag of grounds beside them.
+func _lay_coffee() -> void:
+	var left := Camp.coffee_left()
+	var has_pot := GameState.has_gear(&"coffee_pot")
+	var why := ""
+	if not has_pot:
+		why = "Needs a coffee pot"
+	elif left <= 0:
+		why = "Needs coffee grounds"
+	elif not _fire():
+		why = "Light the fire first"
+	if has_pot:
+		view.lay("coffee", CookView.coffee_things(), CookView.COFFEE_AT, Vector2(0.12, 0.08))
+		_entries["coffee"] = {"name": DB.gear[&"coffee_pot"].display_name, "sub": "Cups left: %d" % left if left > 0 else "", "act": "coffee", "alt": "",
+			"ok": why == "", "alt_ok": false, "why": why}
+	if left > 0:
+		view.lay("grounds", CoffeeKit.grounds(), CookView.GROUNDS_AT, Vector2(0.065, 0.055))
+		_entries["grounds"] = {"name": DB.gear[&"coffee_grounds"].display_name, "sub": "Cups left: %d" % left, "act": "coffee" if has_pot else "", "alt": "",
+			"ok": why == "", "alt_ok": false, "why": why}
+
+
 ## A spot on the rock: column 0-2, row 0-1 the raw fish at the back, row 2 cooked at the front.
 func _slot(col: int, row: int) -> Vector2:
 	return Vector2(CookView.ROCK_AT.x + (col - 1) * 0.23, CookView.ROCK_AT.z - 0.08 + row * 0.15)
@@ -164,6 +186,7 @@ func _act_label(act: String) -> String:
 		"cook": return "cook"
 		"eat": return "eat"
 		"sandwich": return "sandwich"
+		"coffee": return "make coffee"
 		"log": return "add log" if _fire() else "light fire"
 		"firestarter": return "add" if _fire() else "light fire"
 		"sticks": return "add sticks" if _fire() else "light fire"
@@ -254,6 +277,12 @@ func _do(alt: bool) -> void:
 				_say(Camp.make_fish_sandwich(i))
 				_relay())
 			_update()
+		"coffee":
+			Sfx.play("ui_select_01", 0.35)
+			view.brew("coffee", func():
+				_say(Camp.make_coffee())
+				_relay())
+			_update()
 		"log":
 			if (HomeBase.add_log(tile) if _fire() else HomeBase.light_with(tile, "logs")):
 				_fire_sound(lit)
@@ -331,7 +360,7 @@ func _build_note() -> void:
 		if _sel.begins_with("fish:") or _sel.begins_with("cooked:") or _sel == "sandwich":
 			Paper.text(col, Vector2.ZERO, "Meals %d / %d" % [Camp.food_count(), Camp.food_capacity()], 8, soft)
 	elif view.busy():
-		Paper.text(col, Vector2.ZERO, "Cooking", 11, ink, true, w - 16)
+		Paper.text(col, Vector2.ZERO, "Making coffee" if _sel in ["coffee", "grounds"] else "Cooking", 11, ink, true, w - 16)
 	else:
 		Paper.text(col, Vector2.ZERO, "Nothing to cook", 11, ink, true, w - 16)
 	Paper.text(col, Vector2.ZERO, ("Fire: %.0f h left" % HomeBase.fire_hours_left()) if _fire() else "Fire out", 8, soft)

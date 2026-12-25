@@ -54,8 +54,8 @@ func refresh() -> void:
 
 
 func _process(_dt: float) -> void:
-	if _in_canoe and is_instance_valid(_in_canoe) and w.boat_model and _in_canoe.get_parent() != w.boat_model:
-		_in_canoe.reparent(w.boat_model, false)   # (the boat's model was rebuilt)
+	if _in_canoe and is_instance_valid(_in_canoe) and w.canoe_node() and _in_canoe.get_parent() != w.canoe_node():
+		_in_canoe.reparent(w.canoe_node(), false)   # (the boat's model was rebuilt)
 	if _foam:
 		var m := _foam.material_override as StandardMaterial3D
 		m.uv1_offset.x = fmod(Time.get_ticks_msec() * 0.0004, 1.0)
@@ -228,8 +228,8 @@ func _barrel() -> void:
 			_in_canoe.add_child(lying)
 			_in_canoe.position = Vector3(0.12, 0.23, 0.0)
 			_in_canoe.rotation = Vector3(0, 0, PI / 2.0)
-			if w.boat_model:
-				w.boat_model.add_child(_in_canoe)
+			if w.canoe_node():
+				w.canoe_node().add_child(_in_canoe)
 			else:
 				add_child(_in_canoe)
 		_:

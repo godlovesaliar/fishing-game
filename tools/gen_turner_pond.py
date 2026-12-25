@@ -336,6 +336,8 @@ def add_content(grid, region):
             if land(x, y) and math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= 2.2:
                 grid[y][x] = "s" if math.hypot(x + 0.5 - cx, y + 0.5 - cy) > 1.6 else "."
     grid[int(cy)][int(cx)] = "K"
+    # the sand pit beach: a trailer can be backed into the water anywhere along it (nothing is drawn)
+    SPOTS.append(("beach_launch", 76.0, 189.0, 3.14159, 14, 12))
     # the jeeps
     jx, jy, ja = JEEP_WOODS
     for y in range(int(jy - 1), int(jy + 2)):

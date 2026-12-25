@@ -76,7 +76,9 @@ prompts switch to whichever device you used last.
 | Reel | R2 (analog) | LMB or Space |
 | Twitch, set the hook, lower rod on a jump | Cross or flick right stick | RMB or Shift |
 | Drag down / up | L1 / R1 | Q / E |
-| Board boat, bait shop, rod out / stow | Square | F |
+| Get in the truck, bait shop, rod out / stow | Square | F |
+| Board a boat, dig, chop, hitch the trailer | Hold Square | Hold F |
+| Carry the canoe, launch / winch the boat, load / unload the truck | Hold Cross | Hold E |
 | In the boat: step ashore, mark a rock | Hold Square | Hold F |
 | Tackle box | Triangle | Tab |
 | Fish log | Create | L |

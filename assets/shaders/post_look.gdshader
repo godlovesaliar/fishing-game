@@ -22,7 +22,14 @@ uniform float glow = 0.18;        // soft bloom off bright things
 uniform float lift = 0.035;       // raised blacks, so shadows aren't pitch
 uniform vec3 warm = vec3(1.04, 1.0, 0.93);
 
+// A spot the brush leaves alone (StageView.keep_clear): center and radii, in screen UV.
+uniform vec4 clear_spot = vec4(0.0);
+
 const int R = 3;
+
+float brushed(vec2 uv) {
+	return clear_spot.z > 0.0 ? smoothstep(0.6, 1.0, length((uv - clear_spot.xy) / clear_spot.zw)) : 1.0;
+}
 
 vec3 kuwahara(vec2 uv, vec2 px) {
 	// (px can be scaled: a bigger step is a bigger brush)
@@ -57,7 +64,7 @@ vec3 hybrid(vec2 uv, vec2 px) {
 	vec3 orig = texture(screen_tex, uv).rgb;
 	vec3 col = orig;
 	float crisp = texture(crisp_mask, uv).a;
-	float w = paint * (1.0 - smoothstep(0.2, 0.6, crisp));
+	float w = paint * (1.0 - smoothstep(0.2, 0.6, crisp)) * brushed(uv);
 	if (w > 0.01 && brush > 0.25) {
 		vec3 k = kuwahara(uv, px * brush);
 		// a speck that stands well apart from its brushed surroundings stays put
@@ -86,7 +93,7 @@ void fragment() {
 	float sat = saturation;
 	float con = contrast;
 	if (mode == 1) {
-		col = kuwahara(uv, px * 1.5);
+		col = mix(texture(screen_tex, uv).rgb, kuwahara(uv, px * 1.5), brushed(uv));
 	} else if (mode == 2) {
 		vec2 cell = px * pixel_size;
 		vec2 suv = (floor(uv / cell) + 0.5) * cell;

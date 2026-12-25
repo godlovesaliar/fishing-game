@@ -4,8 +4,10 @@ extends MenuBase
 ## does, lures sit in the compartments of the cantilever trays, live bait in the well at
 ## the bottom. Moving down into the lower trays or the well lifts the trays further out
 ## to get at them. The chosen compartment gets a pencil ring and its lure lifts out.
-## A note taped beside the box says what it is and holds the rods, wire leader, bobber
-## depth and drag. Gamepad first: the D-pad / stick picks, Cross puts a lure on.
+## Beside the box is the rod in your hand as it's rigged (RodSetupView), with a card of its
+## parts: rod, reel, line, wire leader, bobber depth and knot. Triangle goes between the box
+## and the rod. On the rod, up / down picks a part and left / right flips through what you
+## could have there; line only goes on with Cross, since the old line is lost.
 
 ## (the same order as TackleBoxView's trays)
 enum { FAR_UPPER, FAR_LOWER, NEAR_LOWER, NEAR_UPPER }
@@ -16,11 +18,23 @@ const ROWS := [[FAR_UPPER, 0], [FAR_UPPER, 1], [FAR_LOWER, 0], [FAR_LOWER, 1], [
 const FILL := [[NEAR_UPPER, 0], [NEAR_UPPER, 1], [FAR_UPPER, 0], [FAR_UPPER, 1],
 	[NEAR_LOWER, 0], [NEAR_LOWER, 1], [FAR_LOWER, 0], [FAR_LOWER, 1]]
 
+const BOX_SHIFT := -26.0
+const SETUP_AT := Vector2(212, 4)
+const SETUP_SIZE := Vector2(150, 250)
+const CARD_W := 122.0
+const CARD_X := 480.0 - CARD_W - 8.0
+const ROW_NAMES := {"rod": "Rod", "reel": "Reel", "line": "Line", "leader": "Wire leader", "depth": "Bobber depth", "knot": "Knot"}
+const DEPTH_MIN := 0.5
+const DEPTH_MAX := 6.0
+
 var view: TackleBoxView
 var _spots := {}            # Vector3i -> LureData
 var _note: Control
-var _note_lines: Array = [] # [kind, id] for the note's pickable lines: rods, leader, bobber
-var _cur := {}              # {"spot": Vector3i} or {"line": index}
+var setup: RodSetupView
+var _rows: Array = []       # the rod's parts on the card: "rod", "reel", "line" ...
+var _cur := {}              # {"spot": Vector3i} or {"row": index}
+var _last_spot := Vector3i(-9, -9, -9)     # where you were in the box
+var _line_id: StringName = &""             # the line you're looking at on the line row
 var _marks: Control
 
 
@@ -48,7 +62,12 @@ func build() -> void:
 	var c := canvas
 	view = TackleBoxView.new()
 	view.setup(page_size())
+	view.position.x = BOX_SHIFT
 	c.add_child(view)
+	setup = RodSetupView.new()
+	setup.position = SETUP_AT
+	setup.setup(SETUP_SIZE)
+	c.add_child(setup)
 	_spots = spots_for(DB.sorted_lures().filter(func(l): return GameState.lure_count(l.id) > 0))
 	for spot in _spots:
 		view.place(spot, _spots[spot])
@@ -66,7 +85,8 @@ func build() -> void:
 		if _spots[s].id == GameState.equipped_lure:
 			_cur = {"spot": s}
 	if _cur.is_empty():
-		_cur = {"spot": _spots.keys()[0]} if not _spots.is_empty() else {"line": 0}
+		_cur = {"spot": _spots.keys()[0]} if not _spots.is_empty() else ({"row": 0} if GameState.has_rod() else {})
+	_line_id = &""
 	view.target = 1.0
 	_update()
 
@@ -111,6 +131,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_press()
 		get_viewport().set_input_as_handled()
 		return
+	if event.is_action_pressed("tackle"):
+		_switch_side()
+		get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("drag_down") or event.is_action_pressed("drag_up"):
 		GameState.set_drag(GameState.drag + (0.1 if event.is_action_pressed("drag_up") else -0.1))
 		_update()
@@ -138,19 +162,12 @@ func _row_spots(r: int) -> Array:
 
 
 func _move(dir: Vector2i) -> void:
-	if _cur.has("line"):
-		var i: int = _cur.line
+	if _cur.has("row"):
 		if dir.y != 0:
-			_cur = {"line": clampi(i + dir.y, 0, _note_lines.size() - 1)}
-		elif dir.x != 0 and _note_lines[i][0] == "bobber":
-			GameState.bobber_depth_m = clampf(GameState.bobber_depth_m + 0.5 * dir.x, 0.5, 6.0)
-		elif dir.x < 0 and not _spots.is_empty():
-			# back into the box, to the nearest compartment on the right-hand side
-			var best: Vector3i = _spots.keys()[0]
-			for s in _spots:
-				if s.z > best.z or (s.z == best.z and absi(_row_of(s) - 4) < absi(_row_of(best) - 4)):
-					best = s
-			_cur = {"spot": best}
+			_cur = {"row": clampi(_cur.row + dir.y, 0, _rows.size() - 1)}
+			_line_id = &""
+		else:
+			_flip(dir.x)
 		_update()
 		return
 	var spot: Vector3i = _cur.spot
@@ -160,8 +177,8 @@ func _move(dir: Vector2i) -> void:
 		var k := row.find(spot) + dir.x
 		if k >= 0 and k < row.size():
 			_cur = {"spot": row[k]}
-		elif dir.x > 0 and not _note_lines.is_empty():
-			_cur = {"line": 0}
+		elif dir.x > 0:
+			_switch_side()
 	else:
 		var rr := r + dir.y
 		while rr >= 0 and rr < ROWS.size():
@@ -177,6 +194,65 @@ func _move(dir: Vector2i) -> void:
 	_update()
 
 
+## From the box to the rod, or back to the compartment you left.
+func _switch_side() -> void:
+	if _cur.has("spot"):
+		_last_spot = _cur.spot
+		_cur = {"row": 0}
+	elif not _spots.is_empty():
+		_cur = {"spot": _last_spot if _spots.has(_last_spot) else _spots.keys()[0]}
+	else:
+		return
+	_line_id = &""
+	Sfx.play("ui_move_01", 0.25)
+	_update()
+
+
+## What a row can be flipped through (ids), and which one it's on.
+func _choices(row: String) -> Array:
+	match row:
+		"rod": return GameState.rod_choices()
+		"reel": return GameState.reel_choices()
+		"line": return GameState.line_choices()
+	return []
+
+
+func _shown(row: String) -> StringName:
+	match row:
+		"rod": return GameState.equipped_rod
+		"reel": return GameState.reel().id
+		"line": return _line_id if _line_id != &"" else GameState.line().id
+	return &""
+
+
+func _flip(way: int) -> void:
+	var row: String = _rows[_cur.row]
+	match row:
+		"rod", "reel", "line":
+			var ids := _choices(row)
+			if ids.size() < 2:
+				return
+			var id: StringName = ids[posmod(ids.find(_shown(row)) + way, ids.size())]
+			if row == "rod":
+				GameState.equip_rod(id)
+				setup.refresh(way)
+				Sfx.play("ui_equip_rod_01", 0.5)
+			elif row == "reel":
+				GameState.put_reel(id)
+				Sfx.play("ui_equip_rod_01", 0.5)
+			else:
+				_line_id = id
+				Sfx.play("ui_move_01", 0.25)
+		"leader":
+			GameState.use_leader = not GameState.use_leader
+			Sfx.play("ui_select_01", 0.35)
+		"depth":
+			var was := GameState.bobber_depth_m
+			GameState.bobber_depth_m = clampf(was + 0.5 * way, DEPTH_MIN, DEPTH_MAX)
+			if GameState.bobber_depth_m != was:
+				Sfx.play("ui_move_01", 0.25)
+
+
 func _press() -> void:
 	if _cur.has("spot"):
 		var l: LureData = _spots.get(_cur.spot)
@@ -184,135 +260,196 @@ func _press() -> void:
 			GameState.equip_lure(l.id)
 			Sfx.play("ui_equip_lure_01", 0.5)
 	else:
-		var line: Array = _note_lines[_cur.line]
-		match line[0]:
-			"rod":
-				GameState.equip_rod(line[1])
-				Sfx.play("ui_equip_rod_01", 0.5)
-			"leader":
-				GameState.use_leader = not GameState.use_leader
-				Sfx.play("ui_select_01", 0.35)
-			"retie":
-				GameState.retie()
-				Sfx.play("ui_equip_lure_01", 0.5)
-			"respool":
-				GameState.respool()
-				Sfx.play("ui_equip_lure_01", 0.5)
+		match _rows[_cur.row]:
+			"rod", "reel", "leader":
+				_flip(1)
+			"line":
+				var id := _shown("line")
+				if _wants_line(id) and GameState.wind_on(id):
+					_line_id = &""
+					setup.refresh()
+					setup.wind()
+					Sfx.play("ui_equip_lure_01", 0.5)
+			"knot":
+				if GameState.knot() < 0.995:
+					GameState.retie()
+					Sfx.play("ui_equip_lure_01", 0.5)
 	_update()
 
 
-## Re-reads the selection: opens the box as far as it needs to go, moves the ring,
-## rewrites the note.
+## Can this line go on, and would it change anything? (Not the same line on a full reel.)
+func _wants_line(id: StringName) -> bool:
+	if not GameState.can_wind(id):
+		return false
+	return id != GameState.line().id or GameState.spooled_m() < GameState.line_capacity() - 0.5 or GameState.knot() < 0.995
+
+
+## Re-reads the selection: opens the box as far as it needs to go, moves the ring, and
+## shows the rod as it's rigged now.
 func _update() -> void:
-	_note_lines.clear()
-	for id in GameState.rod_choices():
-		_note_lines.append(["rod", id])
-	if GameState.has_gear(&"wire_leader"):
-		_note_lines.append(["leader", &""])
-	var lure := GameState.lure()
-	if lure and lure.uses_bobber:
-		_note_lines.append(["bobber", &""])
-	_note_lines.append(["retie", &""])
-	if GameState.can_respool():
-		_note_lines.append(["respool", &""])
-	if _cur.has("line"):
-		_cur.line = clampi(_cur.line, 0, _note_lines.size() - 1)
+	_rows.clear()
+	if GameState.has_rod():
+		_rows.append_array(["rod", "reel", "line"])
+		if GameState.has_gear(&"wire_leader"):
+			_rows.append("leader")
+		var lure := GameState.lure()
+		if lure and lure.uses_bobber:
+			_rows.append("depth")
+		_rows.append("knot")
+	if _cur.has("row") and _rows.is_empty():
+		_cur = {}
+	if _cur.has("row"):
+		_cur.row = clampi(_cur.row, 0, _rows.size() - 1)
 	if _cur.has("spot"):
 		view.selected = _cur.spot
 		if _cur.spot.x < 0 or _cur.spot.x in [FAR_LOWER, NEAR_LOWER]:
 			view.target = 2.0
 	else:
 		view.selected = Vector3i(-9, -9, -9)
-	_build_note()
+	setup.refresh()
+	var roll := _shown("line") if _picked() == "line" else &""
+	setup.show_roll(DB.line(roll) if roll != &"" and float(GameState.line_rolls.get(roll, 0.0)) >= 1.0 else null)
+	_build_cards()
 
 
-func _build_note() -> void:
+## The rod part the pencil is on ("" in the box).
+func _picked() -> String:
+	return _rows[_cur.row] if _cur.has("row") else ""
+
+
+func _card(at: Vector2) -> Array:
+	var paper := Paper.panel(_note, Rect2(at, Vector2(CARD_W, 10)), Paper.box(Gauges.KRAFT, Color(0, 0, 0, 0), 0, 1, true))
+	var col := VBoxContainer.new()
+	col.position = Vector2(8, 6)
+	col.custom_minimum_size = Vector2(CARD_W - 16, 0)
+	col.add_theme_constant_override("separation", 0)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	paper.add_child(col)
+	return [paper, col]
+
+
+func _build_cards() -> void:
 	for ch in _note.get_children():
 		ch.queue_free()
-	var w := 136.0
-	var paper := Paper.panel(_note, Rect2(0, 0, w, 10), Paper.box(Gauges.KRAFT, Color(0, 0, 0, 0), 0, 1, true))
-	var col := VBoxContainer.new()
-	col.position = Vector2(8, 7)
-	col.custom_minimum_size = Vector2(w - 16, 0)
-	col.add_theme_constant_override("separation", 1)
-	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_note.add_child(col)
 	var ink := Gauges.DARK
 	var soft := Color("4f463a")
-	if _spots.is_empty():
-		Paper.text(col, Vector2.ZERO, "Empty! Visit the bait shop.", 9, ink, true, w - 16)
+	var w := CARD_W - 16.0
+	# what you're looking at
+	var about := _card(Vector2(CARD_X, 10))
+	var col: VBoxContainer = about[1]
 	var l: LureData = _spots.get(_cur.get("spot", Vector3i(-9, -9, -9)))
+	var part := _picked()
 	if l:
-		Paper.text(col, Vector2.ZERO, l.display_name, 11, ink, true, w - 16)
-		var cnt := "x%d" % GameState.lure_count(l.id)
-		if l.id == GameState.equipped_lure:
-			cnt += "    on line"
-		Paper.text(col, Vector2.ZERO, cnt, 8, soft, true)
-		Paper.text(col, Vector2.ZERO, l.description, 7, soft, false, w - 16)
-	elif _cur.has("line") and _note_lines[_cur.line][0] == "rod":
-		var r := DB.rod(_note_lines[_cur.line][1])
-		Paper.text(col, Vector2.ZERO, r.display_name, 11, ink, true, w - 16)
-		Paper.text(col, Vector2.ZERO, r.description, 7, soft, false, w - 16)
-	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 5)
-	col.add_child(gap)
-	Paper.text(col, Vector2.ZERO, "Rods", 9, ink, true)
-	for i in _note_lines.size():
-		var line: Array = _note_lines[i]
-		var picked: bool = _cur.has("line") and _cur.line == i
-		var lab: Label
-		match line[0]:
-			"rod":
-				var r := DB.rod(line[1])
-				var on: bool = line[1] == GameState.equipped_rod
-				var ln := DB.line(GameState.rod_lines.get(line[1], &"mono_6"))
-				var rl := DB.reel(GameState.rod_reels.get(line[1], &""))
-				if rl == null:
-					rl = DB.basic_reel(r.rod_type)
-				lab = Paper.text(col, Vector2.ZERO, ("> " if on else "") + r.display_name, 8, ink, on, w - 16)
-				var on_reel := "  %d m" % int(GameState.rod_spooled.get(line[1], GameState.line_capacity(line[1])))
-				Paper.text(col, Vector2.ZERO, "%s, %s%s" % [rl.display_name if rl else "reel", ln.display_name, on_reel], 6, soft, false, w - 16)
-			"leader":
-				lab = Paper.text(col, Vector2.ZERO, "Wire leader: %s (%d left)" % ["On" if GameState.use_leader else "Off", int(GameState.gear[&"wire_leader"])], 8, ink, false, w - 16)
-			"bobber":
-				lab = Paper.text(col, Vector2.ZERO, "Bobber depth  %.1f m" % GameState.bobber_depth_m, 8, ink, true, w - 16)
-			"retie":
-				lab = Paper.text(col, Vector2.ZERO, "Retie", 8, ink, true, w - 16)
-			"respool":
-				lab = Paper.text(col, Vector2.ZERO, "Respool", 8, ink, true, w - 16)
-		if lab and picked:
-			lab.set_meta("picked", true)
-	var gap2 := Control.new()
-	gap2.custom_minimum_size = Vector2(0, 3)
-	col.add_child(gap2)
-	Paper.text(col, Vector2.ZERO, "Drag %d%%" % int(round(GameState.drag * 100)), 8, ink, true)
+		Paper.text(col, Vector2.ZERO, l.display_name, 11, ink, true, w)
+		Paper.text(col, Vector2.ZERO, "x%d%s" % [GameState.lure_count(l.id), "    on line" if l.id == GameState.equipped_lure else ""], 8, soft, true)
+		for id in GameState.rods_with(l.id):
+			Paper.text(col, Vector2.ZERO, "on %s" % DB.rod(id).display_name, 6, soft, true, w)
+		Paper.text(col, Vector2.ZERO, l.description, 7, soft, false, w)
+	elif part == "rod":
+		Paper.text(col, Vector2.ZERO, GameState.rod().display_name, 11, ink, true, w)
+		Paper.text(col, Vector2.ZERO, GameState.rod().description, 7, soft, false, w)
+	elif part == "reel":
+		Paper.text(col, Vector2.ZERO, GameState.reel().display_name, 11, ink, true, w)
+		Paper.text(col, Vector2.ZERO, GameState.reel().description, 7, soft, false, w)
+	elif part == "line":
+		var id := _shown("line")
+		Paper.text(col, Vector2.ZERO, DB.line(id).display_name, 11, ink, true, w)
+		if id == GameState.line().id:
+			Paper.text(col, Vector2.ZERO, "On reel  %d / %d m" % [int(GameState.spooled_m()), int(GameState.line_capacity())], 8, soft, true)
+		var left := float(GameState.line_rolls.get(id, 0.0))
+		Paper.text(col, Vector2.ZERO, "On roll  %d m" % int(left), 8, soft, true)
+		if left < GameState.fill_m(id) - 0.5:
+			Paper.text(col, Vector2.ZERO, "Needs  %d m" % ceili(GameState.fill_m(id)), 8, Paper.RED, true)
+	elif _spots.is_empty() and _rows.is_empty():
+		Paper.text(col, Vector2.ZERO, "Empty! Visit the bait shop.", 9, ink, true, w)
+	else:
+		about[0].visible = false
+	# the rod, part by part
+	var parts := _card(Vector2(CARD_X, 120))
+	col = parts[1]
+	parts[0].visible = not _rows.is_empty()
+	var picked_label: Label
+	for i in _rows.size():
+		var row: String = _rows[i]
+		var s := ""
+		match row:
+			"rod": s = GameState.rod().display_name
+			"reel": s = GameState.reel().display_name
+			"line": s = DB.line(_shown("line")).display_name
+			"leader": s = "%s  (%d left)" % ["On" if GameState.use_leader else "Off", int(GameState.gear[&"wire_leader"])]
+			"depth": s = "%.1f m" % GameState.bobber_depth_m
+			"knot": s = "%d%%" % int(round(GameState.knot() * 100.0))
+		Paper.text(col, Vector2.ZERO, ROW_NAMES[row], 6, soft)
+		var lab := Paper.text(col, Vector2.ZERO, s, 8, ink, true)
+		if lab.get_theme_font("font").get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x > w:
+			lab.add_theme_font_size_override("font_size", 7)
+		if _cur.get("row", -1) == i:
+			picked_label = lab
+	if GameState.has_rod():
+		Paper.text(col, Vector2.ZERO, "Drag  %d%%" % int(round(GameState.drag * 100)), 8, ink, true)
 	await get_tree().process_frame
-	if not is_instance_valid(col):
+	if not is_instance_valid(col) or not is_instance_valid(about[1]):
 		return
-	paper.size = Vector2(w, col.get_combined_minimum_size().y + 14)
-	_note.position = Vector2(480 - w - 10, clampf(132 - paper.size.y * 0.5, 8, 250 - paper.size.y))
-	_note.rotation = 0.015
-	for lab in col.get_children():
-		if lab is Label and lab.has_meta("picked"):
-			var u := ColorRect.new()
-			u.color = Gauges.DARK
-			u.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			u.position = col.position + lab.position + Vector2(0, lab.size.y - 2)
-			var tw: float = lab.get_theme_font("font").get_string_size(lab.text, HORIZONTAL_ALIGNMENT_LEFT, -1, lab.get_theme_font_size("font_size")).x
-			u.size = Vector2(minf(tw, w - 16), 1.2)
-			_note.add_child(u)
+	for c in [about, parts]:
+		c[0].size = Vector2(CARD_W, c[1].get_combined_minimum_size().y + 12)
+	parts[0].position.y = 248.0 - parts[0].size.y
+	about[0].rotation = 0.012
+	_tape(about[0])
+	if picked_label:
+		_mark_row(parts[0], col, picked_label)
+
+
+## Underlines the picked row and, where it can be flipped, points left and right from it.
+func _mark_row(paper: Control, col: Control, lab: Label) -> void:
+	var tw: float = lab.get_theme_font("font").get_string_size(lab.text, HORIZONTAL_ALIGNMENT_LEFT, -1, lab.get_theme_font_size("font_size")).x
+	var at := col.position + lab.position
+	var u := ColorRect.new()
+	u.color = Gauges.DARK
+	u.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	u.position = at + Vector2(0, lab.size.y - 1)
+	u.size = Vector2(minf(tw, CARD_W - 16), 1.2)
+	paper.add_child(u)
+	var row := _picked()
+	var back := _choices(row).size() > 1 or row == "leader"
+	var on := back
+	if row == "depth":
+		back = GameState.bobber_depth_m > DEPTH_MIN
+		on = GameState.bobber_depth_m < DEPTH_MAX
+	var mid := at.y + lab.size.y * 0.5
+	for a in [[back, 4.5, -1.0], [on, CARD_W - 4.5, 1.0]]:
+		if a[0]:
+			var tri := Polygon2D.new()
+			tri.color = Gauges.DARK
+			tri.polygon = PackedVector2Array([Vector2(a[2] * 2.2, 0), Vector2(-a[2] * 1.6, -3), Vector2(-a[2] * 1.6, 3)])
+			tri.position = Vector2(a[1], mid)
+			paper.add_child(tri)
+
+
+func _tape(paper: Control) -> void:
 	var tape := ColorRect.new()
 	tape.color = Color(0.86, 0.82, 0.69, 0.75)
 	tape.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tape.position = Vector2(w * 0.5 - 16, -5)
+	tape.position = Vector2(CARD_W * 0.5 - 16, -5)
 	tape.size = Vector2(32, 10)
 	tape.rotation = -0.05
-	_note.add_child(tape)
+	paper.add_child(tape)
 
 
 func _draw_marks() -> void:
 	# the prompts along the bottom
-	var pairs := [["move", "pick"], ["accept", "put on"], ["drag_down", "Drag -"], ["drag_up", "Drag +"], ["cancel", "close"]]
+	var pairs := [["move", "pick"]]
+	match _picked():
+		"":
+			pairs.append(["accept", "put on"])
+		"line":
+			if _wants_line(_shown("line")):
+				pairs.append(["accept", "spool on"])
+		"knot":
+			if GameState.knot() < 0.995:
+				pairs.append(["accept", "retie"])
+	if GameState.has_rod() and not _spots.is_empty():
+		pairs.append(["tackle", "rod" if _cur.has("spot") else "box"])
+	pairs.append_array([["drag_down", "Drag -"], ["drag_up", "Drag +"], ["cancel", "close"]])
 	var w := Gauges.prompt_row_width(pairs)
 	Gauges.prompt_row(_marks, Vector2(240.0 - w * 0.5, 261.0), pairs)
 

@@ -47,6 +47,15 @@ const LAMP_AMBIENT_LIFT := 0.4
 var night_glows: Array[StandardMaterial3D] = []
 var water_mat: ShaderMaterial
 var zoom := 12.0
+## Resting on the log by the fire: how far into the seat (0..1), what the hands do there,
+## and the camera easing in (until you zoom yourself).
+var _rest_w := 0.0
+var _rest: RestPose
+var _rest_zoom := -1.0
+var _rest_own := false   # you zoomed while sitting: the camera is yours till you get up
+const REST_ZOOM := 6.5
+const LOG_TOP := 0.12           # the log's height (HomeProps._ring)
+const LOG_KNEES := 0.64         # knees up, clear of the ring's stones
 const ZOOM_MIN := 2.5          # close enough to see the angler's clothes
 const ZOOM_MAX := 22.0
 var _corner_h: PackedFloat32Array
@@ -102,6 +111,7 @@ func build(overworld: Overworld) -> void:
 	pal = SeasonLook.palette(WorldClock.season)
 	_build_env()
 	await _compute_corners()
+	map.ground = ground_h   # (how far you can wade and the truck can ford)
 	await Loading.step(0.25)
 	await _build_terrain()
 	await Loading.step(0.34)
@@ -993,6 +1003,8 @@ func _build_trees() -> void:
 	trees = IsoTrees.new()
 	add_child(trees)
 	await trees.build(self)
+	map.trunk_in = trees.trunk_in
+	map.landmark_at = trees._cleared
 
 
 func _build_cover() -> void:
@@ -1316,6 +1328,52 @@ func rebuild_boat() -> void:
 	_boat_spot = boat_seat()
 
 
+## Your other boat at Turner (main._spare_boat), standing where you left it.
+var _spare: Node3D
+var _spare_is := {}
+
+## The model that's the canoe: the live boat, or the spare while you use your own at Turner.
+func canoe_node() -> Node3D:
+	return _spare if _spare and _spare_is.get("kind", &"") == &"canoe" else boat_model
+
+
+## True when it had to change.
+func show_spare(s: Dictionary) -> bool:
+	if s == _spare_is:
+		if _spare and not s.ashore:   # (afloat: the same gentle rock as the live one)
+			_spare.position.y = sin(_t * 1.6 + 1.0) * 0.012 + 0.02
+			_spare.rotation.x = sin(_t * 1.2 + 0.5) * 0.012
+		return false
+	_spare_is = s.duplicate()
+	if _spare:
+		_spare.queue_free()
+		_spare = null
+	if s.is_empty():
+		return true
+	_spare = Node3D.new()
+	LookMask.tag(_spare)
+	if s.kind == &"bass":
+		var bb := BassBoat.model()
+		bb.scale = Vector3.ONE * BOAT_SCALE
+		_spare.add_child(bb)
+	else:
+		var path := CANOE_MODEL if s.kind == &"canoe" else BOAT_MODEL
+		if ResourceLoader.exists(path):
+			var m := (load(path) as PackedScene).instantiate() as Node3D
+			m.scale = Vector3.ONE * BOAT_SCALE
+			_spare.add_child(m)
+	add_child(_spare)
+	var at := to3(s.pos)
+	if s.ashore:   # (keel up, as _beached_boat lays it)
+		at.y = ground_h(at.x, at.z) + 0.56 * BOAT_SCALE
+		_spare.rotation = Vector3(PI, -float(s.heading), 0.0)
+	else:
+		at.y = 0.02
+		_spare.rotation = Vector3(0.0, -float(s.heading), 0.0)
+	_spare.position = at
+	return true
+
+
 func _make_boat() -> Node3D:
 	var root := Node3D.new()
 	LookMask.tag(root)
@@ -1452,19 +1510,27 @@ func _process(dt: float) -> void:
 		var under := map.char_at(tile)
 		ppos.y = DOCK_H + 0.04 if under == "D" else (BRIDGE_H + 0.04 if under == "F" else surface_h(ppos.x, ppos.z))
 	var pace := Vector2(ppos.x - player_model.position.x, ppos.z - player_model.position.z).length() / maxf(dt, 0.0001)
+	_rest_w = move_toward(_rest_w, 1.0 if p.resting else 0.0, dt / 0.4)
+	if _rest_w > 0.0:
+		var seat := Vector3(p.rest_seat.x, ground_h(p.rest_seat.x, p.rest_seat.y), p.rest_seat.y)
+		ppos = ppos.lerp(seat, smoothstep(0.0, 1.0, _rest_w))
+		pace = 0.0 if p.resting else pace
 	player_model.position = ppos
 	player_model.visible = not p.driving   # (in the cab, at the wheel)
 	var face: Vector2 = p.aim_dir if p.state == Player.State.AIM else p.facing
 	_beached_boat(b, ppos)
 	# in the canoe he stays on the seat, facing the bow, and turns at the waist to cast
-	player_model.seated = p.in_boat and _paddle != null
+	player_model.seated = (p.in_boat and _paddle != null) or p.resting
+	_rest_tick(p)
 	player_model.portage = b.carried and is_canoe()
 	player_model.rod_stowed = p.rod_stowed   # (Square; casting takes it out)
 	var twist := 0.0
-	if player_model.seated:
+	if player_model.seated and not p.resting:
 		face = Vector2.from_angle(b.heading)
 		if p.state == Player.State.AIM or p.state == Player.State.FLIGHT:
 			twist = clampf(-angle_difference(b.heading, p.aim_dir.angle()), -1.4, 1.4)
+		elif p.busy_t > 0.0 and p.wave_dir != Vector2.ZERO:   # (waving someone off)
+			twist = clampf(-angle_difference(b.heading, p.wave_dir.angle()), -1.4, 1.4)
 	player_model.pose.sit_twist = twist
 	# Mixamo rigs face +Z; the map's angle 0 is +X
 	player_model.rotation.y = lerp_angle(player_model.rotation.y, -atan2(face.y, face.x) + PI / 2.0, clampf(dt * 12.0, 0.0, 1.0))
@@ -1502,6 +1568,33 @@ func _process(dt: float) -> void:
 	_draw_lines()
 
 
+## On the log: hips at its height, and RestPose told where the fire is.
+func _rest_tick(p: Player) -> void:
+	if p.in_boat:
+		player_model.pose.chair_hip = 0.0
+	if p.resting:
+		if _rest == null:
+			_rest = RestPose.on(player_model)
+		player_model.pose.chair_hip = LOG_TOP / (player_model.scale.x * Angler.HEIGHT / Angler.RIG_HEIGHT) + 0.1
+		player_model.pose.chair_reach = LOG_KNEES
+		var c := HomeBase.ring_spot(p.rest_ring)
+		_rest.fire_at = player_model.skeleton.global_transform.affine_inverse() * Vector3(c.x, ground_h(c.x, c.y), c.y)
+		_rest.lit = HomeBase.fire_lit() and HomeBase.fire_tile == p.rest_ring
+		if _rest_zoom < 0.0:
+			_rest_zoom = zoom
+	else:
+		_rest_zoom = -1.0
+		_rest_own = false
+	if _rest:
+		_rest.resting = p.resting
+
+
+## R3 on the log: the next thing to do with your hands (see RestPose.next).
+func next_idle() -> void:
+	if _rest and _rest.resting:
+		_rest.next()
+
+
 func _place_camera(_dt: float) -> void:
 	# Right stick up / down zooms, left / right turns the camera around the angler
 	# (Z / X on the keyboard). It's only used for the rod while fishing.
@@ -1515,9 +1608,17 @@ func _place_camera(_dt: float) -> void:
 		yaw = wrapf(yaw - turn * _dt * 2.2, -PI, PI)
 		# walking and aiming follow the camera: stick up is always "into the screen"
 		GameInput.move_rotation = -PI / 4.0 - yaw
-	camera.size = lerpf(camera.size, zoom, 0.15)
+	var want := zoom
+	if _rest_zoom >= 0.0 and not _rest_own:
+		if zoom != _rest_zoom:
+			zoom = clampf(camera.size + zoom - _rest_zoom, ZOOM_MIN, ZOOM_MAX)   # (from where it is now)
+			_rest_own = true
+			want = zoom
+		else:
+			want = minf(zoom, REST_ZOOM)
+	camera.size = lerpf(camera.size, want, 0.15 if _rest_w <= 0.0 or _rest_own else 0.05)
 	# zoomed out, the angler grows a little so he still reads as a person
-	player_model.scale = Vector3.ONE * clampf(1.0 + (camera.size - 6.0) / 16.0 * 0.6, 1.0, 1.6)
+	player_model.scale = Vector3.ONE * lerpf(clampf(1.0 + (camera.size - 6.0) / 16.0 * 0.6, 1.0, 1.6), 1.0, _rest_w)
 	# the headlamp comes on after dark, if you own one and haven't switched it off
 	# (fades in through dusk, and eases on and off when switched)
 	var lamp_want := 0.0

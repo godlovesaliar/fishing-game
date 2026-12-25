@@ -259,11 +259,11 @@ func store_food(id: StringName, put_in: bool) -> bool:
 	return true
 
 
-## All of a lure or bait into the chest, or back out. One of what's tied on stays with you.
+## All of a lure or bait into the chest, or back out. What's tied on your rods stays there.
 func store_tackle(id: StringName, put_in: bool) -> bool:
 	var key := String(id)
 	if put_in:
-		var n := GameState.lure_count(id) - (1 if GameState.equipped_lure == id else 0)
+		var n := GameState.lure_count(id) - GameState.tied_count(id)
 		if n <= 0:
 			return false
 		chest.tackle[key] = in_chest("tackle", id) + n

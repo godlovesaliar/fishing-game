@@ -23,14 +23,39 @@ const TEXT := {
 	"fish": "Fish to sell. Or eat.",
 	"antler": "Looked pretty cool I guess.",
 }
-## The small things' places, filled in order: four across, three deep, in front of the bag.
+## The small things' places, filled in order, in front of the bag. A big load is laid out
+## on the sheet opened out (WIDE times its size), with more and roomier places.
+const WIDE := 1.25
 const GRID_X := [-0.185, -0.055, 0.075, 0.205]
 const GRID_Z := [0.0, 0.165, 0.33]
 const CELL := Vector3(0.112, 0.10, 0.112)
+const WIDE_GRID_X := [-0.32, -0.16, 0.0, 0.16, 0.32]
+const WIDE_GRID_Z := [0.0, 0.155, 0.31]
+const WIDE_CELL := Vector3(0.138, 0.12, 0.138)
+## Bigger gear, at its real size: [place, room it's fitted in, ring, turn]. The first four go
+## either side of the bag, the rest in front of the small things (on the opened-out sheet).
+const BIG := {
+	&"cook_kit": [Vector2(-0.33, -0.275), Vector3(0.40, 0.20, 0.27), Vector2(0.14, 0.20), PI / 2.0],
+	&"headlamp": [Vector2(0.325, -0.29), Vector3(0.24, 0.14, 0.20), Vector2(0.135, 0.115), 0.0],
+	&"tent": [Vector2(-0.565, -0.27), Vector3.ZERO, Vector2(0.1, 0.25), 0.0],
+	&"sleeping_bag": [Vector2(0.56, -0.27), Vector3(0.42, 0.21, 0.21), Vector2(0.115, 0.225), PI / 2.0],
+	&"seine": [Vector2(0.0, 0.675), Vector3(0.62, 0.16, 0.13), Vector2(0.32, 0.075), 0.0],
+	&"cooler": [Vector2(-0.19, 0.5), Vector3(0.28, 0.21, 0.17), Vector2(0.155, 0.1), 0.0],
+	&"minnow_trap": [Vector2(0.17, 0.5), Vector3(0.28, 0.16, 0.15), Vector2(0.16, 0.1), 0.0],
+}
+const FRONT := [&"seine", &"cooler", &"minnow_trap"]
+## The piles and long things down the two sides, and which side each would rather be on.
+const LEFT := ["logs", "sticks", "axe"]
+const RIGHT := ["stones", "junk", "fish"]
+const SIDE_X := 0.46
+const SIDE_Z := [-0.285, 0.02, 0.33]
+const SIDE_Z_LOW := [0.125, 0.365]       # (with gear beside the bag)
+const WIDE_SIDE_X := 0.61
+const WIDE_SIDE_Z := [0.125, 0.38, 0.625]
 ## (these are built with their faces to the side: turned to look at you)
 const FACE_FRONT := ["food:trail_mix", "gear:depth_finder"]
 ## Gear kept in the pack, in the order it's laid out.
-const GEAR_ORDER := [&"tent", &"sleeping_bag", &"cook_kit", &"headlamp", &"cooler", &"depth_finder", &"wire_leader", &"firestarter", &"seine", &"minnow_trap"]
+const GEAR_ORDER := [&"tent", &"sleeping_bag", &"cook_kit", &"coffee_pot", &"coffee_grounds", &"headlamp", &"cooler", &"depth_finder", &"wire_leader", &"firestarter", &"seine", &"minnow_trap"]
 const SLOTS := Wear.SLOTS
 const TURN_SPEED := 2.4
 
@@ -38,6 +63,8 @@ var view: PackView
 var player: Player          # (set by main: waders stay on while you stand in the water)
 var _entries := {}          # key -> {name, n, cap, desc, res, act}
 var _sel := ""
+var _wide := false          # the sheet's opened out for a big load
+var _side_at := {}          # pile -> its place down a side
 var _gear := false
 var _slot := 1
 var _note: Control
@@ -107,55 +134,117 @@ func _add(key: String, title_text: String, n: int, cap: int, desc: String, act :
 func _lay_out() -> void:
 	_entries.clear()
 	var pk := HomeBase.pack
+	_plan_sides()
 	if int(pk.logs) > 0:
 		_add("logs", "Logs", pk.logs, HomeBase.carry("logs"), TEXT.logs)
-		view.lay("logs", view.logs(pk.logs), Vector2(-0.45, -0.28), Vector2(0.215, 0.135))
+		view.lay("logs", view.logs(pk.logs), _side_at.logs, Vector2(0.215, 0.135))
 	if int(pk.sticks) > 0:
 		_add("sticks", "Sticks", pk.sticks, HomeBase.carry("sticks"), TEXT.sticks)
-		view.lay("sticks", view.sticks(pk.sticks), Vector2(-0.465, 0.0), Vector2(0.21, 0.105))
+		view.lay("sticks", view.sticks(pk.sticks), _side_at.sticks, Vector2(0.21, 0.105))
 	if HomeBase.has_axe:
 		_add("axe", "Wood Axe", 1, 0, TEXT.axe)
 		var axe := view.part("PK_Axe")
 		axe.scale = Vector3.ONE * 0.66
 		axe.rotation.y = 0.5
-		view.lay("axe", axe, Vector2(-0.465, 0.29), Vector2(0.2, 0.15))
+		view.lay("axe", axe, _side_at.axe, Vector2(0.2, 0.15))
 	if int(pk.stones) > 0:
 		_add("stones", "Stones", pk.stones, HomeBase.carry("stones"), TEXT.stones)
-		view.lay("stones", view.stones(pk.stones), Vector2(0.45, -0.29), Vector2(0.175, 0.155))
+		view.lay("stones", view.stones(pk.stones), _side_at.stones, Vector2(0.175, 0.155))
 	if not HomeBase.haul.is_empty():
 		var kinds: Array = HomeBase.haul.map(func(h): return String(h.kind))
 		_add("junk", "Junk", kinds.size(), HomeBase.haul_max(), TEXT.junk)
-		view.lay("junk", view.junk(kinds), Vector2(0.47, 0.03), Vector2(0.23, 0.155))
+		view.lay("junk", view.junk(kinds), _side_at.junk, Vector2(0.23, 0.155))
 	if not GameState.creel.is_empty():
 		_add("fish", "Kept Fish", GameState.creel.size(), GameState.CREEL_LIMIT, TEXT.fish)
-		view.lay("fish", _fish(), Vector2(0.45, 0.335), Vector2(0.2, 0.12))
+		view.lay("fish", _fish(), _side_at.fish, Vector2(0.2, 0.12))
 	# the small things, in rows in front of the bag
 	var cell := 0
 	for id in DB.food:
 		if int(Camp.food.get(id, 0)) > 0:
 			var f: FoodData = DB.food[id]
 			_add("food:" + String(id), f.display_name, int(Camp.food[id]), 0, f.description, "Eat")
-			cell = _lay_small("food:" + String(id), ItemView.model_for(f), cell)
+			# cooked fish: one slot, the real fish stacked (CookView.cooked_stack)
+			cell = _lay_small("food:" + String(id), CookView.cooked_stack() if id == &"cooked_fish" else ItemView.model_for(f), cell)
 	for id in GEAR_ORDER:
-		if not GameState.has_gear(id) or (id == &"tent" and Camp.has_camp()) or (id == &"sleeping_bag" and not Camp.bag_loose()) or (id == &"minnow_trap" and Camp.traps_loose() <= 0):
-			continue   # (a pitched tent isn't in the pack, nor a bag laid out in it, nor traps in the water)
+		if not _carrying(id):
+			continue
 		var g: GearData = DB.gear.get(id)
 		if g == null:
 			continue
 		_add("gear:" + String(id), g.display_name, Camp.traps_loose() if id == &"minnow_trap" else int(GameState.gear[id]), 0, g.description, "Switch" if id == &"headlamp" else "")
-		cell = _lay_small("gear:" + String(id), ItemView.model_for(g), cell)
+		if BIG.has(id):
+			view.lay("gear:" + String(id), _big_model(id, g), BIG[id][0], BIG[id][2])
+		else:
+			cell = _lay_small("gear:" + String(id), ItemView.model_for(g), cell)
 	if GameState.finds.has("antler"):
 		_add("antler", "Antler", 1, 0, TEXT.antler)
 		cell = _lay_small("antler", view.part("PK_Antler"), cell)
 
 
+## Whether a piece of gear is with you (a pitched tent isn't, nor a bag laid out in it, nor
+## traps in the water).
+func _carrying(id: StringName) -> bool:
+	if not GameState.has_gear(id) or not DB.gear.has(id):
+		return false
+	match id:
+		&"tent": return not Camp.has_camp()
+		&"sleeping_bag": return Camp.bag_loose()
+		&"minnow_trap": return Camp.traps_loose() > 0
+	return true
+
+
+## Finds each pile a place down one side or the other, and opens the sheet out if they don't
+## all fit, or if there's gear to go along the front.
+func _plan_sides() -> void:
+	var have := {
+		"logs": int(HomeBase.pack.logs) > 0, "sticks": int(HomeBase.pack.sticks) > 0, "axe": HomeBase.has_axe,
+		"stones": int(HomeBase.pack.stones) > 0, "junk": not HomeBase.haul.is_empty(), "fish": not GameState.creel.is_empty(),
+	}
+	var left := LEFT.filter(func(k): return have[k])
+	var right := RIGHT.filter(func(k): return have[k])
+	var left_z: Array = SIDE_Z_LOW if _carrying(&"tent") or _carrying(&"cook_kit") else SIDE_Z
+	var right_z: Array = SIDE_Z_LOW if _carrying(&"sleeping_bag") or _carrying(&"headlamp") else SIDE_Z
+	_wide = left.size() + right.size() > left_z.size() + right_z.size() or FRONT.any(_carrying)
+	if _wide:
+		left_z = WIDE_SIDE_Z
+		right_z = WIDE_SIDE_Z
+	# one side too full: its last things go across
+	while left.size() > left_z.size():
+		right.append(left.pop_back())
+	while right.size() > right_z.size():
+		left.append(right.pop_back())
+	view.widen(WIDE if _wide else 1.0)
+	var x := WIDE_SIDE_X if _wide else SIDE_X
+	_side_at.clear()
+	for i in left.size():
+		_side_at[left[i]] = Vector2(-x, left_z[i])
+	for i in right.size():
+		_side_at[right[i]] = Vector2(x, right_z[i])
+
+
+## A bigger piece of gear at its real size. The tent's rolled up in its sack, and a second
+## minnow trap sits on the first.
+func _big_model(id: StringName, g: GearData) -> Node3D:
+	if id == &"tent":
+		return PackView.tent_sack()
+	var root := Node3D.new()
+	for i in (mini(Camp.traps_loose(), 2) if id == &"minnow_trap" else 1):
+		var f := PackView.fitted(ItemView.model_for(g), BIG[id][1])
+		f.position = Vector3(0.02, 0.10, -0.05) * i
+		f.rotation.y = BIG[id][3] + 0.12 * i
+		root.add_child(f)
+	return root
+
+
 func _lay_small(key: String, model: Node3D, cell: int) -> int:
-	if cell >= GRID_X.size() * GRID_Z.size():
+	var xs: Array = WIDE_GRID_X if _wide else GRID_X
+	var zs: Array = WIDE_GRID_Z if _wide else GRID_Z
+	if cell >= xs.size() * zs.size():
 		_entries.erase(key)
 		return cell
-	var f := PackView.fitted(model, CELL * (1.3 if key == "antler" else 1.0))
+	var f := PackView.fitted(model, (WIDE_CELL if _wide else CELL) * ({"antler": 1.3, "gear:coffee_pot": 1.4}.get(key, 1.0) as float))
 	f.rotation.y = 0.2 * sin(cell * 2.1) + (-PI / 2.0 if key in FACE_FRONT else 0.0)
-	view.lay(key, f, Vector2(GRID_X[cell % 4], GRID_Z[cell / 4]), Vector2(0.066, 0.066))
+	view.lay(key, f, Vector2(xs[cell % xs.size()], zs[cell / xs.size()]), Vector2.ONE * (0.08 if _wide else 0.066))
 	return cell + 1
 
 
@@ -258,7 +347,7 @@ func _choices() -> Array:
 
 
 func _stuck() -> bool:
-	return SLOTS[_slot][0] == "legs" and GameState.wearing(&"waders") and player != null and player.wading()
+	return SLOTS[_slot][0] == "legs" and GameState.wearing(&"waders") and player != null and player.needs_waders()
 
 
 func _change(dir: int) -> void:

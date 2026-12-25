@@ -82,12 +82,12 @@ func set_active(on: bool) -> void:
 var cart_hint: Callable
 
 
-## Loading the barrel into the canoe beside it comes before boarding (Player._story_first).
-func _barrel_canoe_label() -> String:
+## Some things come before boarding the boat beside you (Player._story_first).
+func _first_label() -> String:
 	if not player.world_action.is_valid() or player.in_boat or player.carrying != "":
 		return ""
 	var t: Dictionary = player.world_action.call()
-	return String(t.label) if String(t.get("kind", "")) == "barrel_canoe" else ""
+	return String(t.label) if String(t.get("kind", "")) in Player.FIRST_KINDS else ""
 
 
 ## Context prompts for the HUD.
@@ -107,28 +107,29 @@ func prompts() -> Array:
 			var act: String = player.boat_hold_label()
 			var rod := "" if not GameState.has_rod() else "Stow rod" if out else "Rod out"
 			if act != "":
-				p.append(["interact", "Hold: " + act.to_lower() if rod != "" else act])
+				p.append(["interact", "Hold: " + act.left(1).to_lower() + act.substr(1)])
 			if rod != "":
 				p.append(["interact", rod])   # (shown only when the usual prompts are)
+			if player.can_swap_rod():
+				p.append(["swap_rod", "Swap rod"])
 			p.append(["tackle", "Tackle"])
 			p.append(["pack", "Pack"])
 			return p
-	var p2 := [["move", "Walk"], ["jog_rod" if player.rod_out() else "jog", "Sprint"]]
+	if player.resting:
+		return [["interact", "Cook"], ["horn", "Next idle"], ["cancel", "Stand up"], ["tackle", "Tackle"], ["pack", "Pack"], ["camp", "Camp"]]
+	var p2 := [["move", "Walk"]]
+	if not (GameInput.using_pad and player.rod_out()):   # (R2 casts with the rod out)
+		p2.append(["jog", "Sprint"])
 	if GameState.has_rod() and player.carrying == "":
 		p2.append(["cast", "Cast"] if player.rod_out() or not GameInput.using_pad else ["swap_rod", "Rod out"])
 	if player.carrying == "canoe":
 		p2.append(["interact", "Put in" if player._launch_spot() != Vector2.INF else "Set down"])
 	elif player.pushing_cart():
 		p2.append(["interact", String(cart_hint.call()) if cart_hint.is_valid() else "Hold: park cart"])
-	elif _barrel_canoe_label() != "":
-		p2.append(["interact", _barrel_canoe_label()])
-	elif player.near_boat() and boat.kind == &"canoe":
-		p2.append(["interact", "Board  ·  hold: barrel out" if Story.barrel == "canoe" else "Board  ·  hold: carry"])
+	elif _first_label() != "":
+		p2.append(["interact", _first_label()])
 	elif player.near_boat():
-		var load: bool = player.load_boat.is_valid() and player.load_boat.call(true)
-		p2.append(["interact", "Board boat" + ("  ·  hold: onto trailer" if load else "")])
-	elif player.near_beached():
-		p2.append(["interact", "Barrel out" if Story.barrel == "canoe" else "Carry canoe"])
+		p2.append(["interact", "Hold: board"])
 	elif player.near_shop():
 		p2.append(["interact", "Bait shop"])
 	else:
@@ -138,7 +139,10 @@ func prompts() -> Array:
 		elif not t.is_empty():
 			p2.append(["interact", String(t.label)])
 		# (Square with nothing near still stows / takes out the rod: no prompt for it, Booker)
-	if player.rod_out() and GameState.wearing(&"rod_quiver") and GameState.rod_choices().size() > 1:
+	var haul: Dictionary = player.haul_target()
+	if not haul.is_empty():
+		p2.append(["haul", "Hold: %s" % String(haul.label)])
+	if player.can_swap_rod():
 		p2.append(["swap_rod", "Swap rod"])
 	p2.append(["tackle", "Tackle"])
 	p2.append(["pack", "Pack"])

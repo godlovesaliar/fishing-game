@@ -38,6 +38,7 @@ const BINDINGS := {
 	"time_skip": [[KEY_T], [], [], []],
 	# On foot: takes the rod out wherever you are (Square may have something else to do
 	# there). With it out: your next rod if you wear a quiver, else back on your back.
+	# In a boat only the swap: stowed, the same trigger is reverse.
 	"swap_rod": [[KEY_R], [], [], [JOY_AXIS_TRIGGER_LEFT, 1.0]],
 	# Boat reverse on L2 (R2 is the throttle, shared with reeling).
 	"reverse": [[], [], [], [JOY_AXIS_TRIGGER_LEFT, 1.0]],
@@ -49,8 +50,11 @@ const BINDINGS := {
 	# Turn the 3D camera (right stick left / right on a pad).
 	"cam_left": [[KEY_Z], [], [], []],
 	"cam_right": [[KEY_X], [], [], []],
-	# Sprint on foot, and so does R2 with the rod stowed (Player._sprinting). (Cross is also "rod", but only while a line is in the water.)
-	"jog": [[KEY_SHIFT], [], [JOY_BUTTON_A], []],
+	# Sprint on foot; on a pad that's R2 with the rod stowed (Player._sprinting).
+	"jog": [[KEY_SHIFT], [], [], []],
+	# Held on foot: moves the heavy things (the canoe, the boat on or off its trailer, the
+	# cart and barrel in or out of the truck). (Cross is also "rod", but only while a line is in the water.)
+	"haul": [[KEY_E], [], [JOY_BUTTON_A], []],
 }
 
 # PlayStation names. Godot reads buttons by position, so Cross is JOY_BUTTON_A,
@@ -59,13 +63,13 @@ const PAD_NAMES := {
 	"cast": "R2", "confirm": "Cross", "reel": "R2", "rod": "R-Stick", "rod_hold": "R-Stick", "drag_down": "L1", "drag_up": "R1",
 	"interact": "Square", "interact_hold": "hold Square", "tackle": "Triangle", "pack": "L3", "swap_rod": "L2", "fish_log": "Circle", "map": "Create / Select", "cancel": "Circle", "help": "Options",
 	"move": "L-Stick", "aim": "L-Stick", "hookset": "Cross / R-Stick", "accept": "Cross",
-	"horn": "R3", "cycle_look": "C", "time_skip": "T", "camp": "Touchpad / hold Select", "throttle": "R2", "reverse": "L2", "steer": "L-Stick", "jog": "R2 / Cross", "jog_rod": "Cross", "cam_left": "R-Stick",
+	"horn": "R3", "cycle_look": "C", "time_skip": "T", "camp": "Touchpad / hold Select", "throttle": "R2", "reverse": "L2", "steer": "L-Stick", "jog": "R2", "haul": "Cross", "cam_left": "R-Stick",
 }
 const KBM_NAMES := {
 	"cast": "Hold LMB", "confirm": "LMB", "reel": "LMB", "rod": "RMB", "rod_hold": "Arrows", "drag_down": "Q", "drag_up": "E",
 	"interact": "F", "interact_hold": "hold F", "tackle": "Tab", "pack": "I", "swap_rod": "R", "fish_log": "L", "map": "M", "cancel": "Esc", "help": "F1",
 	"move": "WASD", "aim": "Mouse", "hookset": "RMB", "accept": "Enter",
-	"horn": "G", "cycle_look": "C", "time_skip": "T", "camp": "K", "throttle": "W / S", "reverse": "S", "steer": "A / D", "jog": "Shift", "jog_rod": "Shift", "cam_left": "Wheel, Z / X",
+	"horn": "G", "cycle_look": "C", "time_skip": "T", "camp": "K", "throttle": "W / S", "reverse": "S", "steer": "A / D", "jog": "Shift", "haul": "E", "cam_left": "Wheel, Z / X",
 }
 
 

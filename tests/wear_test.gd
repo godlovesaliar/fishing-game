@@ -54,7 +54,7 @@ func _run() -> void:
 					around += map.char_at(Vector2i(x + dx, y + dy))
 			if around == "111111111":
 				wet = LM.tile_center(Vector2i(x, y))
-			elif around == "hhhhhhhhh":
+			elif around == "333333333":
 				deep = LM.tile_center(Vector2i(x, y))
 	_expect(not p._feet_ok(wet), "you can't walk into the water without waders")
 	_expect(gs.buy_gear(&"waders") and gs.wearing(&"waders"), "buying waders puts them on")

@@ -21,7 +21,7 @@ const STEP := 4.0           # px between bed profile samples
 ## The angler and boat next to the fish. The fish, bobber and worm are drawn bigger than
 ## life so they read, so the angler is too (Booker 2026-12-19: 1.1 looked tiny beside
 ## them): about 1.8 m x 1.6 = 60 px tall, which still fits above the water line (SURF_Y).
-const WADE_PX := 18.0          # how deep the angler stands when wading, in this view
+const WADE_MIN_PX := 6.0       # the least water drawn round the legs when wading, in this view
 const PEOPLE_SCALE := 1.6
 
 const SliceBank := preload("res://scripts/iso/slice_bank.gd")   # everything above the water
@@ -162,9 +162,10 @@ func _bed_top(x: float) -> float:
 	var y := uw.bottom_y(x)
 	if not uw.in_boat and iso.ow.player.wading():
 		# Shallow water is drawn taller than life in this view (uw.vppm) and the angler
-		# isn't, so the bottom rises to a shoal under their feet, thigh deep.
+		# isn't, so the bottom rises to a shoal under their feet, as far up them as on the map.
+		var wade := maxf(WADE_MIN_PX, iso.ow.player.wade_depth() * PEOPLE_SCALE / S)
 		var k := 1.0 - smoothstep(16.0, 70.0, absf(x - uw.angler_x))
-		y = lerpf(y, minf(y, UnderwaterView.SURF_Y + WADE_PX), k)
+		y = lerpf(y, minf(y, UnderwaterView.SURF_Y + wade), k)
 	return y
 
 

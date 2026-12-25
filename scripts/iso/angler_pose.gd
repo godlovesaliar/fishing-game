@@ -110,6 +110,7 @@ var _sit_hips := Vector3.ZERO
 var _sit_drop := 0.0            # how far the hips sit below the clip's (negative), this frame
 var _sit_w := 0.0
 var _twist := 0.0
+var sit_raise := SIT_RAISE
 const SIT_RAISE := 0.20         # seated, the rod is held this much higher on the body, clear of the knees
 ## Seated, fitted to each body (the skeleton follows the body, so a fixed hips height
 ## sank some anglers into the seat): the hip joints this high over the feet's level
@@ -123,6 +124,7 @@ const SIT_REACH := 0.76
 ## On a chair at home: the hip joints at this height instead (0: the canoe's seat), feet
 ## flat on the floor nearer in, and the hands resting on the thighs.
 var chair_hip := 0.0
+var chair_reach := CHAIR_REACH      # how far out the legs go (a low log by the fire: knees up)
 const CHAIR_REACH := 0.80
 const CHAIR_ANKLE := 0.127
 ## Portaging the canoe (Booker, 2026-12-21): the yoke rests on the shoulders behind the
@@ -353,6 +355,8 @@ func _process_modification_with_delta(dt: float) -> void:
 			_chop(sk)
 		elif chore == "net":
 			_net(sk)
+		elif chore in ["fist", "shoo", "what"]:
+			_gesture(sk)
 		else:
 			_pickup(sk)
 
@@ -386,7 +390,7 @@ func _fit_seat(sk: Skeleton3D, w: float) -> void:
 		var up := sk.get_bone_global_pose(_bone(side + "UpLeg")).origin
 		var knee := sk.get_bone_global_pose(_bone(side + "Leg")).origin
 		var foot := sk.get_bone_global_pose(_bone(side + "Foot"))
-		var reach := (up.distance_to(knee) + knee.distance_to(foot.origin)) * (CHAIR_REACH if chair_hip > 0.0 else SIT_REACH)
+		var reach := (up.distance_to(knee) + knee.distance_to(foot.origin)) * (chair_reach if chair_hip > 0.0 else SIT_REACH)
 		var ankle_y := CHAIR_ANKLE if chair_hip > 0.0 else SIT_ANKLE
 		var drop := up.y - ankle_y
 		var ahead := sqrt(maxf(reach * reach - drop * drop, 0.0))
@@ -566,6 +570,50 @@ func _net(sk: Skeleton3D) -> void:
 		_curl(sk, hand, w)
 
 
+## Angry gestures at another angler: "fist" shaken up beside the head with the other hand on
+## the hip, "shoo" (an arm flung out, twice: get out of here), "what" (both arms out wide,
+## palms up).
+func _gesture(sk: Skeleton3D) -> void:
+	var w := _chore_w(0.28)
+	var beat := sin(chore_t * TAU * 3.2)
+	var fling := 0.5 - 0.5 * cos(chore_t * TAU * 1.5)    # 0 at the chest, 1 flung out
+	var fwd := 0.16 if chore == "fist" else 0.06 + 0.12 * fling if chore == "shoo" else 0.08
+	_rot_global(sk, "Spine1", Vector3.RIGHT, fwd * w)
+	_rot_global(sk, "Head", Vector3.RIGHT, (0.07 * beat if chore != "shoo" else -0.05) * w)
+	for side in ["Right", "Left"]:
+		var out := 1.0 if side == "Left" else -1.0      # the angler faces +Z, his left is +X
+		var sh := sk.get_bone_global_pose(_bone(side + "Arm")).origin
+		var at := Vector3(0.10, -0.42, 0.02)            # (from the shoulder, x outward)
+		var y := Vector3(-0.55, -0.6, 0.45)             # fingers
+		var palm := Vector3(-0.75, 0.1, -0.5)
+		var pole := Vector3(0.9, -0.2, -0.45)
+		var shut := 0.35
+		if chore == "what":
+			at = Vector3(0.30, -0.13 + 0.035 * beat, 0.24)
+			y = Vector3(0.75, 0.15, 0.6)
+			palm = Vector3(0.0, 1.0, 0.0)
+			pole = Vector3(0.35, -0.8, -0.3)
+			shut = 0.12
+		elif side == "Right" and chore == "fist":
+			at = Vector3(0.25, 0.36 + 0.05 * beat, 0.16 + 0.08 * beat)
+			y = Vector3(0.0, 1.0, 0.25 + 0.35 * beat)
+			palm = Vector3(-0.8, 0.0, 0.5)
+			pole = Vector3(0.9, -0.5, 0.1)
+			shut = 1.0
+		elif side == "Right":
+			at = Vector3(-0.08, -0.14, 0.24).lerp(Vector3(0.24, 0.12, 0.56), fling)
+			y = Vector3(-0.6, 0.2, 0.6).lerp(Vector3(0.25, 0.1, 1.0), fling)
+			palm = Vector3(-0.2, -0.4, -0.8).lerp(Vector3(0.1, -1.0, 0.1), fling)
+			pole = Vector3(0.7, -0.6, -0.1)
+			shut = 0.1
+		var flip := Vector3(out, 1, 1)
+		y = (y * flip).normalized()
+		palm *= flip
+		var z := (palm - y * palm.dot(y)).normalized()
+		_arm(sk, side, Transform3D(Basis(y.cross(z), y, z), sh + at * flip * AnglerStyle.ARM), pole * flip, w)
+		_curl(sk, side, shut * w)
+
+
 ## Picking something up: squat, bend over, the right hand down to it, and back up.
 func _pickup(sk: Skeleton3D) -> void:
 	var k := chore_t / chore_len
@@ -669,7 +717,7 @@ func _aimed_rod() -> Transform3D:
 	var rise := sin(pitch) - sin(BASE_PITCH)
 	var p := _chest(BASE_GRIP + Vector3(0.02 * rise, 0.16 * rise, -0.08 * rise))
 	p.z += lean * -0.25
-	p.y += _sit_drop + SIT_RAISE * _sit_w
+	p.y += _sit_drop + sit_raise * _sit_w
 	# seated, the whole aim swings round with the torso
 	return Transform3D(Basis(Vector3.UP, _twist * _sit_w), Vector3.ZERO) * Transform3D(Basis(x, d, up), p)
 

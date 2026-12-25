@@ -69,7 +69,7 @@ func _run() -> void:
 	gs.creel = [{"species": "largemouth", "weight": 3.0, "length": 17.0}]
 	gs.finds = ["antler"]
 	await _tap(JOY_BUTTON_LEFT_STICK)
-	_expect(menu._entries.size() == 17, "everything carried is laid out (%d things)" % menu._entries.size())
+	_expect(menu._entries.size() == 20, "everything carried is laid out (%d things)" % menu._entries.size())
 	_expect(menu._entries.size() == menu.view.keys().size(), "each with its model")
 	# every thing can be reached with the D-pad from where it starts
 	var seen := {menu._sel: true}

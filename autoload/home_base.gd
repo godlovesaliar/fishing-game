@@ -505,6 +505,19 @@ func ring_yaw(t: Vector2i) -> float:
 	return float(r[2]) if r.size() >= 3 else 0.0
 
 
+## The logs to sit on round a ring: [{pos, face}] (map tiles, and the way you sit). One
+## you built has one (HomeProps._ring), the island's has two (IsoWorld._build_camp).
+func log_seats(t: Vector2i) -> Array:
+	var c := ring_spot(t)
+	if premade_rings.has(t):
+		return [{"pos": c + Vector2(-0.38, 0), "face": Vector2.RIGHT}, {"pos": c + Vector2(0.38, 0), "face": Vector2.LEFT}]
+	if not rings.has(t):
+		return []   # (the cabin's hearth)
+	var yaw := ring_yaw(t)
+	var out := Vector2(sin(yaw), cos(yaw))
+	return [{"pos": c + out * 0.42, "face": -out}]
+
+
 ## Where the home stands, and where its woodpile goes.
 func home_at() -> Vector2:
 	return home_spot if home_spot != Vector2.INF else Vector2(home_tile) + Vector2(0.15, 0.2)

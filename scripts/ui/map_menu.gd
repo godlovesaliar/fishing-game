@@ -31,6 +31,7 @@ var map_data: MapData
 var player: Player
 ## The lake's boat (your canoe, or the boatyard's): drawn on the sheet while you're away from it.
 var boat: Boat
+var spare: Callable   # -> your other boat at Turner (main._spare_boat)
 
 var sheet: MapSheet
 var center := Vector2.ZERO      # tile at the middle of the view
@@ -481,6 +482,9 @@ func _draw_ink() -> void:
 	if boat and player and boat.position.x > -1000.0 and not player.in_boat and not boat.carried:
 		draw_boat(c, to_view(boat.position / float(LakeMap.TILE)), boat.heading,
 				boat.display_name, VIEW.size.x)
+	var sp: Dictionary = spare.call() if spare.is_valid() and player else {}
+	if not sp.is_empty():   # (Turner can have your canoe and your own boat)
+		draw_boat(c, to_view(sp.pos / float(LakeMap.TILE)), sp.heading, Boat.KINDS[sp.kind].name, VIEW.size.x)
 	# your truck: where it's parked on this lake, or which lake you left it at
 	if Story.truck_runs() and player:
 		if Story.truck_here():

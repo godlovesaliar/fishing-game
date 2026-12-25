@@ -13,7 +13,7 @@ const DRIVE_MIN := 35.0   # Turner to the 'Gwam, about 20 miles of Route 6
 
 ## Can the canoe come out here? (it's in the bed, and today's boat here isn't a rental)
 static func can_unload() -> bool:
-	return Story.canoe_in_bed and not GameState.has_rental() and not Story.jon_here()   # (one boat out at a time)
+	return Story.canoe_in_bed and not GameState.has_rental() and (GameState.at_home() or not Story.jon_here())   # (one boat out at a time, away from home)
 
 
 func page_size() -> Vector2:

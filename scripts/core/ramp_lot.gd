@@ -1,12 +1,11 @@
 class_name RampLot
 extends RefCounted
 ## Boat ramps and their parking lots, read from the map's spots ("ramp x,y yaw length
-## width" and "lot x,y w h"): where the slab runs under the water (the truck's back
+## width old" and "lot x,y w h"): where the slab runs under the water (the truck's back
 ## wheels and a trailer can go down it), and whether a truck is parked the way the
 ## environmental police like. Everything in tiles; headings are map angles (0 is +X).
 ## The stall lines here are the ones Landmarks._lot_lines paints.
 
-const TRUCK_WET := 0.5      # how far past the waterline the truck itself can back
 const STALL := 0.9
 const STALL_OFF := 0.25     # off the middle of the stall and you're over a line
 const STALL_ANGLE := 0.27   # rad off straight
@@ -15,13 +14,19 @@ const STALL_ANGLE := 0.27   # rad off straight
 static func ramps(map: LakeMap) -> Array:
 	var out: Array = []
 	for sp in map.spots:
+		if sp.kind == "beach_launch":
+			var b: PackedFloat32Array = sp.args
+			out.append({"pos": sp.pos, "dir": Vector2.from_angle(b[0]), "len": b[1], "half": b[2] * 0.5,
+				"old": false, "beach": true, "map": map})
+			continue
 		if sp.kind != "ramp":
 			continue
 		var a: PackedFloat32Array = sp.args
 		var length: float = a[1] if a.size() > 1 else 5.0
 		var r := {"pos": sp.pos, "dir": Vector2.from_angle(a[0] if a.size() > 0 else 0.0),
 			"len": length, "half": (a[2] if a.size() > 2 else 2.5) * 0.5, "shore": length,
-			"old": a.size() > 3 and a[3] > 0.5}   # (forgotten: nobody tickets there)
+			"old": a.size() > 3 and a[3] > 0.5,   # (forgotten: nobody tickets there)
+			"beach": false}
 		var u := 0.0
 		while u < length:
 			if map.is_water(Vector2i((Vector2(r.pos) + Vector2(r.dir) * u).floor())):
@@ -32,6 +37,21 @@ static func ramps(map: LakeMap) -> Array:
 	return out
 
 
+## A stretch of plain beach you can back a trailer into ("beach_launch x,y yaw length width":
+## a box from the sand out over the water, nothing drawn): how far from the box's top edge the
+## water starts, straight down the beach from `t`.
+const BEACH_WET := 5.0      # tiles out the trailer can go (the shore slants, so one side is out further)
+
+static func _beach_shore(r: Dictionary, t: Vector2) -> float:
+	var top: Vector2 = t - Vector2(r.dir) * (t - Vector2(r.pos)).dot(r.dir)
+	var u := 0.0
+	while u < float(r.len):
+		if r.map.is_water(Vector2i((top + Vector2(r.dir) * u).floor())):
+			return maxf(u - 0.1, 0.0)   # (a step short, so the wet edge itself counts)
+		u += 0.1
+	return INF
+
+
 ## How far past the waterline a point on a ramp slab is (negative up on the dry part),
 ## or -INF when it isn't on a slab at all.
 static func past_shore(rs: Array, t: Vector2) -> float:
@@ -39,22 +59,31 @@ static func past_shore(rs: Array, t: Vector2) -> float:
 		var d: Vector2 = t - Vector2(r.pos)
 		var u := d.dot(r.dir)
 		if u >= 0.0 and u <= float(r.len) and absf(d.dot(Vector2(r.dir).orthogonal())) <= float(r.half):
+			if r.beach:   # (only the wet part counts: up on the sand it's ordinary ground, cedars and all)
+				var wet := u - _beach_shore(r, t)
+				if wet >= 0.0 and wet <= BEACH_WET:
+					return wet
+				continue
 			return u - float(r.shore)
 	return -INF
 
 
-## The slab's height under the water, `past` tiles beyond the shore (as Landmarks._ramp draws it).
+## The slab's height under the water, `past` tiles beyond the shore (as Landmarks._ramp draws
+## it), or INF when there's no slab (a beach is just the bottom).
 static func slab_y(rs: Array, t: Vector2) -> float:
 	for r in rs:
-		var u := (t - Vector2(r.pos)).dot(r.dir)
-		if u >= 0.0 and u <= float(r.len):
+		if r.beach:
+			continue
+		var d := t - Vector2(r.pos)
+		var u := d.dot(r.dir)
+		if u >= 0.0 and u <= float(r.len) and absf(d.dot(Vector2(r.dir).orthogonal())) <= float(r.half):
 			return lerpf(0.06, -0.45, clampf((u - float(r.shore)) / maxf(float(r.len) - float(r.shore), 0.01), 0.0, 1.0))
-	return 0.0
+	return INF
 
 
 static func _on_ramp(rs: Array, t: Vector2) -> bool:
 	for r in rs:
-		if r.old:
+		if r.old or r.beach:
 			continue
 		var d: Vector2 = t - Vector2(r.pos)
 		var u := d.dot(r.dir)

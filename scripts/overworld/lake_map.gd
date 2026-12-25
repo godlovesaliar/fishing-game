@@ -53,6 +53,15 @@ var _path_segs := {}
 ## Woods tiles you've cleared, stumps and all (HomeBase.cleared): tile -> true. The truck
 ## fits through and it's easy walking.
 var cleared := {}
+## The ground as the 3D world draws it (IsoWorld.ground_h: tiles in, height out; the water's
+## surface is 0). What you can wade and drive into goes by this, so it matches what you see.
+var ground: Callable
+## Is a tree trunk or a stump inside a box (center in tiles, heading, half length, half
+## width)? Set by IsoTrees; without it the woods are solid.
+var trunk_in: Callable
+## Is there a landmark on this bit of the woods (tiles)? Also IsoTrees'.
+var landmark_at: Callable
+const BED_SCALE := 0.2       # as IsoWorld draws a metre of depth (only used before `ground` is set)
 const ON_ROAD := 100000       # path_at() on a road
 
 
@@ -207,6 +216,18 @@ func is_walkable(t: Vector2i) -> bool:
 func is_walkable_at(p: Vector2) -> bool:
 	var t := to_tile(p)
 	return is_walkable(t) or (is_water(t) and path_at(p / TILE) == ON_ROAD)
+
+
+## How much water stands over the ground at a point (map px), in tiles of height as drawn:
+## 0 on dry land, on a dock and on a road or footbridge over the water.
+func water_over(p: Vector2) -> float:
+	var t := to_tile(p)
+	var c := char_at(t)
+	if c == "D" or WALK_OVER_WATER.contains(c) or path_at(p / TILE) == ON_ROAD:
+		return 0.0
+	if ground.is_valid():
+		return maxf(0.0, -float(ground.call(p.x / TILE, p.y / TILE)))
+	return depth_at(p) * BED_SCALE if is_water(t) else 0.0
 
 
 ## Walking speed at a point (map px): a path is easy going whatever it runs through.

@@ -41,7 +41,8 @@ const ACTIONS := {
 	"land": [["land"], 1.1],                     # lifting a fish out of the water
 }
 ## Chores AnglerPose works out itself (no clip): kind -> seconds.
-const CHORES := {"chop": 3.0 * AnglerPose.CHOP_SWING, "pickup": 0.85, "place": 1.0, "net": AnglerPose.NET_LEN}
+const CHORES := {"chop": 3.0 * AnglerPose.CHOP_SWING, "pickup": 0.85, "place": 1.0, "net": AnglerPose.NET_LEN,
+	"fist": 1.6, "shoo": 1.5, "what": 1.6}   # (angry gestures at another angler)
 ## Render layer the angler lives on: the world cameras skip it and a second,
 ## unfiltered pass draws it over the painterly world (main.gd), so it stays crisp.
 const LAYER := 1 << 9
@@ -95,6 +96,11 @@ var back_mount: BoneAttachment3D      # on the upper spine, for anything else ca
 var fishing := false     # aimed rod, hands on grip and reel (the side view; holding in the boat)
 var portage := false     # the canoe up on his shoulders: hands on the gunwales (AnglerPose)
 var seated := false      # in the canoe: hips and legs stay in the seated pose under whatever the clip does (cast, hold)
+## Resting by the fire, seeing to the line (RestPose): the rod across in front, the reel
+## turned `rest_reel` times a second.
+var rest_line := false
+var rest_reel := 0.0
+const AIM_REST := Vector2(deg_to_rad(50.0), deg_to_rad(38.0))
 var _rod_key := ""
 var _feet := Vector2i(-1, -1)   # the foot bones, left and right
 var _stride := 0.0              # how far the left foot was ahead of the right last frame
@@ -544,11 +550,12 @@ func _process(dt: float) -> void:
 	pose.carry_dir = CARRY_DIR
 	pose.two_hands = state == "cast"
 	pose.sit_target = 1.0 if seated else 0.0
+	pose.sit_raise = AnglerPose.SIT_RAISE if not rest_line else 0.03   # (seeing to the line: down by the lap)
 	pose.portage_target = 1.0 if portage else 0.0
 	# the rod is wherever the player put it (Square). Fishing and casting have it in
 	# hand; a chore, the tiller or the paddle sling it on the back only while they last
 	if auto_stow:
-		if fishing or state in ["cast", "hold"]:
+		if fishing or rest_line or state in ["cast", "hold"]:
 			pose.stowed = false
 		else:
 			pose.stowed = rod_stowed or state in ["chore", "dig", "pull", "pick", "plant", "cabinet", "drive", "paddle"]
@@ -556,7 +563,7 @@ func _process(dt: float) -> void:
 		pose.stowed = rod_stowed
 	pose.show_rod = show_rod and (GameState == null or GameState.has_rod()) and not (state in ["land", "sleep_a", "wake_a", "sleep_b", "wake_b"])
 	# the aimed fishing pose takes over from the clip while holding the rod (not mid-cast)
-	var aiming := (fishing or state == "hold") and state != "cast"
+	var aiming := (fishing or rest_line or state == "hold") and state != "cast"
 	pose.weight_target = 1.0 if aiming else 0.0
 	pose.left_target = 1.0 if aiming else 0.0
 	if not fishing:
@@ -567,6 +574,10 @@ func _process(dt: float) -> void:
 		pose.stiffness = AnglerPose.AIM_STIFF
 		pose.reel_rate = 0.0
 		pose.has_line = false
+		if rest_line:
+			pose.pitch_target = AIM_REST.x
+			pose.yaw_target = AIM_REST.y
+			pose.reel_rate = rest_reel
 	if state == "cast":
 		var t := anim.current_animation_position
 		if _hold_top and t >= CAST_TOP:

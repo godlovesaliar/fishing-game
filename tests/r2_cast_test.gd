@@ -1,6 +1,6 @@
 extends SceneTree
 ## R2 with the rod out casts, with it stowed it sprints or drives the boat; holding R2 while the
-## rod comes out never casts; boarding and stepping off stow the rod; Cross sprints.
+## rod comes out never casts; boarding and stepping off stow the rod.
 ##   godot -s tests/r2_cast_test.gd
 
 var fails := 0
@@ -72,12 +72,12 @@ func _run() -> void:
 	var map = main.overworld.map
 	var R2 := JOY_AXIS_TRIGGER_RIGHT
 
-	# --- on foot: Cross sprints, R2 takes the rod out and casts
+	# --- on foot: Cross does nothing in the open, R2 takes the rod out and casts
 	p.position = Vector2(map.player_start) * 16.0 + Vector2(8, 8)
 	_button(JOY_BUTTON_A, true)
 	_axis(JOY_AXIS_LEFT_X, 1.0)
 	await _ticks(4)
-	check(p.jogging and p.state == p.State.WALK, "Cross sprints and doesn't cast")
+	check(not p.jogging and p.state == p.State.WALK, "Cross neither sprints nor casts")
 	_button(JOY_BUTTON_A, false)
 	_axis(JOY_AXIS_LEFT_X, 0.0)
 	await _ticks(4)
@@ -150,6 +150,29 @@ func _run() -> void:
 	_button(JOY_BUTTON_B, false)
 	await create_timer(3.0).timeout
 	check(p.state == p.State.BOAT and p.rod_out(), "back in the boat, rod still out")
+
+	# --- the quiver works in the boat: L2 swaps with the rod out, and is reverse with it stowed
+	var gs = root.get_node("GameState")
+	if not &"ultralight_spinning" in gs.owned_rods:
+		gs.owned_rods.append(&"ultralight_spinning")
+	if not &"medium_spinning" in gs.owned_rods:
+		gs.owned_rods.append(&"medium_spinning")
+	await _tap_axis(JOY_AXIS_TRIGGER_LEFT)
+	check(p.rod_out() and p.state == p.State.BOAT, "no quiver: L2 leaves the rod alone in the boat")
+	gs.worn["back"] = &"rod_quiver"
+	check(p.can_swap_rod(), "wearing the quiver, two rods or more")
+	var was: StringName = gs.equipped_rod
+	await _tap_axis(JOY_AXIS_TRIGGER_LEFT)
+	check(gs.equipped_rod != was and p.rod_out(), "L2 swaps rods in the boat (%s to %s)" % [was, gs.equipped_rod])
+	p.toggle_rod()
+	was = gs.equipped_rod
+	b.speed = 0.0
+	_axis(JOY_AXIS_TRIGGER_LEFT, 1.0)
+	await _ticks(30)
+	check(b.speed < -1.0 and gs.equipped_rod == was and p.rod_stowed, "rod stowed: L2 is reverse (%.1f)" % b.speed)
+	_axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
+	await _ticks(4)
+	p.toggle_rod()
 
 	# --- by the bank: a tap works the rod, a hold steps ashore
 	for y in range(3, map.height - 3):

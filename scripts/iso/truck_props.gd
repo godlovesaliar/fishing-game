@@ -24,7 +24,12 @@ const LIGHT_ANGLE := 34.0
 const WRECK_YAW := 0.4
 ## The canoe upside down in the bed: its bow up against the cab, the stern out past the
 ## tailgate (truck-local, map units).
-const CANOE_IN_BED := Vector3(-0.98, 0.83, 0.0)   # (its upswept bow clears the back of the cab)
+## The canoe keel up on top: its gunwales on the cab roof and on a rack at the back of the
+## bed, level, bow out over the windshield and the stern ending at the tailgate (clear of a
+## trailer's boat). Booker 12-22, from his photos of canoes carried that way.
+const CANOE_IN_BED := Vector3(-0.12, 0.955, 0.0)
+const RACK_X := -0.86        # the bed rack's crossbar (truck-local)
+const RACK_TOP := 0.745
 ## The bed (truck-local): floor height, and the two slots. The hand cart's slot is up
 ## against the cab, the cart standing on its wheels crosswise (handle to the right
 ## side); the barrel stands at the back by the tailgate (it can't share with the canoe).
@@ -51,6 +56,7 @@ var _spin := 0.0           # wheel turn so far (rad)
 var _lights: Array = []    # the headlight beams and their glow
 var _lens_mat: StandardMaterial3D
 var _light := 0.0          # headlights now, 0 to 1
+var _foam: BoatWake
 
 
 func build(world: IsoWorld) -> void:
@@ -125,7 +131,8 @@ func _process(dt: float) -> void:
 
 ## Height of the ground, or of the launch ramp's slab where it runs under the water.
 func _wheel_h(p: Vector2) -> float:
-	return RampLot.slab_y(_ramps, p) if RampLot.past_shore(_ramps, p) > 0.0 else w.surface_h(p.x, p.y)
+	var y := RampLot.slab_y(_ramps, p) if RampLot.past_shore(_ramps, p) > 0.0 else INF
+	return y if y < INF else w.surface_h(p.x, p.y)
 
 
 ## The trailer stands on its axle with its tongue on the truck's ball (or its jack), so
@@ -143,6 +150,8 @@ func _place_trailer() -> void:
 	var axle := tongue - Vector2.from_angle(heading) * length
 	var y := _wheel_h(axle)
 	var wet := RampLot.past_shore(_ramps, axle)   # (backed in deep enough, the frame goes under and the boat floats)
+	if wet == -INF:
+		wet = 0.3 + maxf(-y - 0.08, 0.0) * 4.0   # (off any old bank)
 	if wet > 0.3:
 		y -= clampf(wet - 0.3, 0.0, 1.0) * 0.35
 	_trailer.position = Vector3(axle.x, y + LIFT, axle.y)
@@ -249,14 +258,19 @@ func _follow_truck(t: Truck, dt: float) -> void:
 	if t == null or _truck == null or not is_instance_valid(_truck):
 		return
 	var at := t.position / LakeMap.TILE
-	var gy := w.surface_h(at.x, at.y)   # (the road's drawn on top of the ground)
-	_truck.position = Vector3(at.x, lerpf(_truck.position.y, gy, clampf(dt * 12.0, 0.0, 1.0)), at.y)
-	_truck.rotation.y = -t.heading
-	var f := Vector2.from_angle(t.heading) * 0.58   # (nose up when it backs down a ramp)
-	var tip := 0.0
-	if RampLot.past_shore(_ramps, at - f) > -1.5:
-		tip = atan2(_wheel_h(at + f) - _wheel_h(at - f), 1.16)
-	_truck.rotation.z = lerpf(_truck.rotation.z, tip, clampf(dt * 8.0, 0.0, 1.0))
+	# it stands on its four wheels, so it noses down a bank and leans along a slope
+	var f := Vector2.from_angle(t.heading) * 0.58
+	var s := f.normalized().orthogonal() * 0.335   # (its left)
+	var fl := _wheel_h(at + f + s)
+	var fr := _wheel_h(at + f - s)
+	var bl := _wheel_h(at - f + s)
+	var br := _wheel_h(at - f - s)
+	_truck.position = Vector3(at.x, lerpf(_truck.position.y, (fl + fr + bl + br) * 0.25, clampf(dt * 12.0, 0.0, 1.0)), at.y)
+	var tip := atan2(fl + fr - bl - br, 2.0 * 1.16)
+	var roll := atan2(fl + bl - fr - br, 2.0 * 0.67)
+	_truck.rotation = Vector3(lerpf(_truck.rotation.x, roll, clampf(dt * 8.0, 0.0, 1.0)), -t.heading,
+			lerpf(_truck.rotation.z, tip, clampf(dt * 8.0, 0.0, 1.0)))
+	_splash(t, dt)
 	var k := clampf(absf(t.speed) / Truck.MAX_SPEED, 0.0, 1.0)
 	var want := Vector2(clampf(t.accel_now / 900.0, -0.05, 0.05), clampf(-t.steer * k * 0.07, -0.07, 0.07))
 	if t.flat:
@@ -284,6 +298,20 @@ func _follow_truck(t: Truck, dt: float) -> void:
 		l.light_energy = (LIGHT_ENERGY if l is SpotLight3D else 1.4) * _light
 	if _lens_mat:
 		_lens_mat.emission_energy_multiplier = 2.5 * _light
+
+
+## Foam peeling off the truck while it rolls through the shallows.
+func _splash(t: Truck, dt: float) -> void:
+	var wet := t.water_depth(t.position, t.heading) > 0.04
+	if not is_instance_valid(_foam):
+		if not wet:
+			return
+		_foam = BoatWake.new()
+		add_child(_foam)
+		_foam.set_hull(0.75, 0.36, false)
+	_foam.position = Vector3(_truck.position.x, 0.04, _truck.position.z)
+	_foam.rotation.y = -t.heading if t.speed >= 0.0 else PI - t.heading
+	_foam.drive(clampf(absf(t.speed) / 30.0, 0.0, 1.0) if wet else 0.0, dt)
 
 
 static func _box_mesh(parent: Node3D, size: Vector3, at: Vector3, rot: Vector3, col: Color) -> void:
@@ -361,6 +389,26 @@ static func canoe_model() -> Node3D:
 		m.scale = Vector3.ONE * IsoWorld.BOAT_SCALE
 		m.rotation = Vector3(PI, 0.0, 0.0)
 		root.add_child(m)
+	var c := CANOE_IN_BED
+	var steel := Color(0.24, 0.25, 0.27)
+	var strap := Color(0.85, 0.55, 0.12)
+	# the rack at the back of the bed: two posts on the bed rails and a crossbar
+	for z in [-0.335, 0.335]:
+		_box_mesh(root, Vector3(0.035, RACK_TOP - 0.53, 0.035), Vector3(RACK_X, (RACK_TOP + 0.53) * 0.5, z) - c, Vector3.ZERO, steel)
+	_box_mesh(root, Vector3(0.04, 0.03, 0.72), Vector3(RACK_X, RACK_TOP - 0.015, 0.0) - c, Vector3.ZERO, steel)
+	# straps over the hull, down to the roof's edge and to the rack
+	for x in [0.2, RACK_X]:
+		_box_mesh(root, Vector3(0.03, 0.006, 0.36), Vector3(x, 1.0, 0.0) - c, Vector3.ZERO, strap)
+		for side in [-1.0, 1.0]:
+			var top := Vector3(x, 0.995, 0.18 * side)
+			var low := Vector3(x, (0.77 if x > 0.0 else RACK_TOP - 0.03), 0.35 * side)
+			var mid := (top + low) * 0.5 - c
+			_box_mesh(root, Vector3(0.03, top.distance_to(low), 0.006), mid, Vector3(atan2(low.z - top.z, top.y - low.y) * -1.0, 0.0, 0.0), strap)
+	# bow and stern lines down to the bumpers
+	for ends in [[Vector3(0.74, 0.74, 0.0), Vector3(1.0, 0.34, 0.0)], [Vector3(-0.98, 0.74, 0.0), Vector3(-1.0, 0.33, 0.0)]]:
+		var a: Vector3 = ends[0]
+		var b: Vector3 = ends[1]
+		_box_mesh(root, Vector3(0.008, a.distance_to(b), 0.008), (a + b) * 0.5 - c, Vector3(0.0, 0.0, atan2(b.x - a.x, a.y - b.y)), Color(0.9, 0.85, 0.3))
 	var rag := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(0.02, 0.1, 0.08)

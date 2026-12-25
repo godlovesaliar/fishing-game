@@ -26,6 +26,7 @@ var world: IsoWorld          # set before setup(); null = a little world of its 
 var stage: Node3D
 var _vp: SubViewport
 var _cam: Camera3D
+var _post_mat: ShaderMaterial   # this view's own copy of the painterly filter
 var _parts := {}
 var _things := {}            # key -> {base, holder, at, r}
 var _ring: MeshInstance3D
@@ -77,6 +78,7 @@ func open_stage(px: Vector2, at: Vector2, yaw: float, cam: Array, fov: float, cl
 		_clear = Vector3(c.x, c.y, clear_r)
 		_hide_world()
 		HomeBase.changed.connect(_rehide)
+		HomeBase.world_changed.connect(_rehide)   # (a fire lit from in here)
 		Camp.camp_moved.connect(_rehide)
 		if world.sun:
 			_shadow_was = world.sun.directional_shadow_max_distance
@@ -123,8 +125,21 @@ func _post_look() -> void:
 	var r := ColorRect.new()
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	r.size = size
-	r.material = (post as CanvasItem).material
+	r.material = (post as CanvasItem).material.duplicate()
+	_post_mat = r.material
 	add_child(r)
+
+
+## Keeps the painterly brush off a spot (`at` in stage metres, `r` = how far across and
+## up): it turns something as fine and soft as flames into blobs.
+func keep_clear(at: Vector3, r: Vector2) -> void:
+	if _post_mat == null:
+		return
+	var px := Vector2(_vp.size)
+	var mid := _cam.unproject_position(stage.to_global(at))
+	var side := _cam.unproject_position(stage.to_global(at) + _cam.global_basis.x * r.x * M)
+	var k := mid.distance_to(side) / r.x
+	_post_mat.set_shader_parameter("clear_spot", Vector4(mid.x / px.x, mid.y / px.y, r.x * k / px.x, r.y * k / px.y))
 
 
 ## The world's own light and colors, with a sky that fades to the horizon and a little
@@ -181,10 +196,11 @@ func _own_world() -> void:
 func _hide_world() -> void:
 	if _done:
 		return   # (closed before a deferred _rehide got here: what's just been built stays in view)
-	_hidden.clear()
+	_hidden = _hidden.filter(is_instance_valid)   # (run again on a change: what's hidden stays on the list)
 	if world.player_model:
 		world.player_model.visible = false
-		_hidden.append(world.player_model)
+		if not _hidden.has(world.player_model):
+			_hidden.append(world.player_model)
 	if world.trees:   # (the see-through circle round the angler would cut holes here)
 		world.trees._see = 0.0
 		for m in world.trees._mats:
@@ -194,10 +210,13 @@ func _hide_world() -> void:
 	var near: Array = world.get_children()
 	if world.home and world.home._built:
 		near.append_array(world.home._built.get_children())
+	var own := _lights.map(func(l): return l[0])   # (the stage's lights hang off the world too)
 	for ch in near:
-		if not (ch is Node3D) or ch == stage or ch is MultiMeshInstance3D or not (ch as Node3D).visible:
+		if not (ch is Node3D) or ch == stage or ch in own or ch is MultiMeshInstance3D or not (ch as Node3D).visible:
 			continue
-		if ch is VisualInstance3D and (ch as VisualInstance3D).get_aabb().size.length() > 3.0:
+		# (meshes only: a light's box is its reach, and the world's fire light has to go too,
+		# or it burns on at full strength an arm's length from this camera)
+		if ch is GeometryInstance3D and (ch as GeometryInstance3D).get_aabb().size.length() > 3.0:
 			continue   # (the ground, the water: nothing that big stands in for a camp prop)
 		if not (ch is VisualInstance3D) and ch.get_parent() == world:
 			continue   # (the world's own groups: trees, the angler's rig...)
@@ -231,6 +250,8 @@ func stop() -> void:
 		_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	if HomeBase.changed.is_connected(_rehide):
 		HomeBase.changed.disconnect(_rehide)
+	if HomeBase.world_changed.is_connected(_rehide):
+		HomeBase.world_changed.disconnect(_rehide)
 	if Camp.camp_moved.is_connected(_rehide):
 		Camp.camp_moved.disconnect(_rehide)
 	_show_world()

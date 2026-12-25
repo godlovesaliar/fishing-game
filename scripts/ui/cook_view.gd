@@ -30,10 +30,18 @@ const BROWN := Color(0.35, 0.2, 0.08)
 const BROWN_A := 0.55
 ## Where a sandwich is put together, by the loaf.
 const BREAD_AT := Vector3(-0.16, 0.0, 0.56)
+## The coffee pot (its mug in front of it) and the bag of grounds (x, z).
+const COFFEE_AT := Vector2(0.05, 0.50)
+const GROUNDS_AT := Vector2(0.215, 0.53)
+const MUG_AT := Vector3(-0.115, 0.0, 0.055)   # from the pot
+## Seconds: onto the fire, perking, off it, poured, drunk.
+const T_BREW := [0.5, 2.4, 0.5, 1.1, 0.7]
+
+const Campfire := preload("res://scripts/iso/campfire.gd")
 
 var _fire_root: Node3D
-var _flames: Array = []      # [MeshInstance3D, phase]
 var _light: OmniLight3D
+var _dirt_light: OmniLight3D   # the same, for the ground patches
 var _grate_root: Node3D       # (no shadows from the grate: by the fire they'd cover the ground)
 var _lit := false
 var _rock_y := ROCK_TOP
@@ -52,10 +60,16 @@ func setup(px: Vector2, at := Vector2.ZERO, from := Vector2.ZERO) -> void:
 	stage.add_child(_fire_root)
 	if GameState.has_gear(&"cook_kit"):
 		_grate()
+	keep_clear(Vector3(0, 0.3, 0), Vector2(0.36, 0.5))
 	_light = OmniLight3D.new()
 	_light.light_color = Color(1.0, 0.62, 0.3)
 	_light.shadow_enabled = true
 	add_light(_light, Vector3(0, 0.32, 0), 2.6)
+	# the bare dirt gets its firelight from a twin that casts no shadows (see PATCH_LAYER)
+	_dirt_light = OmniLight3D.new()
+	_dirt_light.light_color = _light.light_color
+	add_light(_dirt_light, Vector3(0, 0.4, 0), 2.6)
+	_dirt_light.light_cull_mask = PATCH_LAYER
 
 
 # ------------------------------------------------------------ the campsite
@@ -76,7 +90,7 @@ func _ground() -> void:
 		mi.rotation.y = _rng.randf() * TAU
 	scatter(Vector2(-2.6, -2.6), Vector2(2.6, 1.1), [
 		[Vector2.ZERO, RING_R + 0.25], [Vector2(ROCK_AT.x, ROCK_AT.z), 0.5], [Vector2(-0.42, 0.55), 0.22],
-		[Vector2(BREAD_AT.x, BREAD_AT.z), 0.15], [Vector2(0.64, -0.06), 0.25], [Vector2(0.62, 0.4), 0.2],
+		[Vector2(BREAD_AT.x, BREAD_AT.z), 0.15], [COFFEE_AT, 0.17], [GROUNDS_AT, 0.1], [Vector2(0.64, -0.06), 0.25], [Vector2(0.62, 0.4), 0.2],
 		[Vector2(0.36, 0.58), 0.15], [Vector2(0.0, 1.3), 0.75]])
 
 
@@ -179,7 +193,6 @@ func set_fire(lit: bool, logs: int) -> void:
 	_lit = lit
 	for c in _fire_root.get_children():
 		c.queue_free()
-	_flames.clear()
 	_fire_root.position.y = gy(0, 0)
 	var n := clampi(logs, 2, 4)
 	for i in n:
@@ -191,24 +204,15 @@ func set_fire(lit: bool, logs: int) -> void:
 			lg.material_override = _mat(Color(0.12, 0.1, 0.09))
 		_fire_root.add_child(lg)
 	if lit:
-		var glow := CylinderMesh.new()
-		glow.top_radius = 0.17
-		glow.bottom_radius = 0.17
-		glow.height = 0.01
-		_mesh(glow, Vector3(0, 0.014, 0), Color(1.0, 0.45, 0.15), _fire_root, 2.0)
-		for i in 7:
-			var c := CylinderMesh.new()
-			c.top_radius = 0.0
-			c.bottom_radius = randf_range(0.035, 0.06)
-			c.height = randf_range(0.16, 0.3)
-			c.radial_segments = 8
-			var col := Color(1.0, 0.75, 0.25, 0.85) if i % 2 else Color(1.0, 0.45, 0.12, 0.8)
-			var a := TAU * i / 7.0
-			var f := _mesh(c, Vector3(cos(a) * 0.06, c.height * 0.5 + 0.03, sin(a) * 0.05), col, _fire_root, 3.0)
-			f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			_flames.append([f, randf() * TAU])
+		var fire := Campfire.new()
+		_fire_root.add_child(fire)
+		fire.build(0.6 if _grate_root else 0.8, 0.5, false)   # (lower under the grate)
+		for lg in _fire_root.get_children():
+			if lg is MeshInstance3D and not lg.is_queued_for_deletion():
+				fire.burn(lg)
 	if _light:
 		_light.visible = lit
+		_dirt_light.visible = lit
 
 
 # ------------------------------------------------------------ things to pick
@@ -238,7 +242,46 @@ static func cooked_model(sp: FishSpecies, long: float) -> Node3D:
 		return PackView.fitted(ItemView.model_for(DB.food[&"cooked_fish"]), Vector3(long, 0.05, long * 0.45))
 	var m := fish_model(sp, long)
 	_brown(m, BROWN_A)
+	grill_marks(m)
 	return m
+
+
+## Dark grill bars burnt across the top of something cooked (laid flat, its bottom at y 0).
+static func grill_marks(m: Node3D, n := 3) -> void:
+	var b := ItemView._bounds(m)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.16, 0.09, 0.05, 0.85)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	for k in n:
+		var bar := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(b.size.x * 0.045, b.size.y * 0.12, b.size.z * 0.62)
+		bar.mesh = bm
+		bar.material_override = mat
+		bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var x := b.get_center().x + (k - (n - 1) * 0.5) * b.size.x * 0.22
+		bar.position = Vector3(x, b.end.y - b.size.y * 0.08, b.get_center().z)
+		bar.rotation.y = 0.35
+		m.add_child(bar)
+
+
+## The cooked fish in your pack, stacked (up to four), the biggest at the bottom.
+static func cooked_stack() -> Node3D:
+	var root := Node3D.new()
+	var list: Array = Camp.cooked.duplicate()
+	list.sort_custom(func(a, b): return float(a.get("weight", 0.0)) > float(b.get("weight", 0.0)))
+	var y := 0.0
+	for i in mini(list.size(), 4):
+		var sp: FishSpecies = DB.species.get(StringName(list[i].get("species", "")))
+		var long := clampf(0.22 + float(list[i].get("weight", 0.6)) * 0.05, 0.22, 0.32) * (1.0 - i * 0.06)
+		var f := cooked_model(sp, long)
+		f.position = Vector3(0.01 * sin(i * 2.3), y, 0.008 * cos(i * 1.7))
+		f.rotation.y = 0.25 * sin(i * 2.9)
+		root.add_child(f)
+		y += ItemView._bounds(f).size.y * 0.8
+	return root
+
 
 
 static func _brown(n: Node, a: float) -> StandardMaterial3D:
@@ -349,6 +392,115 @@ func sandwich(key: String, done: Callable) -> void:
 	_start(node, [[T_SANDWICH, into]], done, [bot, top])
 
 
+## The pot with its mug by it.
+static func coffee_things() -> Node3D:
+	var root := Node3D.new()
+	var pot := CoffeeKit.pot()
+	pot.name = "Pot"
+	root.add_child(pot)
+	var mug := CoffeeKit.mug()
+	mug.name = "Mug"
+	mug.position = MUG_AT
+	mug.rotation.y = 0.9
+	root.add_child(mug)
+	return root
+
+
+## Coffee: the pot goes on the fire (on the grate, or down in the logs without one) and
+## perks, then it's poured, and the mug lifts away toward you.
+func brew(key: String, done: Callable) -> void:
+	if not _things.has(key) or busy():
+		return
+	var node: Node3D = _things[key].base
+	(_things[key].holder as Node3D).transform = Transform3D.IDENTITY
+	_things.erase(key)
+	var pot := node.find_child("Pot", true, false) as Node3D
+	var mug := node.find_child("Mug", true, false) as Node3D
+	var coffee := mug.get_node("Coffee") as Node3D
+	var on := Vector3(0.12, gy(0, 0) + (GRATE_Y + 0.006 if _grate_root else 0.10), 0.08) - node.position
+	var tipped := MUG_AT + Vector3(0.158, 0.075, 0.0)
+	var steam := _steam()
+	pot.add_child(steam)
+	steam.position = Vector3(-0.106, 0.145, 0)      # (out of the spout)
+	var thread := CylinderMesh.new()
+	thread.top_radius = 0.0035
+	thread.bottom_radius = 0.0025
+	thread.height = 0.085
+	var stream := _mesh(thread, MUG_AT + Vector3(-0.011, 0.085, 0.0), CoffeeKit.BREW, node)
+	stream.visible = false
+	var onto := func(k: float) -> void:
+		pot.position = Vector3.ZERO.lerp(on, k) + Vector3(0, 0.14 * sin(k * PI), 0)
+	var perk := func(k: float) -> void:
+		steam.emitting = k > 0.35
+		var boil := smoothstep(0.35, 0.8, k)
+		pot.position = on + Vector3(0, 0.0015 * boil * absf(sin(k * 90.0)), 0)
+		pot.rotation.z = 0.010 * boil * sin(k * 70.0)
+	var off := func(k: float) -> void:
+		pot.rotation.z = 0.0
+		pot.position = on.lerp(tipped, k) + Vector3(0, 0.10 * sin(k * PI), 0)
+	var pour := func(k: float) -> void:
+		steam.emitting = false
+		var tip := smoothstep(0.0, 0.25, k) * (1.0 - smoothstep(0.75, 1.0, k))
+		pot.rotation.z = 0.62 * tip
+		pot.position = tipped.lerp(Vector3.ZERO, smoothstep(0.8, 1.0, k))
+		stream.visible = k > 0.25 and k < 0.72
+		coffee.visible = k > 0.25
+		coffee.position.y = lerpf(-0.045, 0.0, smoothstep(0.25, 0.75, k))
+		coffee.scale = Vector3.ONE * lerpf(0.90, 1.0, smoothstep(0.25, 0.75, k))
+	var from := MUG_AT
+	var up: Vector3 = (CAM[0] as Vector3).lerp(node.position, 0.45) - node.position
+	var drink := func(k: float) -> void:
+		pot.position = Vector3.ZERO
+		pot.rotation.z = 0.0
+		mug.position = from.lerp(up, k)
+	_start(node, [[T_BREW[0], onto], [T_BREW[1], perk], [T_BREW[2], off], [T_BREW[3], pour], [T_BREW[4], drink]], done)
+
+
+## A few soft wisps, for the spout.
+func _steam() -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.emitting = false
+	p.amount = 14
+	p.lifetime = 1.0
+	p.local_coords = false
+	p.direction = Vector3(-0.3, 1, 0)
+	p.spread = 14.0
+	p.gravity = Vector3.ZERO
+	p.initial_velocity_min = 0.10
+	p.initial_velocity_max = 0.17
+	p.scale_amount_min = 0.7
+	p.scale_amount_max = 1.2
+	var grow := Curve.new()
+	grow.add_point(Vector2(0, 0.35))
+	grow.add_point(Vector2(1, 1.0))
+	p.scale_amount_curve = grow
+	var fade := Gradient.new()
+	fade.set_color(0, Color(1, 1, 1, 0.0))
+	fade.add_point(0.2, Color(1, 1, 1, 0.30))
+	fade.set_color(fade.get_point_count() - 1, Color(1, 1, 1, 0.0))
+	p.color_ramp = fade
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.075, 0.075)
+	p.mesh = quad
+	var soft := GradientTexture2D.new()
+	soft.fill = GradientTexture2D.FILL_RADIAL
+	soft.fill_from = Vector2(0.5, 0.5)
+	soft.fill_to = Vector2(0.5, 0.0)
+	soft.gradient = Gradient.new()
+	soft.gradient.set_color(0, Color(1, 1, 1, 1))
+	soft.gradient.set_color(1, Color(1, 1, 1, 0))
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.vertex_color_use_as_albedo = true
+	m.albedo_color = Color(0.92, 0.92, 0.92).lerp(Color(0.42, 0.45, 0.52), 1.0 - WorldClock.daylight())
+	m.albedo_texture = soft
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	p.material_override = m
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return p
+
+
 func _start(node: Node3D, segs: Array, done: Callable, extra := []) -> void:
 	_job = {"node": node, "segs": segs, "i": 0, "t": 0.0, "done": done, "extra": extra}
 
@@ -374,13 +526,10 @@ func _tick_job(dt: float) -> void:
 
 func _process(dt: float) -> void:
 	_t += dt
-	for f in _flames:
-		var mi: MeshInstance3D = f[0]
-		var ph: float = f[1]
-		mi.scale = Vector3(1.0 + 0.15 * sin(_t * 9.0 + ph), 0.75 + 0.35 * absf(sin(_t * 6.3 + ph * 1.7)), 1.0)
 	if _light and _light.visible:
 		var night := 1.0 - WorldClock.daylight()
-		_light.light_energy = (0.25 + night * 0.9) * light_k() * (1.0 + 0.2 * sin(_t * 11.0) + 0.12 * sin(_t * 17.3))
+		_light.light_energy = (0.1 + night * 1.05) * light_k() * Campfire.flicker(_t) * Campfire.strength()
+		_dirt_light.light_energy = _light.light_energy
 	if busy():
 		_tick_job(dt)
 	_tick_things(dt, 0.02, not busy())

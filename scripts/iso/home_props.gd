@@ -17,11 +17,12 @@ const ROOF := Color(0.33, 0.27, 0.22)
 const DUMPSTER := Color(0.2, 0.33, 0.24)
 var _shack_glass: StandardMaterial3D   # the shack's window: lit when the lantern is
 
+const Campfire := preload("res://scripts/iso/campfire.gd")
+
 var w: IsoWorld
 var _items := {}          # id -> Node3D: pickups, stumps, dropped logs and junk
 var _built: Node3D        # rings, fire, tent, home, woodpile (rebuilt on change)
 var _fixed: Node3D        # dumpster (with what's in it), the culvert jam, the axe stump
-var _flames: Array[MeshInstance3D] = []
 var _fire_light: OmniLight3D
 var _t := 0.0
 var _mats := {}
@@ -377,7 +378,6 @@ func _refresh_built() -> void:
 		return
 	if _built:
 		_built.queue_free()
-	_flames.clear()
 	_fire_light = null
 	_built = Node3D.new()
 	add_child(_built)
@@ -670,33 +670,18 @@ func _woodpile(p: Vector2) -> void:
 		_wood(root, Vector3(0.5, 0.02 + k * 0.012, -0.3 + rng.randf_range(-0.04, 0.04)), 0.011, 0.42, rng.randf_range(-0.2, 0.2), STICK)
 
 
-## A fire of sticks in the ring: a little tepee and flames that lick about, lighting the camp.
+## The fire in the ring (campfire.gd), lighting the camp.
 func _fire(p: Vector2) -> void:
 	var c := _ground(p)
-	for k in 5:
-		var a := TAU * k / 5.0 + 0.3
-		var stick := _wood(_built, c + Vector3(cos(a) * 0.06, 0.07, sin(a) * 0.06), 0.014, 0.2, -a, STICK.darkened(0.3))
-		stick.rotation = Vector3(0, -a, PI / 2 - 1.0)
-	for k in 3:
-		var f := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.0
-		cm.bottom_radius = 0.085 - k * 0.018
-		cm.height = 0.3 - k * 0.06
-		cm.radial_segments = 6
-		f.mesh = cm
-		var m := StandardMaterial3D.new()
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.albedo_color = [Color(1.0, 0.55, 0.15), Color(1.0, 0.75, 0.3), Color(1.0, 0.92, 0.6)][k]
-		f.material_override = m
-		f.position = c + Vector3(0, 0.06 + cm.height * 0.5, 0)
-		f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_built.add_child(f)
-		_flames.append(f)
+	var fire := Campfire.new()
+	_built.add_child(fire)
+	fire.position = c
+	fire.scale = Vector3.ONE * Angler.HEIGHT / Angler.RIG_HEIGHT
+	fire.build(1.3, 0.62)
 	_fire_light = OmniLight3D.new()
 	_fire_light.light_color = Color(1.0, 0.62, 0.3)
 	_fire_light.omni_range = 3.2
-	_fire_light.position = c + Vector3(0, 0.3, 0)
+	_fire_light.position = c + Vector3(0, 0.45, 0)
 	_built.add_child(_fire_light)
 
 
@@ -716,11 +701,8 @@ func _process(dt: float) -> void:
 		_refresh_built()   # burned down (or lit elsewhere)
 	if _fire_light:
 		var night := 1.0 - WorldClock.daylight()
-		_fire_light.light_energy = (0.35 + night * 1.5) * (0.85 + 0.15 * sin(_t * 11.0) * sin(_t * 7.3))
-	for i in _flames.size():
-		var f := _flames[i]
-		f.scale = Vector3(1.0, 0.8 + 0.3 * absf(sin(_t * (6.0 + i * 2.3) + i)), 1.0)
-		f.rotation.y = _t * (1.5 + i)
+		# by day the sun drowns it out: any more than a trace paints the grass orange
+		_fire_light.light_energy = (0.03 + night * 1.3) * Campfire.flicker(_t) * Campfire.strength()
 
 
 # ------------------------------------------------------------ placing things

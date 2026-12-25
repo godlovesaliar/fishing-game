@@ -18,6 +18,7 @@ const FLY := 0.42            # seconds each thing takes from the bag to its plac
 const STAGGER := 0.035
 ## Cameras: [from, at]. The groundsheet sits left of the middle, clear of the note.
 const CAM_PACK := [Vector3(0.25, 1.80, 1.00), Vector3(0.25, 0.02, -0.045)]
+const SHEET_BACK := Vector3(0.0, 0.0, -0.5)   # the sheet's back edge: it's opened out from here
 ## The Gear view's camera for each slot, and which way the angler turns for it.
 const CAM_GEAR := {
 	"back": [Vector3(0.42, 1.36, 1.75), Vector3(0.42, 1.12, -0.86), PI],
@@ -43,6 +44,8 @@ var _g := 0.0                # 0 the groundsheet .. 1 the angler, eased toward `
 var _from := Vector3.ZERO    # the gear camera, eased between slots
 var _at := Vector3.ZERO
 var _yaw := 0.0
+var _sheet: Node3D           # what things are laid on: the groundsheet, or the truck's seat
+var _open := 1.0             # how far it's opened out (see widen)
 var _seat_back: Node3D       # in the truck: the bench seat's back (hidden in the Gear view)
 
 
@@ -92,10 +95,12 @@ func setup(px: Vector2) -> void:
 	for n in scn.find_children("*", "MeshInstance3D", true, false):
 		_parts[String(n.name)] = (n as MeshInstance3D).mesh
 	scn.free()
+	_sheet = Node3D.new()
+	_vp.add_child(_sheet)
 	if GameState.player_ref and bool(GameState.player_ref.get("driving")):
 		_bench_seat()   # in the truck: laid out on the seat beside you
 	else:
-		_vp.add_child(part("PK_Tarp"))
+		_sheet.add_child(part("PK_Tarp"))
 	var bag := Node3D.new()
 	bag.position = BAG_AT
 	bag.rotation.y = 0.06
@@ -149,13 +154,13 @@ func _bench_seat() -> void:
 		parent.add_child(mi)
 		return mi
 	var seat := Node3D.new()
-	_vp.add_child(seat)
+	_sheet.add_child(seat)
 	box.call(Vector3(1.6, 0.12, 1.05), Vector3(0.0, -0.06, -0.02), vinyl, seat)
 	for k in 5:   # stitched pleats across the cushion
 		box.call(Vector3(0.006, 0.003, 1.0), Vector3(-0.64 + k * 0.32, 0.0005, -0.02), dark, seat)
 	box.call(Vector3(1.62, 0.02, 0.02), Vector3(0.0, -0.005, 0.505), dark, seat)   # piping along the front edge
 	_seat_back = Node3D.new()
-	_vp.add_child(_seat_back)
+	_sheet.add_child(_seat_back)
 	box.call(Vector3(1.6, 0.55, 0.12), Vector3(0.0, 0.2, -0.62), vinyl, _seat_back).rotation.x = -0.12
 	box.call(Vector3(1.62, 0.02, 0.13), Vector3(0.0, 0.47, -0.65), dark, _seat_back)
 
@@ -172,6 +177,18 @@ func has_part(n: String) -> bool:
 
 
 # ------------------------------------------------------------ laying things out
+
+## Opens the sheet out to `k` times its size, for a load that wouldn't fit on it. It grows
+## from its back edge (the bag stays put) and the camera backs off to keep it framed.
+func widen(k: float) -> void:
+	_open = k
+	_sheet.transform = Transform3D(Basis.from_scale(Vector3(k, 1.0, k)), _opened(Vector3.ZERO))
+
+
+## Where a point over the sheet goes when it's opened out.
+func _opened(p: Vector3) -> Vector3:
+	return SHEET_BACK + (p - SHEET_BACK) * _open
+
 
 ## Puts a thing on the groundsheet at `at` (x, z). `r` is the half size of the ring that
 ## marks it. Things come out of the bag in the order they're laid.
@@ -206,6 +223,25 @@ static func fitted(model: Node3D, room: Vector3) -> Node3D:
 	var k := minf(room.x / maxf(b.size.x, 0.001), minf(room.y / maxf(b.size.y, 0.001), room.z / maxf(b.size.z, 0.001)))
 	model.scale = Vector3.ONE * k
 	model.position = -Vector3(b.get_center().x, b.position.y, b.get_center().z) * k
+	return root
+
+
+## The tent as you carry it: rolled up in its sack, lying along Z with the drawstring end
+## toward you, two straps round it.
+static func tent_sack() -> Node3D:
+	var root := Node3D.new()
+	var green := Color(0.24, 0.40, 0.25)
+	var strap := Color(0.13, 0.14, 0.13)
+	var along := Vector3(PI / 2.0, 0, 0)
+	var y := 0.075
+	ItemView._add(root, ItemView._cyl(0.075, 0.075, 0.36), Vector3(0, y, 0), green, Vector3.ONE, along)
+	ItemView._add(root, ItemView._sph(0.075), Vector3(0, y, -0.18), green, Vector3(1, 1, 0.3))
+	ItemView._add(root, ItemView._cyl(0.026, 0.075, 0.05), Vector3(0, y, 0.205), green.darkened(0.08), Vector3.ONE, along)
+	ItemView._add(root, ItemView._cyl(0.028, 0.028, 0.012), Vector3(0, y, 0.232), strap, Vector3.ONE, along)      # the cord
+	ItemView._add(root, ItemView._cyl(0.045, 0.024, 0.03), Vector3(0, y, 0.252), green.lightened(0.06), Vector3.ONE, along)
+	for z in [-0.1, 0.09]:
+		ItemView._add(root, ItemView._cyl(0.078, 0.078, 0.022), Vector3(0, y, z), strap, Vector3.ONE, along)
+		ItemView._add(root, ItemView._box(Vector3(0.03, 0.012, 0.032)), Vector3(0.02, y + 0.077, z), Color(0.62, 0.62, 0.6))
 	return root
 
 
@@ -334,7 +370,7 @@ func _apply(dt: float) -> void:
 	_yaw = lerp_angle(_yaw, float(g[2]) + turn, k)
 	angler.rotation.y = _yaw
 	var e := _ease(_g)
-	_cam.look_at_from_position((CAM_PACK[0] as Vector3).lerp(_from, e), (CAM_PACK[1] as Vector3).lerp(_at, e))
+	_cam.look_at_from_position(_opened(CAM_PACK[0]).lerp(_from, e), _opened(CAM_PACK[1]).lerp(_at, e))
 
 
 ## Where a thing shows on the canvas.

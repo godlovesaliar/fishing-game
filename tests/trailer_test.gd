@@ -26,6 +26,26 @@ func check(ok: bool, what: String) -> void:
 		fails += 1
 
 
+## Walks out from where you stand (4 px steps) until Square would board. Leaves you there.
+func _walk_to_boat(p) -> bool:
+	var from: Vector2 = p.position
+	var seen := {Vector2i.ZERO: true}
+	var q: Array = [Vector2i.ZERO]
+	while not q.is_empty():
+		var c: Vector2i = q.pop_front()
+		p.position = from + Vector2(c) * 4.0
+		if p.near_boat():
+			print("    board from ", p.position / 16.0)
+			return true
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var n: Vector2i = c + d
+			p.position = from + Vector2(c) * 4.0
+			if not seen.has(n) and maxi(absi(n.x), absi(n.y)) < 40 and p._feet_ok(from + Vector2(n) * 4.0):
+				seen[n] = true
+				q.append(n)
+	return false
+
+
 func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(shots_dir))
 	var gs = root.get_node("GameState")
@@ -81,14 +101,19 @@ func _run() -> void:
 	await _wait(0.8)
 	await _shot("2_backed_down")
 	print("    prompt ", main._trailer_near(p.position / 16.0))
-	main._trailer_do(false)
+	main._haul_do("launch")
 	check(story.jon == "water" and main.overworld.boat.kind == &"jon", "launched")
 	await _wait(0.8)
 	await _shot("3_launched")
 	print("    boat ", main.overworld.boat.position / 16.0, " player ", p.position / 16.0, " near ", p.near_boat())
 	var stood: Vector2 = p.position
-	p.position = Vector2(25.7, 225.3) * 16.0
-	check(p._feet_ok(p.position) and p.near_boat(), "can board from the ramp")
+	check(String(main._truck_near(p.position / 16.0).get("trailer", "")) == "board", "can board from beside the truck")
+	var parked: Vector2 = t.position
+	t.position = Vector2(19.5, 225.5) * 16.0   # (and with the truck driven off the ramp, from the ramp)
+	story.park_truck(t.position / 16.0, -t.heading)
+	check(_walk_to_boat(p), "with the truck off the ramp you can walk to the boat")
+	t.position = parked
+	story.park_truck(t.position / 16.0, -t.heading)
 	p.position = stood
 	check(RL.verdict(main.overworld.map, story.truck_spot(), t.heading, story.axle_spot()) == "ramp", "left on the ramp: ticket")
 	p.position = Vector2(40.0, 233.0) * 16.0
@@ -118,9 +143,9 @@ func _run() -> void:
 	check(RL.verdict(m, Vector2(18.95, 228.4), -PI / 2.0, Vector2(18.95, 231.1)) == "", "truck and trailer straight in a column: fine")
 	check(RL.verdict(m, Vector2(19.0, 222.0), 0.3) == "", "on the grass: fine")
 	check(RL.verdict(m, Vector2(50.0, 234.5), 0.0) == "", "by the road: fine")
-	main._trailer_do(true)
+	main._trailer_do("unhitch")
 	check(not story.trailer_hitched, "unhitched")
-	main._trailer_do(true)
+	main._trailer_do("hitch")
 	check(story.trailer_hitched, "hitched again")
 	print("trailer: %d failed" % fails)
 	quit(1 if fails > 0 else 0)

@@ -74,7 +74,8 @@ func _run() -> void:
 		return
 	var row := (Vector2(at) + Vector2(3.0, 1.0)) * 16.0   # the middle of the strip
 	var truck = _truck(map)
-	check(not truck.fits(row, 0.0), "the truck can't get into the woods")
+	var strip := func() -> bool: return range(9).all(func(i): return truck.fits((Vector2(at) + Vector2(1.0 + i * 0.5, 1.0)) * 16.0, 0.0))
+	check(not strip.call(), "the truck can't get through the woods")
 	hb.has_axe = true
 	var spots: Array = []
 	for dy in 2:
@@ -85,7 +86,7 @@ func _run() -> void:
 			hb.chop(tp)
 	hb.dropped.clear()
 	check(hb.felled.size() == 12, "cut 12 trees")
-	check(not truck.fits(row, 0.0), "the stumps still block it")
+	check(not strip.call(), "the stumps still block it")
 	p.position = (spots[3] + Vector2(0, 0.4)) * 16.0
 	await _shot("before")
 	check(hb.nearest(spots[3]).get("kind", "") != "stump", "no digging without the shovel")

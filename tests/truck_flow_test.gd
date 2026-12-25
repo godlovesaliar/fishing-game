@@ -206,12 +206,10 @@ func _run() -> void:
 	b.ashore = true
 	p._lift_canoe()
 	check(p.carrying == "canoe", "carrying the canoe")
-	p._hold_target = {"kind": "canoe_load"}
-	Input.action_press("interact")
-	p._hold_t = 0.0
+	Input.action_press("haul")
 	await _wait(0.9)
-	Input.action_release("interact")
-	check(story.canoe_in_bed and p.carrying == "" and b.position.x < 0.0, "hold Square by the truck: canoe in the bed")
+	Input.action_release("haul")
+	check(story.canoe_in_bed and p.carrying == "" and b.position.x < 0.0, "hold Cross by the truck: canoe in the bed")
 	await _wait(1.2)
 	await _shot("4_canoe_in_bed")
 	story.on_asked_jon_boat()   # (the 'Gwam unlocked)

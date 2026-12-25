@@ -120,7 +120,7 @@ func _run() -> void:
 	await _wait(1.5)
 	check(absf(t.speed) < 20.0, "off the gas it coasts down (%.0f)" % t.speed)
 
-	# --- the water stops it
+	# --- it goes in the water a little way (3/4 up the tires), no further
 	var shore := Vector2(56.0, 170.0)   # (search for a dry tile with water just east)
 	var found := false
 	for y in range(150, 200):
@@ -135,8 +135,9 @@ func _run() -> void:
 	t.position = shore * 16.0
 	t.heading = 0.0
 	t.speed = 0.0
-	await _hold(["move_up"], 2.0)
-	check(not t.map.is_water(Vector2i(floori(t.position.x / 16.0), floori(t.position.y / 16.0))), "won't drive into the pond")
+	await _hold(["move_up"], 8.0)
+	var deep: float = t.water_depth(t.position, t.heading)
+	check(deep > 0.05 and deep <= t.FORD, "drives into the shallows but no deeper than its tires (%.2f)" % deep)
 
 	# --- north (Shawmut): nowhere you know yet
 	var gn: Array = story.TRUCK_GATES[&"turner_pond"]["north"]

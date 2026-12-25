@@ -314,12 +314,17 @@ const ANGLERS := {
 		"hello": "Hey.",
 		"chat": "Not bad. You?",
 		"mad": "Hey, come on. I was here first!",
+		"shout": "[Booker: a passive angler answers your angry gesture]",
 		"bye": "Later.",
 	},
 	"hostile": {
 		"hello": "What?",
 		"chat": "Wouldn't you like to know?",
 		"mad": "Hey get outta here! It's my spot!",
+		"shout": "[Booker: shouting back when you wave them off, not leaving yet]",
+		"gloat": "[Booker: they just landed a fish out of the spot they took from you]",
+		"back_down": "[Booker: giving up and leaving after you waved them off]",
+		"outfished": "[Booker: giving up because you landed a fish right in front of them]",
 		"bye": "Finally.",
 	},
 }
@@ -550,8 +555,8 @@ const TRAILER_PARTS := {
 	"tire_b": ["Trailer tire", Vector2(90.4, 186.4), "sand pit", Vector2(89.0, 187.5)],
 }
 const TRAILER_HOME := Vector2(78.6, 149.3)   # its tongue, by the road at the end of the lot
-const TRAILER_REACH := 1.5      # tiles from its axle or tongue
 const HITCH_SNAP := 1.4         # tiles from the ball to the tongue that it'll hook up
+const LAUNCH_DEPTH := 0.15      # or, off any bank, this deep (tiles of water as drawn)
 const LAUNCH_WET := 0.8         # tiles past the waterline the axle has to be to float the boat
 const LOAD_REACH := 2.6         # and how close the boat has to be to winch it on
 ## Parking tickets (Booker, 2026-12-21): only at a ramp or in its lot, never on the road.
@@ -2717,7 +2722,7 @@ func to_dict() -> Dictionary:
 		jon_heading = boat_ref.heading
 	# (only the home canoe: away, the boat is the boatyard's, also while a bus or truck back
 	# home saves on the way; in the truck bed it's off the map)
-	if live and boat_map == GameState.HOME_MAP and not canoe_in_bed:
+	if live and boat_map == GameState.HOME_MAP and not canoe_in_bed and boat_ref.kind == &"canoe":
 		canoe_spot = boat_ref.position
 		canoe_heading = boat_ref.heading
 		canoe_ashore = boat_ref.ashore or boat_ref.carried

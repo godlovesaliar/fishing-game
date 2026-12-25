@@ -26,6 +26,10 @@ const SLEEP_TIMES := {"dawn": 5.5, "noon": 12.0, "dusk": 18.5, "night": 22.0}
 const SEINE_WEAR := 1.0 / 30.0    # of the net's life each haul uses
 const SEINE_HOLES := 0.7          # worn past this it's full of holes and holds fewer
 const BAG_REST := 1.4             # a night in the sleeping bag gives back this much more
+## Resting (sitting on the log by the fire, or on the bed in the shack): energy a real
+## second. Beside a dead fire it's slower.
+const REST_RATE := 0.25
+const REST_COLD := 0.12
 const TRAP_PER_HOUR := 0.8        # baitfish a minnow trap catches per game hour
 const TRAP_MAX := 8
 
@@ -44,6 +48,7 @@ var well_rested_day := -1         # the day you woke from a good night's sleep
 var food: Dictionary = {&"sandwich": 1}   # food id -> count, in your pack (story mode starts with one sandwich)
 ## The cooked fish in your pack, oldest first: {species, weight}. food["cooked_fish"] counts them.
 var cooked: Array = []
+const COFFEE_MIN := 10.0           # game minutes a pot takes on the fire
 const PACK_FOOD := 6               # meals your pack holds; a cooler holds six more
 var camp_tile := Vector2i(-1, -1) # where the tent is pitched (-1 = no camp)
 ## Which lake the tent is on: you have one tent, so camping on another lake takes it there.
@@ -144,6 +149,14 @@ func drain(amount: float) -> void:
 	if is_well_rested():
 		amount *= WELL_RESTED_DRAIN
 	energy = maxf(0.0, energy - amount)
+	changed.emit()
+
+
+## Sitting down for a while: energy comes back slowly, in real time.
+func rest(dt: float, warm := true) -> void:
+	if not enabled or energy >= 100.0:
+		return
+	energy = minf(100.0, energy + (REST_RATE if warm else REST_COLD) * dt)
 	changed.emit()
 
 
@@ -328,8 +341,9 @@ func cook(creel_index: int) -> String:
 
 
 ## Room in the pack for one more meal (a cooked fish goes in it).
+## (cooked fish stack in one spot, like the creel: once you have one, more always fit)
 func can_cook() -> bool:
-	return food_count() < food_capacity() and DB.food.has(&"cooked_fish")
+	return DB.food.has(&"cooked_fish") and (int(food.get(&"cooked_fish", 0)) > 0 or food_count() < food_capacity())
 
 
 ## Keeps the cooked list as long as the pack's cooked fish count (old saves, odd edits).
@@ -350,6 +364,26 @@ func eat_cooked(i: int) -> String:
 	cooked.remove_at(i)
 	cooked.push_front(e)
 	return eat(&"cooked_fish")
+
+
+## Cups left in your bag of grounds.
+func coffee_left() -> int:
+	return int(GameState.gear.get(&"coffee_grounds", 0))
+
+
+## A cup of coffee from the pot on your fire, drunk there and then (it doesn't go in your
+## pack): the same as a cup from the bait shop. Returns a line for the HUD.
+func make_coffee() -> String:
+	if not GameState.has_gear(&"coffee_pot") or coffee_left() <= 0 or not DB.food.has(&"coffee"):
+		return ""
+	GameState.gear[&"coffee_grounds"] = coffee_left() - 1
+	if coffee_left() <= 0:
+		GameState.gear.erase(&"coffee_grounds")
+	GameState.equipment_changed.emit()
+	WorldClock.advance(COFFEE_MIN)
+	_last_abs = now_abs()
+	food[&"coffee"] = int(food.get(&"coffee", 0)) + 1
+	return eat(&"coffee")
 
 
 ## Slices of bread a fish sandwich takes (bread is bought as bait: GameState.tackle).
@@ -380,10 +414,11 @@ func make_fish_sandwich(i: int) -> String:
 	return "%s +1" % (DB.food[&"fish_sandwich"] as FoodData).display_name
 
 
+## Meal spots in use. Cooked fish are one stack, so however many there are, they take one.
 func food_count() -> int:
 	var n := 0
 	for k in food:
-		n += int(food[k])
+		n += mini(int(food[k]), 1) if k == &"cooked_fish" else int(food[k])
 	return n
 
 

@@ -13,6 +13,8 @@ extends MenuBase
 ## name, how the bay is fitted out (ShopView.stock)
 const BAYS := [["Hard Baits", "pegs"], ["Jigs & Plastics", "pegs"], ["Line", "shelves"], ["Live Bait", "shelves"],
 	["Rods & Reels", "rods"], ["Camp & Food", "shelves"], ["Tools", "shelves"], ["Clothing", "rail"]]
+## Food sold off the counter, by the coffee machine (the rest of it is on the shelves).
+const ON_COUNTER := [&"coffee", &"sandwich"]
 const STACK_MAX := 4            # of one thing on the counter
 enum { WALL, REGISTER, STOWING, TALK }
 
@@ -89,6 +91,7 @@ func build() -> void:
 			if _entries[key].bay == i:
 				stuff.append({"key": key, "res": _entries[key].res, "tag": _tag(key), "last": _entries[key].once})
 		view.stock(stuff, style)
+	view.stock_counter(_entries.keys().filter(_off_counter).map(func(k): return {"key": k, "res": _entries[k].res, "tag": _tag(k)}))
 	ShopPacks.bake(self)
 	_note = Control.new()
 	_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -142,7 +145,7 @@ func _stock_list() -> void:
 	for f in DB.by_price(DB.food):
 		if not f.sold:
 			continue   # (a fish sandwich: you make it at camp)
-		_list(by_bay, "Camp & Food", "food", f, f.price, false)
+		_list(by_bay, "Counter" if f.id in ON_COUNTER else "Camp & Food", "food", f, f.price, false)
 	# one kind of packaging to a row: boxes above cards, boxed line above bulk spools
 	for b in ["Hard Baits", "Jigs & Plastics", "Line"]:
 		if by_bay.has(b):
@@ -153,6 +156,14 @@ func _stock_list() -> void:
 				e.bay = bays.size()
 				_entries[e.key] = e
 			bays.append(b[0])
+	for e in by_bay.get("Counter", []):
+		e.bay = ShopView.ON_COUNTER
+		_entries[e.key] = e
+
+
+## Sold off the counter, not the wall.
+func _off_counter(key: String) -> bool:
+	return _entries.has(key) and _entries[key].bay == ShopView.ON_COUNTER
 
 
 func _list(by_bay: Dictionary, b: String, kind: String, res: Resource, price: int, once: bool) -> void:
@@ -306,7 +317,8 @@ func go_to(b: int) -> void:
 
 func pick(key: String) -> void:
 	if _entries.has(key):
-		_bay = _entries[key].bay
+		if not _off_counter(key):
+			_bay = _entries[key].bay
 		_sel = key
 		_on_counter = false
 		_update()
@@ -315,11 +327,25 @@ func pick(key: String) -> void:
 func _move(dir: Vector2i) -> void:
 	if mode != WALL:
 		return
-	if _on_counter:
+	var goods := view.wall_keys(ShopView.ON_COUNTER)      # (left to right, at the counter's left end)
+	goods.sort_custom(func(a, b): return view.place_of(a).x < view.place_of(b).x)
+	if not _on_counter and _off_counter(_sel):
+		var i := goods.find(_sel) + dir.x
+		if dir.y < 0:
+			_sel = _nearest_low(view.place_of(_sel).x)
+		elif dir.x != 0 and i < goods.size():
+			_sel = goods[maxi(i, 0)]
+		elif (dir.x > 0 or dir.y > 0) and not cart.is_empty():
+			_on_counter = true
+			_sel = view.counter_keys()[0]
+	elif _on_counter:
 		var keys := view.counter_keys()
-		var i := keys.find(_sel)
-		if dir.x != 0:
-			_sel = keys[clampi(i + dir.x, 0, keys.size() - 1)]
+		var i := keys.find(_sel) + dir.x
+		if dir.x < 0 and i < 0 and not goods.is_empty():      # (past your things: the coffee end)
+			_on_counter = false
+			_sel = goods[-1]
+		elif dir.x != 0:
+			_sel = keys[clampi(i, 0, keys.size() - 1)]
 		elif dir.y < 0:
 			_on_counter = false
 			_sel = _nearest_low(view.wall_x(view.counter_x(_sel)))
@@ -345,11 +371,14 @@ func _move(dir: Vector2i) -> void:
 			var edge := view.wall_keys(_bay)
 			edge.sort_custom(func(a, b): return view.place_of(a).x * dir.x + absf(view.place_of(a).y - y) * 3.0 < view.place_of(b).x * dir.x + absf(view.place_of(b).y - y) * 3.0)
 			_sel = edge[0]
-		elif dir.y > 0 and not cart.is_empty():
-			_on_counter = true
-			var keys := view.counter_keys()
-			keys.sort_custom(func(a, b): return absf(view.wall_x(view.counter_x(a)) - from.x) < absf(view.wall_x(view.counter_x(b)) - from.x))
-			_sel = keys[0]
+		elif dir.y > 0:           # down onto the counter: your things, or what's sold off it
+			var spots := goods.map(func(k): return [k, view.place_of(k).x, false])
+			if not cart.is_empty():
+				spots.append_array(view.counter_keys().map(func(k): return [k, view.wall_x(view.counter_x(k)), true]))
+			spots.sort_custom(func(a, b): return absf(a[1] - from.x) < absf(b[1] - from.x))
+			if not spots.is_empty():
+				_sel = spots[0][0]
+				_on_counter = spots[0][2]
 	_update()
 
 
@@ -414,7 +443,8 @@ func put_back(key: String) -> void:
 		if left.is_empty():
 			_on_counter = false
 			_sel = key
-			_bay = _entries[key].bay
+			if not _off_counter(key):
+				_bay = _entries[key].bay
 		else:
 			_sel = left[0]
 	_update()
@@ -571,6 +601,8 @@ func _specs(res: Resource) -> String:
 		return "%s, %.2f-%.2f oz\nPower %d%%, feel %d%%" % [String(res.rod_type).capitalize(), res.lure_weight_min_oz, res.lure_weight_max_oz, int(res.power * 100), int(res.sensitivity * 100)]
 	if res is ReelData:
 		return "%s, speed x%.2f\nDrag %d%%" % [String(res.reel_type).capitalize(), res.retrieve_mult, int(res.drag_quality * 100)]
+	if res is GearData and res.id == &"coffee_grounds":
+		return "Makes %d cups at your fire" % res.pack_count
 	if res is FoodData and res.fullness < 0.0:
 		return "Energy +%d, hunger +%d\nMeals %d / %d" % [int(res.energy), int(-res.fullness), Camp.food_count(), Camp.food_capacity()]
 	if res is FoodData:
@@ -634,7 +666,7 @@ func _build_note() -> void:
 		if by != "":
 			Paper.text(col, Vector2.ZERO, by, 7, soft, false, w - 16)
 		var pack = e.res.get("pack_count")
-		_pair(col, "Pack of %d" % pack if pack != null and int(pack) > 1 else "", _tag(_sel), 10, ink)
+		_pair(col, "Pack of %d" % pack if pack != null and int(pack) > 1 and e.res.id != &"coffee_grounds" else "", _tag(_sel), 10, ink)
 		var sp := _specs(e.res)
 		if sp != "":
 			Paper.text(col, Vector2.ZERO, sp, 7, soft, true, w - 16)

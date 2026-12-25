@@ -52,6 +52,7 @@ var _tints := {}
 var _t := 0.0
 var _lid := 0.0
 var _wake_t := 0.0
+var _bed_hold := -1.0        # Square is down by the bed: let go for sleep, hold to rest
 var _hush := 0               # frames after arranging that its last button is still ignored
 
 
@@ -363,7 +364,22 @@ func _walk(dt: float) -> void:
 	if _pos.z > half().y + 0.04:
 		left.emit()
 		return
-	if Input.is_action_just_pressed("interact") and not _near.is_empty():
+	if _bed_hold >= 0.0:
+		_bed_hold += dt
+		if not _near.is_empty() and _near.kind == "cot":
+			if not Input.is_action_pressed("interact"):
+				_bed_hold = -1.0
+				use(_near)
+			elif _bed_hold >= Player.HOLD_TO_CHOP:
+				_bed_hold = -1.0
+				_seat = _near
+				doing = SITTING
+				Sfx.play("ui_move_01", 0.2)
+		else:
+			_bed_hold = -1.0
+	elif Input.is_action_just_pressed("interact") and not _near.is_empty() and _near.kind == "cot":
+		_bed_hold = 0.0
+	elif Input.is_action_just_pressed("interact") and not _near.is_empty():
 		use(_near)
 	elif Input.is_action_just_pressed("interact") and _by_door():
 		left.emit()
@@ -456,7 +472,7 @@ func use(p: Dictionary) -> void:
 
 func _use_label(p: Dictionary) -> String:
 	match String(HomeRoom.PIECES[p.kind].use):
-		"sleep": return "Sleep"
+		"sleep": return "Sleep  ·  hold: rest"
 		"sit": return "Sit"
 		"light": return "Put out" if HomeBase.room.light else "Light"
 		"store": return "Open"
@@ -465,13 +481,27 @@ func _use_label(p: Dictionary) -> String:
 	return ""
 
 
-func _sit(dt: float) -> void:
+## Where you sit on a piece, facing +Z: on the bed, its edge, toward the open floor.
+func _seat_at() -> Transform3D:
 	var t := place_of(_seat)
+	if _seat.kind != "cot":
+		return t
+	var side := 1.0
+	var open := t * Vector3(0.75, 0, 0.1)
+	if not _clear(open) or _keep_in(open).distance_to(open) > 0.01:
+		side = -1.0
+	return t * Transform3D(Basis(Vector3.UP, side * PI / 2.0), Vector3(side * 0.24, 0, 0.1))
+
+
+func _sit(dt: float) -> void:
+	var t := _seat_at()
 	_pos = _pos.lerp(t.origin + t.basis.z * (0.02 if _seat.kind == "stool" else -0.02), clampf(dt * 9.0, 0.0, 1.0))
 	_yaw = lerp_angle(_yaw, t.basis.get_euler().y, clampf(dt * 9.0, 0.0, 1.0))
 	angler.locomote(0.0, false)
 	angler.seated = true
-	angler.pose.chair_hip = HomeKit.SEAT[_seat.kind] + 0.1
+	angler.pose.chair_hip = (HomeKit.COT_TOP if _seat.kind == "cot" else HomeKit.SEAT[_seat.kind]) + 0.1
+	if _seat.kind == "cot" and active:
+		Camp.rest(dt)
 	if not active:
 		return
 	if Input.is_action_pressed("reel"):
@@ -486,7 +516,7 @@ func _sit(dt: float) -> void:
 func stand_up() -> void:
 	if doing != SITTING:
 		return
-	var t := place_of(_seat)
+	var t := _seat_at()
 	doing = WALKING
 	angler.seated = false
 	_pos = _free_near(t.origin + t.basis.z * 0.45)
@@ -586,8 +616,8 @@ func _chest_page() -> Dictionary:
 	for id in GameState.tackle:
 		var n := GameState.lure_count(id)
 		if n > 0 and DB.lure(id):
-			var tied: bool = GameState.equipped_lure == id
-			rows.append({"label": DB.lure(id).display_name, "right": ("x%d, tied on" if tied else "x%d") % n, "ok": n > (1 if tied else 0), "act": _move_tackle.bind(id, true)})
+			var tied := GameState.tied_count(id)
+			rows.append({"label": DB.lure(id).display_name, "right": ("x%d, tied on" if tied > 0 else "x%d") % n, "ok": n > tied, "act": _move_tackle.bind(id, true)})
 	if rows.size() == 1:
 		rows.append({"label": "Nothing", "ok": false, "act": Callable()})
 	rows.append({"head": "In the chest"})

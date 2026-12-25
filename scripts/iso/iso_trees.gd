@@ -437,6 +437,29 @@ func nearest_tree(at: Vector2, reach: float) -> Vector2:
 	return best
 
 
+## Is a standing tree's trunk, or a stump still in the ground, inside a box (tiles)?
+func trunk_in(c: Vector2, h: float, half_len: float, half_w: float) -> bool:
+	var r := Vector2(half_len, half_w).length()
+	for y in range(floori(c.y - r), floori(c.y + r) + 1):
+		for x in range(floori(c.x - r), floori(c.x + r) + 1):
+			var t := Vector2i(x, y)
+			if _open.has(t):
+				continue
+			for p: Vector2 in tree_spots.get(t, []):
+				if _in_box(p - c, h, half_len, half_w) and not _felled.has(_key(p)):
+					return true
+	if GameState.at_home():
+		for f in HomeBase.felled:
+			if f.size() < 3 and _in_box(Vector2(float(f[0]), float(f[1])) - c, h, half_len, half_w):
+				return true
+	return false
+
+
+static func _in_box(v: Vector2, h: float, half_len: float, half_w: float) -> bool:
+	v = v.rotated(-h)
+	return absf(v.x) <= half_len and absf(v.y) <= half_w
+
+
 ## Cuts trees down: every model of them (both levels of detail and the shadow) goes.
 func fell(spots: Array) -> void:
 	var moved: Array = []
