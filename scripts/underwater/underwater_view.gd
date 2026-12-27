@@ -39,8 +39,30 @@ var angler_x := 36.0
 var land_x := 440.0
 var hppm := vppm            # horizontal pixels per meter: true scale, same as depth
 var far_x := 440.0           # end of the slice away from the angler
+## Where the slice begins on screen (samples[0], at _origin on the map): the angler, except
+## out on the ice, where the slice runs both ways from the hole.
+var start_x := 36.0
+## Fishing down a hole in the ice (Onota in winter): the line hangs straight down from
+## hole_x, and reeling works it up and down instead of along.
+var ice := false
+var in_shack := false        # (main sets it: inside Wayne's ice shack)
+var hole_x := 0.0
+var ice_len := 0.0           # metres of line let out below the ice: where the lure hangs
+var _dropping := false       # just let go: it falls till you turn the handle or it's near the bottom
+var _side := 1.0             # which way the hooked fish is off to, under the ice
+var _swing := 0.0            # and how far off straight down (radians)
+const ICE_HALF_M := 14.0     # how much of the lake shows to each side of the hole
+const ICE_ANGLER := 40.0     # px from the hole to the angler
+const ICE_UNDER := 9.0       # px of ice below the waterline
+const ICE_FALL := 1.5        # m/s a lure sinks down the hole, at least
+const ICE_LOWER := 1.6       # m/s letting line back out
+const ICE_JIG := 0.5         # m a twitch lifts it
 var world_w := W             # slice width in px; wider than the screen on long casts
 var cam_x := 0.0             # left edge of the screen within the slice
+## Water deeper than the screen (Onota's basin): the slice is taller than the view, which
+## follows the lure down.
+var cam_y := 0.0             # top edge of the screen within the slice
+var world_h := H             # slice height in px, the bed's lowest point included
 ## The lake's fish (set by main). Without one, fish are made up for this cast.
 var population: FishPopulation
 var _lake: LakeMap
@@ -140,6 +162,7 @@ func start(lake: LakeMap, data: MapData, origin: Vector2, landing: Vector2, boat
 	clarity = data.clarity
 	in_boat = boat
 	on_dock = lake.char_at(LakeMap.to_tile(origin)) == "D"
+	ice = lake.frozen
 	var cast_vec := landing - origin
 	if absf(cast_vec.x) > 4.0:
 		dir = signf(cast_vec.x)
@@ -157,23 +180,37 @@ func start(lake: LakeMap, data: MapData, origin: Vector2, landing: Vector2, boat
 	angler_x = ANGLER_MARGIN if dir > 0.0 else world_w - ANGLER_MARGIN
 	far_x = angler_x + dir * len_m * hppm
 	land_x = angler_x + dir * cast_m * hppm
-	var far := origin + _line_dir * (len_m / LakeMap.TILE_METERS * LakeMap.TILE)
-	samples = lake.sample_line(origin, far, SAMPLES)
-	_find_junk(lake, origin, len_m)
+	start_x = angler_x
+	if ice:
+		len_m = ICE_HALF_M * 2.0
+		world_w = len_m * hppm
+		start_x = 0.0 if dir > 0.0 else world_w
+		far_x = world_w - start_x
+		hole_x = world_w * 0.5
+		land_x = hole_x
+		angler_x = hole_x - dir * ICE_ANGLER
+		_origin = origin - _line_dir * (ICE_HALF_M / LakeMap.TILE_METERS * LakeMap.TILE)
+	var far := _origin + _line_dir * (len_m / LakeMap.TILE_METERS * LakeMap.TILE)
+	samples = lake.sample_line(_origin, far, SAMPLES)
+	_find_junk(lake, _origin, len_m)
+	if ice:
+		junk.clear()
 	var deepest := 0.5
 	for smp in samples:
 		deepest = maxf(deepest, float(smp.depth))
 	vppm = clampf((H - SURF_Y - 24.0) / deepest, PPM_V, MAX_VPPM)
 	# the camera starts on the angler and follows the cast out to the lure
-	cam_x = 0.0 if dir > 0.0 else world_w - W
-	position.x = -cam_x
-	overlay.position.x = cam_x
+	world_h = maxf(H, SURF_Y + deepest * vppm + 24.0)
+	cam_x = hole_x - W * 0.5 if ice else (0.0 if dir > 0.0 else world_w - W)
+	cam_y = 0.0
+	position = Vector2(-cam_x, 0.0)
+	overlay.position = Vector2(cam_x, 0.0)
 	if in_boat:
 		# The boat floats over water; keep the near end from reading as land.
 		for s in samples:
 			s.depth = maxf(float(s.depth), 0.6)
 	edge_m = 0.0
-	if not in_boat and not on_dock:
+	if not in_boat and not on_dock and not ice:
 		for s in samples:
 			if bool(s.water) and float(s.depth) > 0.05:
 				edge_m = float(s.t) * len_m
@@ -189,6 +226,7 @@ func start(lake: LakeMap, data: MapData, origin: Vector2, landing: Vector2, boat
 	reel_view.drag = GameState.drag
 	overlay.add_child(reel_view)
 
+	far_bass = null
 	for f in fish:
 		f.queue_free()
 	fish.clear()
@@ -208,6 +246,10 @@ func start(lake: LakeMap, data: MapData, origin: Vector2, landing: Vector2, boat
 
 	lure_pos = Vector2(land_x, SURF_Y)
 	bobber_pos = Vector2(land_x, SURF_Y)
+	ice_len = GameState.bobber_depth_m if lure.uses_bobber else 0.0
+	_dropping = ice and not lure.uses_bobber
+	_side = dir
+	_swing = 0.0
 	_bait_drift = Vector2.ZERO
 	_clip_k = 0.0
 	_update_bait_anchor(0.0)
@@ -217,7 +259,7 @@ func start(lake: LakeMap, data: MapData, origin: Vector2, landing: Vector2, boat
 	_spawn_fish(landing, lake)
 	prey.spawn()
 	_spawn_bait_fish()
-	if render_3d and fly_in:
+	if render_3d and fly_in and not ice:
 		phase = Phase.CAST
 		_cast_t = 0.0
 		_hang_lure()
@@ -237,7 +279,9 @@ var fly_in := true
 ## The lure hits the water and the retrieve begins.
 func _splash_down() -> void:
 	_splashes.append({"pos": Vector2(land_x, SURF_Y), "age": 0.0})
-	if lure.uses_bobber:
+	if ice:
+		Sfx.play("splash_bobber_01", 0.6)
+	elif lure.uses_bobber:
 		Sfx.play("splash_bobber_01")
 	elif lure.size == "large" or lure.size == "medium" or lure.weight_oz >= 0.4:
 		Sfx.play("splash_lure_big_01")
@@ -309,7 +353,7 @@ func _find_junk(lake: LakeMap, origin: Vector2, len_m: float) -> void:
 		var m := along / LakeMap.TILE * LakeMap.TILE_METERS
 		if m < 1.0 or m > len_m or side > LakeMap.TILE * 1.1:
 			continue
-		junk.append({"id": id, "kind": kind.substr(6), "x": angler_x + dir * m * hppm})
+		junk.append({"id": id, "kind": kind.substr(6), "x": start_x + dir * m * hppm})
 
 
 func _check_junk() -> void:
@@ -366,14 +410,13 @@ func _spawn_fish(landing: Vector2, lake: LakeMap) -> void:
 		_spawn_from_population(landing)
 		return
 	var hour := WorldClock.hour()
-	var temp := WorldClock.water_temp_f()
 	var noise := GameState.noise_near(landing)
 	var total := 0
 	for i in map_data.species.size():
 		var sp: FishSpecies = map_data.species[i]
 		var weight := map_data.spawn_weights[i] if i < map_data.spawn_weights.size() else 1.0
-		var act := sp.activity_at(hour, WorldClock.weather, temp) * Story.activity_mult()
 		var band := sp.depth_band(WorldClock.season)
+		var act := sp.activity_at(hour, WorldClock.weather, WorldClock.water_temp_f(band.x)) * Story.activity_mult()
 		# habitat score per sample
 		var scores: Array[float] = []
 		var sum := 0.0
@@ -420,6 +463,48 @@ func _spawn_fish(landing: Vector2, lake: LakeMap) -> void:
 				total += 1
 
 
+## Story mode, after your first few fish: a good largemouth cruising just past where the
+## lure came down, that never comes in. A couple of seconds of watching it with the lure in
+## the water and you want a boat (Story.on_far_bass). No room for one out there: next cast.
+const FAR_BASS_M := [5.5, 4.5, 6.5, 3.5]
+const FAR_BASS_SECS := 2.0
+var far_bass: FishActor
+var _far_t := 0.0
+
+
+func stage_far_bass() -> void:
+	var sp: FishSpecies = DB.species.get(&"largemouth")
+	if sp == null:
+		return
+	for past in FAR_BASS_M:
+		var x := land_x + dir * float(past) * hppm
+		var d := depth_at_x(x)
+		if d < 0.8:
+			continue
+		var pos := clamp_to_water(Vector2(x, SURF_Y + minf(d * 0.55, 1.6) * vppm))
+		far_bass = FishActor.new()
+		far_bass.view = self
+		far_bass.setup(sp, 4.5, pos, 0.6, 0.0)
+		far_bass.far = true
+		far_bass.modulate = WorldClock.tint()
+		fish_layer.add_child(far_bass)
+		fish.append(far_bass)
+		FishLog.mark_seen(sp.id)
+		_far_t = 0.0
+		return
+
+
+func _watch_far_bass(dt: float) -> void:
+	if far_bass == null or phase != Phase.RETRIEVE:
+		return
+	if far_bass.position.x < cam_x + 12.0 or far_bass.position.x > cam_x + W - 12.0:
+		return
+	_far_t += dt
+	if _far_t >= FAR_BASS_SECS:
+		far_bass = null   # (it stays where it is, it's just been seen)
+		Story.on_far_bass()
+
+
 const BAIT_FISH_MAX := 8
 
 
@@ -441,7 +526,7 @@ func _spawn_bait_fish() -> void:
 	var n := 0
 	var keep: Array = []
 	for it in prey.items:
-		if n < BAIT_FISH_MAX and it.kind == "shiners" and not it.get("herring", false) and rng.randf() < 0.6:   # (herring never take bait)
+		if n < BAIT_FISH_MAX and it.kind == "shiners" and not it.get("herring", false) and not it.get("smelt", false) and rng.randf() < 0.6:   # (herring and smelt never take bait)
 			_add_bait_fish(sp, it.pos, float(it.lat), act)
 			n += 1
 		else:
@@ -449,7 +534,7 @@ func _spawn_bait_fish() -> void:
 	prey.items = keep
 	if n == 0 and rng.randf() < 0.5:
 		for k in rng.randi_range(2, 4):
-			var x := lerpf(angler_x, land_x, rng.randf_range(0.25, 1.0))
+			var x := lerpf(start_x, land_x, rng.randf_range(0.25, 1.0))
 			var d := depth_at_x(x)
 			if d < 0.4:
 				continue
@@ -471,7 +556,7 @@ func _add_bait_fish(sp: FishSpecies, pos: Vector2, lat: float, act: float) -> vo
 ## Shows the lake's own fish that are near the cast line, at true distance.
 func _spawn_from_population(landing: Vector2) -> void:
 	var noise := GameState.noise_near(landing)
-	var len_px := absf(far_x - angler_x) / hppm / LakeMap.TILE_METERS * LakeMap.TILE
+	var len_px := absf(far_x - start_x) / hppm / LakeMap.TILE_METERS * LakeMap.TILE
 	var corridor := CORRIDOR_M / LakeMap.TILE_METERS * LakeMap.TILE
 	var near := population.in_corridor(_origin, _line_dir, 1.5 / LakeMap.TILE_METERS * LakeMap.TILE, len_px, corridor, MAX_FISH)
 	for n in near:
@@ -480,11 +565,11 @@ func _spawn_from_population(landing: Vector2) -> void:
 			continue   # (story mode: Bampy waits for the dam and the Jeep rumor, the Grindle for Harry's rumors and the evening)
 		var sp: FishSpecies = r.species
 		var along_m := float(n.along) / LakeMap.TILE * LakeMap.TILE_METERS
-		var x := angler_x + dir * along_m * hppm
+		var x := start_x + dir * along_m * hppm
 		var pos := clamp_to_water(Vector2(x, SURF_Y + population.depth_of(r) * vppm))
 		if depth_at_x(pos.x) < 0.4:
 			continue
-		var act := sp.activity_at(WorldClock.hour(), WorldClock.weather, WorldClock.water_temp_f()) * Story.activity_mult()
+		var act := sp.activity_at(WorldClock.hour(), WorldClock.weather, WorldClock.water_temp_f((pos.y - SURF_Y) / vppm)) * Story.activity_mult()
 		var f := FishActor.new()
 		f.view = self
 		f.setup(sp, float(r.weight), pos, act, noise * 0.8)
@@ -514,7 +599,7 @@ func _sync_population(result: Dictionary) -> void:
 			population.spook(r, _line_dir, _lake)
 		else:
 			# Leave it where it is now, so the next cast nearby finds it there.
-			var along_px: float = (f.position.x - angler_x) * dir / hppm / LakeMap.TILE_METERS * LakeMap.TILE
+			var along_px: float = (f.position.x - start_x) * dir / hppm / LakeMap.TILE_METERS * LakeMap.TILE
 			var side_px: float = f.lateral_m * dir / LakeMap.TILE_METERS * LakeMap.TILE
 			var at: Vector2 = _origin + _line_dir * along_px + Vector2(-_line_dir.y, _line_dir.x) * side_px
 			if _lake.is_water(LakeMap.to_tile(at)):
@@ -522,20 +607,7 @@ func _sync_population(result: Dictionary) -> void:
 
 
 func _habitat(sp: FishSpecies, band: Vector2, depth_m: float, cover: String) -> float:
-	if depth_m < 0.4:
-		return 0.0
-	var lo := 0.3
-	var hi := depth_m - 0.2
-	var overlap := minf(hi, band.y) - maxf(lo, band.x)
-	var depth_fit := clampf(overlap / maxf(0.5, band.y - band.x), 0.0, 1.0)
-	if depth_fit <= 0.0:
-		depth_fit = 0.12
-	var key := cover if cover != "" else "open"
-	if key == "jeep":
-		key = "wood"   # the sunken jeep holds fish like a big snag
-	if key == "dock_edge":
-		return depth_fit * float(sp.cover_prefs.get("dock", 0.3)) * 0.8
-	return depth_fit * float(sp.cover_prefs.get(key, 0.3))
+	return FishPopulation.habitat(sp, band, depth_m, cover)
 
 
 func _weighted_pick(scores: Array[float], sum: float) -> int:
@@ -563,11 +635,11 @@ func _splash_reaction() -> void:
 # ---------------------------------------------------------------- geometry
 
 func _x_of_t(t: float) -> float:
-	return angler_x + (far_x - angler_x) * t
+	return start_x + (far_x - start_x) * t
 
 
 func _t_of_x(x: float) -> float:
-	return (x - angler_x) / (far_x - angler_x)
+	return (x - start_x) / (far_x - start_x)
 
 
 func depth_at_x(x: float) -> float:
@@ -589,7 +661,8 @@ func bottom_y(x: float) -> float:
 func clamp_to_water(p: Vector2) -> Vector2:
 	var x := clampf(p.x, 6.0, world_w - 6.0)
 	var by := bottom_y(x) - 4.0
-	return Vector2(x, clampf(p.y, SURF_Y + 5.0, maxf(SURF_Y + 5.0, by)))
+	var top := SURF_Y + (ICE_UNDER + 4.0 if ice else 5.0)
+	return Vector2(x, clampf(p.y, top, maxf(top, by)))
 
 
 func away_dir() -> Vector2:
@@ -597,12 +670,14 @@ func away_dir() -> Vector2:
 
 
 func near_angler(x: float, within: float) -> bool:
+	if ice:
+		return ice_len < 0.7   # (right up under the hole)
 	return absf(x - angler_x) < within
 
 
 ## Within `within` px of the water's edge on the angler's side (or past it, ashore).
 func at_edge(x: float, within: float) -> bool:
-	return (x - angler_x) * dir < edge_m * hppm + within
+	return not ice and (x - angler_x) * dir < edge_m * hppm + within
 
 
 ## Where the 3D rod's tip shows (IsoSlice sets it every frame); INF: not drawn in 3D.
@@ -687,6 +762,7 @@ func _process(dt: float) -> void:
 		Phase.CAST:
 			_cast(dt)
 		Phase.RETRIEVE:
+			_watch_far_bass(dt)
 			_retrieve(dt)
 		Phase.BITE:
 			_bite(dt)
@@ -720,7 +796,9 @@ func _retrieve(dt: float) -> void:
 		return
 	if GameInput.rod_pressed():
 		_rod_action_retrieve()
-	if lure.uses_bobber:
+	if ice:
+		_work_hole(dt, reel)
+	elif lure.uses_bobber:
 		_move_bobber(dt, reel)
 	else:
 		_move_lure(dt, reel)
@@ -730,7 +808,7 @@ func _retrieve(dt: float) -> void:
 	if phase != Phase.RETRIEVE:
 		return
 	var p := bobber_pos if lure.uses_bobber else lure_pos
-	if at_edge(p.x, 16.0):
+	if at_edge(p.x, 16.0) or (ice and ice_len <= 0.12 and reel > 0.05):
 		var msg := "Nothing this time."
 		if lure.uses_bobber and not bait_alive:
 			GameState.consume(lure.id)
@@ -747,6 +825,12 @@ func _rod_action_retrieve() -> void:
 			Sfx.play_any("hookset_miss", 0.5)
 	_twitch_t = 0.6
 	Sfx.play_any("rod_twitch", 0.4)
+	if ice:   # (up it hops, and flutters back down)
+		if lure.uses_bobber:
+			_bait_drift.y -= 0.25 * vppm
+		else:
+			lure_pos.y = maxf(SURF_Y, lure_pos.y - ICE_JIG * vppm)
+		return
 	if lure.uses_bobber:
 		bobber_pos.x -= dir * 3.0
 		return
@@ -756,6 +840,39 @@ func _rod_action_retrieve() -> void:
 		_splashes.append({"pos": Vector2(lure_pos.x, SURF_Y), "age": 0.0})
 		Sfx.play_any("lure_popper_chug", 0.6)
 	lure_pos = _clamp_lure(lure_pos)
+
+
+## Down the hole: the reel brings the lure up, Lower lets it back down, and it hangs there.
+func _work_hole(dt: float, reel: float) -> void:
+	var bottom := depth_at_x(hole_x)
+	var depth := (lure_pos.y - SURF_Y) / vppm
+	if reel > 0.05:
+		if _dropping:
+			ice_len = depth   # (the bail closes right where it's got to)
+		_dropping = false
+		ice_len -= reel * GameState.reel_speed() * dt
+	elif Input.is_action_pressed("drag_down"):
+		_dropping = false
+		ice_len += ICE_LOWER * dt
+	elif _dropping:
+		ice_len = bottom - 0.3
+		_dropping = depth < ice_len - 0.05
+	ice_len = clampf(ice_len, 0.0, maxf(0.1, bottom - 0.08))
+	if lure.uses_bobber:
+		bobber_pos = Vector2(hole_x, move_toward(bobber_pos.y, SURF_Y, 45.0 * dt))
+		_speed_mps = reel * 0.7
+		_still_t = _still_t + dt if reel < 0.05 else 0.0
+		_update_bait_anchor(dt)
+		bobber_pos.x = hole_x
+		return
+	var before := depth
+	depth = move_toward(depth, ice_len, (maxf(ICE_FALL, lure.sink_rate * 2.0) if ice_len > depth else 4.0) * dt)
+	lure_pos = Vector2(hole_x + sin(_t * 1.3) * minf(depth, 4.0) * 0.5, SURF_Y + depth * vppm)
+	_speed_mps = lerpf(_speed_mps, absf(depth - before) / maxf(dt, 0.0001), clampf(dt * 6.0, 0.0, 1.0))
+	_still_t = _still_t + dt if _speed_mps < 0.15 else 0.0
+	_touch_sound(dt, depth, bottom)
+	if not _dropping:
+		_check_snag(dt, reel)
 
 
 func _move_lure(dt: float, reel: float) -> void:
@@ -777,6 +894,10 @@ func _move_lure(dt: float, reel: float) -> void:
 	var near := absf(lure_pos.x - angler_x)
 	if near < 70.0:
 		dy -= (1.0 - near / 70.0) * 1.2 * maxf(reel, 0.2)
+	# Way down, the line runs up to the rod more than along: reeling brings the lure up.
+	if depth > 5.0:
+		var slant := depth / maxf(0.1, Vector2(near / hppm, depth).length())
+		dy -= reel * GameState.reel_speed() * slant * smoothstep(5.0, 8.0, depth)
 	depth = clampf(depth + dy * dt, 0.0, maxf(0.0, bottom - 0.08))
 	lure_pos.y = SURF_Y + depth * vppm
 	lure_pos = _clamp_lure(lure_pos)
@@ -803,7 +924,7 @@ func _move_bobber(dt: float, reel: float) -> void:
 
 
 func _update_bait_anchor(dt: float) -> void:
-	var depth := minf(GameState.bobber_depth_m, maxf(0.3, depth_at_x(bobber_pos.x) - 0.2))
+	var depth := minf(ice_len if ice else GameState.bobber_depth_m, maxf(0.3, depth_at_x(bobber_pos.x) - 0.2))
 	bobber_drop = depth * vppm
 	_bait_drift *= exp(-3.0 * dt)
 	var anchor := Vector2(bobber_pos.x, SURF_Y + bobber_drop) + _bait_drift
@@ -833,6 +954,8 @@ func _update_panic() -> void:
 
 
 func bobber_draw_pos() -> Vector2:
+	if ice and phase == Phase.FIGHT:   # (up out of the hole, the line running down through it)
+		return bobber_pos.lerp(Vector2(hole_x, SURF_Y - 9.0), _clip_k)
 	if phase == Phase.FIGHT:
 		# clipped on: a fixed way up the line from the hook, wherever the fish takes it
 		var up := _line_tip() - lure_pos
@@ -998,11 +1121,13 @@ func _bite(dt: float) -> void:
 ## to the line, is pulled under after it.
 func _drag_bobber(dt: float) -> void:
 	var burst := clampf(1.0 - _bite_t / 0.6, 0.0, 1.0)
-	bait_pos = clamp_to_water(bait_pos + Vector2(dir * (10.0 + 45.0 * burst), 4.0 + 25.0 * burst) * dt)
+	bait_pos = clamp_to_water(bait_pos + Vector2(dir * (10.0 + 45.0 * burst) * (0.25 if ice else 1.0), 4.0 + 25.0 * burst) * dt)
 	bobber_pos.y = move_toward(bobber_pos.y, maxf(bobber_pos.y, SURF_Y + minf(15.0, bobber_drop * 0.6)), 55.0 * dt)
 	var off := bobber_pos - bait_pos
 	if off.length() > bobber_drop:
 		bobber_pos = bait_pos + off.normalized() * bobber_drop
+	if ice:
+		bobber_pos.x = hole_x   # (it goes down the hole)
 
 
 # ---------------------------------------------------------------- fight
@@ -1014,6 +1139,10 @@ func _start_fight() -> void:
 	fight = FightLogic.new()
 	fight.rng.randomize()
 	var dist_m := absf(hooked.position.x - angler_x) / hppm
+	if ice:   # (all the line out is what's down the hole)
+		dist_m = Vector2((hooked.position.x - hole_x) / hppm, (hooked.position.y - SURF_Y) / vppm).length()
+		fight.under_ice = true
+		_side = -1.0 if rng.randf() < 0.5 else 1.0
 	fight.setup(hooked.species, hooked.weight_lb, rod, line, lure.hook, GameState.drag, maxf(2.0, dist_m))
 	fight.land_m = edge_m   # from the bank, the fish is landed at the water's edge
 	fight.distance_m = maxf(fight.distance_m, edge_m + 2.0)
@@ -1021,7 +1150,7 @@ func _start_fight() -> void:
 	fight.reel_speed_m = rod.reel_speed * reel_d.retrieve_mult
 	fight.drag_quality = reel_d.drag_quality
 	fight.sharp_teeth = hooked.species.sharp_teeth
-	fight.bite_proof = GameState.leader_on() or line.strength_lb >= 20.0
+	fight.bite_proof = GameState.leader_holds(hooked.weight_lb) or (line.strength_lb >= 20.0 and hooked.weight_lb < GameState.BIG_TEETH_LB)
 	fight.line_strength_lb = GameState.line_strength_lb()   # worn line breaks sooner
 	_fight_y = hooked.position.y
 	_mode_left = fight.mode_t   # (its first move is covered by the hookset sound)
@@ -1099,7 +1228,7 @@ func _fight(dt: float) -> void:
 			_tap(hooked.position, "CHARGE!")
 		"bitten":
 			GameState.lose_rig(lure.id)
-			_end({"result": "snap", "message": "The %s's teeth cut the line. Lost your %s. A wire leader stops that." % [hooked.species.display_name.to_lower(), lure.display_name], "species": hooked.species})
+			_end({"result": "snap", "message": "The %s's teeth cut the line. Lost your %s. A %s leader stops that." % [hooked.species.display_name.to_lower(), lure.display_name, "heavy" if hooked.weight_lb >= GameState.BIG_TEETH_LB else "wire"], "species": hooked.species})
 			_rumble(0.8, 0.25)
 			return
 		"snap":
@@ -1124,6 +1253,9 @@ func _fight(dt: float) -> void:
 				landed["legend"] = hooked.get_meta("rec").legend
 			_end(landed)
 			return
+	if ice:
+		_fight_under_ice(dt)
+		return
 	# Place the hooked fish along the line.
 	var x := clampf(angler_x + dir * maxf(0.8, fight.distance_m) * hppm, 8.0, world_w - 8.0)
 	var bottom := bottom_y(x) - 5.0
@@ -1156,6 +1288,49 @@ func _fight(dt: float) -> void:
 	lure_pos = hooked.position - Vector2(dir * 8.0, 0)
 	bait_pos = lure_pos
 	_clip_k = minf(1.0, _clip_k + dt / 0.25)
+
+
+## The fish on the line under the ice: somewhere below the hole at the end of what line is
+## out, swinging off to one side when it runs and straight down when it dives.
+func _fight_under_ice(dt: float) -> void:
+	var off := 0.3
+	match fight.mode:
+		FightLogic.Mode.RUN:
+			off = 1.15
+		FightLogic.Mode.DIVE:
+			off = 0.1
+		FightLogic.Mode.CHARGE:
+			off = 0.5
+	off *= 1.0 - 0.6 * maxf(fight.rod.y, 0.0)   # a rod held high keeps it under you
+	if fight.mode == FightLogic.Mode.PULL and rng.randf() < dt * 0.25:
+		_side = -_side
+	_swing = lerpf(_swing, _side * off, clampf(dt * 1.6, 0.0, 1.0))
+	var line_m := maxf(0.25, fight.distance_m)
+	var down := line_m * cos(_swing)
+	var x := clampf(hole_x + sin(_swing) * line_m * hppm, 12.0, world_w - 12.0)
+	var deepest := maxf(0.3, depth_at_x(x) - 0.25)
+	if down > deepest:   # on the bottom: the rest of the line's out to the side
+		down = deepest
+		x = clampf(hole_x + signf(_swing) * sqrt(maxf(0.0, line_m * line_m - down * down)) * hppm, 12.0, world_w - 12.0)
+	var near := smoothstep(0.6, 1.6, line_m)      # (home up the hole at the end)
+	var at := Vector2(x, SURF_Y + maxf(down * vppm, (ICE_UNDER + 6.0) * near))
+	at.y += sin(_t * 30.0) * 2.0 if fight.mode == FightLogic.Mode.SHAKE else 0.0
+	hooked.position = hooked.position.lerp(at, clampf(dt * 5.0, 0.0, 1.0))
+	hooked.sprite.flip_h = _side > 0.0
+	_fight_y = hooked.position.y
+	lure_pos = hooked.position + (Vector2(hole_x, SURF_Y) - hooked.position).normalized() * 8.0
+	bait_pos = lure_pos
+	_clip_k = minf(1.0, _clip_k + dt / 0.25)
+
+
+## Where the line comes from, as a fish at `p` feels it: the rod tip, or the hole.
+func pulls_from() -> Vector2:
+	return Vector2(hole_x, SURF_Y) if ice else rod_tip()
+
+
+## The way out from the angler (or, under the ice, the way the fish is off to): +1 right.
+func out_dir() -> float:
+	return _side if ice else dir
 
 
 func _end(result: Dictionary) -> void:
@@ -1198,10 +1373,17 @@ func _follow_camera(dt: float) -> void:
 	if hooked and fight:
 		focus = hooked.position
 	var target := focus.x - (W * 0.6 if dir > 0.0 else W * 0.4)
+	if ice:   # (the hole stays in view)
+		target = lerpf(hole_x, focus.x, 0.6) - W * 0.5
 	target = clampf(target, 0.0, maxf(0.0, world_w - W))
 	cam_x = lerpf(cam_x, target, clampf(dt * (4.5 if phase == Phase.CAST else 2.5), 0.0, 1.0))
-	position.x = -round(cam_x)
-	overlay.position.x = round(cam_x)
+	var depth_y := focus.y if hooked and fight else bait_point().y
+	var target_y := clampf(depth_y - H * 0.6, 0.0, world_h - H)
+	if phase == Phase.CAST:
+		target_y = 0.0
+	cam_y = lerpf(cam_y, target_y, clampf(dt * 2.5, 0.0, 1.0))
+	position = -Vector2(cam_x, cam_y).round()
+	overlay.position = Vector2(cam_x, cam_y).round()
 
 
 ## Reel handle sound while winding: slow or fast clicks by how hard you reel.
@@ -1215,7 +1397,7 @@ func _reel_sound() -> void:
 	Sfx.loop("reel_fast_loop", lerpf(0.6, 1.0, (r - 0.65) / 0.35) if fast else 0.0)
 
 
-const BLADES: Array[StringName] = [&"inline_spinner", &"spinnerbait"]   # lures with a blade to hear
+const BLADES: Array[StringName] = [&"inline_spinner", &"spinnerbait", &"bucktail_spinner"]   # lures with a blade to hear
 const RATTLES: Array[StringName] = [&"squarebill_crank", &"jerkbait"]    # and with beads inside
 var _bubble_t := 6.0
 var _touch_t := 0.0             # seconds before the lure can bump something again
@@ -1316,6 +1498,10 @@ func prompts() -> Array:
 			var p := [["reel", "Reel"], ["rod", "Twitch"], ["cancel", "Reel in"]]
 			if lure.uses_bobber:
 				p = [["reel", "Reel"], ["cancel", "Reel in"]]
+			if ice:
+				p = [["reel", "Raise"], ["drag_down", "Lower"]]
+				if not lure.uses_bobber:
+					p.append(["rod", "Jig"])
 			return p
 		Phase.BITE:
 			if lure.hook == "circle":
@@ -1520,7 +1706,9 @@ func _draw_front() -> void:
 		var axis := bobber_axis()
 		_draw_line_out(tip, b + axis * BOBBER_TOP)
 		var below := b - axis * BOBBER_BASE
-		if (bait_pos - below).dot(bait_pos - b) > 0.0:
+		if ice and phase == Phase.FIGHT:
+			_draw_line_out(below, bait_pos)
+		elif (bait_pos - below).dot(bait_pos - b) > 0.0:
 			front.draw_line(below, bait_pos, C_LINE if phase == Phase.FIGHT else Color(1, 1, 1, 0.35), 1.0)
 		if not render_3d:
 			_draw_bobber_and_bait(b, tint)
@@ -1576,6 +1764,9 @@ func _nearest_seg(p: Vector2) -> int:
 
 ## The line from the rod tip: straight, or bellied while it's flying out or settling.
 func _draw_line_out(a: Vector2, b: Vector2) -> void:
+	if ice and b.y > SURF_Y + 2.0:   # down through the hole, then off to wherever it is
+		front.draw_polyline(PackedVector2Array([a, Vector2(hole_x, SURF_Y - 3.0), Vector2(hole_x, minf(b.y, SURF_Y + ICE_UNDER)), b]), C_LINE, 1.0)
+		return
 	if absf(_line_sag) < 0.4:
 		front.draw_line(a, b, C_LINE, 1.0)
 		return
@@ -1605,7 +1796,7 @@ func _draw_front_effects() -> void:
 	for s in _splashes:
 		var k: float = s.age / 0.8
 		front.draw_arc(s.pos, 2.0 + k * 10.0, PI, TAU, 10, Color(1, 1, 1, 0.8 * (1.0 - k)), 1.0)
-	if WorldClock.weather == &"rain":
+	if WorldClock.weather == &"rain" and not in_shack:
 		for i in 50:
 			var rx := cam_x + fmod(i * 37.0 + _t * 40.0, W)
 			var ry := fmod(i * 53.0 + _t * 220.0, SURF_Y)
@@ -1661,20 +1852,20 @@ func _draw_overlay() -> void:
 	var font := UiTheme.hud_font()
 	for tp in _taps:
 		var k: float = tp.age / 0.9
-		var pos: Vector2 = tp.pos + Vector2(-20 - cam_x, -10 - k * 10)
+		var pos: Vector2 = tp.pos + Vector2(-20 - cam_x, -10 - k * 10 - cam_y)
 		overlay.draw_string(font, pos + Vector2(1, 1), tp.text, HORIZONTAL_ALIGNMENT_CENTER, 40, 8, Color(0, 0, 0, 1.0 - k))
 		overlay.draw_string(font, pos, tp.text, HORIZONTAL_ALIGNMENT_CENTER, 40, 8, Color(1, 0.95, 0.6, 1.0 - k))
 	# depth of the lure (on-screen scale is enough without a depth finder)
 	# (only when the bottom under the lure is off the bottom of the screen: otherwise you
 	# can see the depth for yourself)
-	if phase == Phase.RETRIEVE and not lure.uses_bobber and bottom_y(lure_pos.x) > H - 2.0:
+	if phase == Phase.RETRIEVE and not lure.uses_bobber and (cam_y > 1.0 or bottom_y(lure_pos.x) > H - 2.0):
 		var d := (lure_pos.y - SURF_Y) / vppm
 		Gauges.ink(overlay, Vector2(W - 186, H - 6), "Lure %.1f m" % d, 8, Color(Gauges.INK, 0.8), false, HORIZONTAL_ALIGNMENT_RIGHT, 88)
 	if lure.uses_bobber and phase == Phase.RETRIEVE:
 		var state := "lively" if bait_alive and bait_life > lure.bait_stamina * 0.4 else ("tired" if bait_alive else "dead")
 		if not lure.swims:
 			state = "on"
-		Gauges.ink(overlay, Vector2(W - 234, H - 6), "Bait %s  •  bobber %.1f m" % [state, GameState.bobber_depth_m], 8, Color(Gauges.INK, 0.8), false, HORIZONTAL_ALIGNMENT_RIGHT, 136)
+		Gauges.ink(overlay, Vector2(W - 234, H - 6), "Bait %s  •  bobber %.1f m" % [state, minf(ice_len, depth_at_x(hole_x)) if ice else GameState.bobber_depth_m], 8, Color(Gauges.INK, 0.8), false, HORIZONTAL_ALIGNMENT_RIGHT, 136)
 	# the fight is read off the reel, bottom right: the line left on its spool is the
 	# distance, its knob the drag; the ring round it is line tension, the tick is where
 	# the drag slips
@@ -1693,7 +1884,7 @@ func _draw_overlay() -> void:
 			Gauges.ink(overlay, Vector2(140, 104), txt, 12, Color("f0d98a"), true, HORIZONTAL_ALIGNMENT_CENTER, 200)
 	if phase == Phase.BITE:
 		var pulse := 0.6 + 0.4 * sin(_t * 20.0)
-		overlay.draw_string(font, bait_point() + Vector2(-20 - cam_x, -16), "!", HORIZONTAL_ALIGNMENT_CENTER, 40, 16, Color(1, 0.9, 0.3, pulse))
+		overlay.draw_string(font, bait_point() + Vector2(-20 - cam_x, -16 - cam_y), "!", HORIZONTAL_ALIGNMENT_CENTER, 40, 16, Color(1, 0.9, 0.3, pulse))
 
 
 ## The rod in the fight, read at a glance: the line is the rod (water side is the

@@ -14,6 +14,32 @@ uniform float clear_alpha = 0.62;   // how much of the bottom shows in the shall
 // red-brown that hardly takes the sky; 0 is clean water with the sky on it.
 uniform float murk = 0.0;
 
+// Frozen over (Onota in winter): snow blown into drifts on grey-blue ice, dark where it's
+// swept clear, with pressure cracks running through it.
+uniform float ice = 0.0;
+
+float ice_hash(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+
+float ice_noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(ice_hash(i), ice_hash(i + vec2(1.0, 0.0)), f.x), mix(ice_hash(i + vec2(0.0, 1.0)), ice_hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+vec3 ice_color(vec2 p) {
+	float drift = ice_noise(p * vec2(0.22, 0.34)) * 0.6 + ice_noise(p * vec2(0.9, 1.5) + 17.0) * 0.28 + ice_noise(p * 4.0) * 0.12;
+	vec3 bare = mix(vec3(0.33, 0.45, 0.53), vec3(0.47, 0.58, 0.64), ice_noise(p * 0.6 + 40.0));
+	float bend = ice_noise(p * 0.5 + 9.0);
+	float crack = min(abs(fract(p.x * 0.11 + p.y * 0.03 + bend * 0.35) - 0.5), abs(fract(p.y * 0.09 - p.x * 0.025 + bend * 0.3) - 0.5));
+	bare = mix(vec3(0.74, 0.82, 0.86), bare, smoothstep(0.002, 0.008, crack));
+	return mix(bare, vec3(0.60, 0.66, 0.76), smoothstep(0.30, 0.50, drift));
+}
+
 varying float v_depth;
 varying float v_shore;
 varying vec3 v_world;
@@ -22,7 +48,7 @@ void vertex() {
 	v_depth = COLOR.r;
 	v_shore = COLOR.g;
 	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	VERTEX.y += sin(v_world.x * 1.1 + TIME * 0.9) * 0.015 + cos(v_world.z * 1.4 + TIME * 0.7) * 0.015;
+	VERTEX.y += (sin(v_world.x * 1.1 + TIME * 0.9) * 0.015 + cos(v_world.z * 1.4 + TIME * 0.7) * 0.015) * (1.0 - ice);
 }
 
 void fragment() {
@@ -38,4 +64,12 @@ void fragment() {
 	EMISSION = c * 0.22 * sky;   // the lake holds a little sky light
 	ROUGHNESS = mix(0.25, 0.6, murk);
 	SPECULAR = mix(0.35, 0.08, murk);
+	if (ice > 0.5) {
+		ALBEDO = ice_color(v_world.xz);
+		NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);   // (the sheet faces up, whichever way it was wound)
+		ALPHA = 1.0;
+		EMISSION = vec3(0.0);
+		ROUGHNESS = 0.8;
+		SPECULAR = 0.15;
+	}
 }

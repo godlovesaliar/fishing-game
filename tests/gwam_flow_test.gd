@@ -128,7 +128,7 @@ func _run() -> void:
 	check(m2.shop.shop_name == "Boatyard", "the shop is the boatyard")
 	m2.shop._start_talk()
 	var yl: Array = m2.shop._choices.map(func(c): return c[0])
-	check(yl.any(func(s): return "jon boat ($18)" in s) and yl.any(func(s): return "canoe ($10)" in s), "it rents a jon boat ($18) and a canoe ($10): %s" % str(yl))
+	check(yl.any(func(s): return "Jon boat ($18)" in s) and yl.any(func(s): return "Canoe ($10)" in s), "it rents a jon boat ($18) and a canoe ($10): %s" % str(yl))
 	await _shot("6_boatyard_talk")
 	m2.shop.close()
 	await _wait(0.3)

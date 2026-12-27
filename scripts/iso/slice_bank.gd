@@ -84,7 +84,7 @@ func build(slice: IsoSlice) -> void:
 
 ## Map position (tiles) `v` tiles straight back from the cast line at px `x`.
 func at(x: float, v: float) -> Vector2:
-	return uw._origin / TILE + _line * ((x - uw.angler_x) * _tiles_per_px) + _back * v
+	return uw._origin / TILE + _line * ((x - uw.start_x) * _tiles_per_px) + _back * v
 
 
 func is_land(x: float) -> bool:
@@ -200,6 +200,8 @@ func _tile_ground(t: Vector2i) -> Array:
 	match ch:
 		"s", "@", "K":
 			kind = Vector3(0, 1, 0)
+		"m":
+			kind = Vector3(0, 0.6, 0)
 		"p":
 			kind = Vector3(0.3, 0, 0)
 		"=", "R", "Z", "U":
@@ -245,6 +247,7 @@ func _materials() -> void:
 		_water_mat.set_shader_parameter(k, iso.water_mat.get_shader_parameter(k))
 	var woods: Color = (pal["leaves"][0] as Color).lerp(pal["pine"], 0.5).darkened(0.25)
 	_water_mat.set_shader_parameter("bank_color", woods)
+	_water_mat.set_shader_parameter("ice", 1.0 if uw.ice else 0.0)
 
 
 func _vert(st: SurfaceTool, p: Vector3, k: Array) -> void:
@@ -312,7 +315,7 @@ func _near_run(a: float, b: float, wet_a: bool, wet_b: bool) -> void:
 	_mesh(top, _ground_mat, true)
 	# the cut face
 	var soil := Color(0.42, 0.31, 0.21)
-	var deep := IsoSlice.px(Vector2(0, UnderwaterView.H + 40.0)).y
+	var deep := IsoSlice.px(Vector2(0, uw.world_h + 40.0)).y
 	var cut := SurfaceTool.new()
 	cut.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in nx:
@@ -586,7 +589,7 @@ func _build_water() -> void:
 				for pr in [[x, a], [x2, b], [x2, c], [x, a], [x2, c], [x, d2]]:
 					st.set_color(pr[1][1])
 					st.set_normal(Vector3.UP)
-					st.add_vertex(Vector3(pr[0] * S, 0.0, pr[1][0]))
+					st.add_vertex(Vector3(pr[0] * S, IsoSlice.ICE_TOP if uw.ice else 0.0, minf(pr[1][0], IsoSlice.ICE_CUT) if uw.ice else pr[1][0]))
 		x = x2
 	_mesh(st, _water_mat)
 
@@ -641,7 +644,7 @@ func tick(view_size: float) -> void:
 ## Where a map point behind the cast line is drawn: [spot, size], or [] if out of view.
 func _place(q: Vector2) -> Array:
 	var rel := q - uw._origin / TILE
-	var x := uw.angler_x + rel.dot(_line) / _tiles_per_px
+	var x := uw.start_x + rel.dot(_line) / _tiles_per_px
 	var v := rel.dot(_back)
 	if x < _col0 - 40.0 or x > _col0 + _edge_v.size() * COL + 40.0 or v < 0.9:
 		return []
@@ -753,6 +756,10 @@ func _ground_plant(q: Vector2, p: Vector3, size: float, short: bool) -> void:
 			return
 	var snowy := float(pal["snow"]) > 0.5
 	var r := _rng.randf()
+	if ch == "m":
+		if r < 0.12:
+			_rock(p, _rng.randf_range(0.02, 0.05) * size)   # (bare mud, a few stones)
+		return
 	if ch in ["s", "K", "@"]:
 		if r < 0.2:
 			_plant("tuft", _stand(p, size * _rng.randf_range(0.6, 1.1)), _grass(q), 1.0)

@@ -26,6 +26,7 @@ const CARD_X := 480.0 - CARD_W - 8.0
 const ROW_NAMES := {"rod": "Rod", "reel": "Reel", "line": "Line", "leader": "Wire leader", "depth": "Bobber depth", "knot": "Knot"}
 const DEPTH_MIN := 0.5
 const DEPTH_MAX := 6.0
+const DEPTH_MAX_DEEP := 15.0      # on a lake deeper than 25 ft (Onota)
 
 var view: TackleBoxView
 var _spots := {}            # Vector3i -> LureData
@@ -248,9 +249,14 @@ func _flip(way: int) -> void:
 			Sfx.play("ui_select_01", 0.35)
 		"depth":
 			var was := GameState.bobber_depth_m
-			GameState.bobber_depth_m = clampf(was + 0.5 * way, DEPTH_MIN, DEPTH_MAX)
+			GameState.bobber_depth_m = clampf(was + 0.5 * way, DEPTH_MIN, _depth_max())
 			if GameState.bobber_depth_m != was:
 				Sfx.play("ui_move_01", 0.25)
+
+
+func _depth_max() -> float:
+	var m: MapData = DB.maps.get(GameState.map_id)
+	return DEPTH_MAX_DEEP if m and m.deep else DEPTH_MAX
 
 
 func _press() -> void:
@@ -290,7 +296,7 @@ func _update() -> void:
 	_rows.clear()
 	if GameState.has_rod():
 		_rows.append_array(["rod", "reel", "line"])
-		if GameState.has_gear(&"wire_leader"):
+		if GameState.leader_id() != &"":
 			_rows.append("leader")
 		var lure := GameState.lure()
 		if lure and lure.uses_bobber:
@@ -376,7 +382,7 @@ func _build_cards() -> void:
 			"rod": s = GameState.rod().display_name
 			"reel": s = GameState.reel().display_name
 			"line": s = DB.line(_shown("line")).display_name
-			"leader": s = "%s  (%d left)" % ["On" if GameState.use_leader else "Off", int(GameState.gear[&"wire_leader"])]
+			"leader": s = "%s  (%d left)" % ["On" if GameState.use_leader else "Off", GameState.gear_count(GameState.leader_id())]
 			"depth": s = "%.1f m" % GameState.bobber_depth_m
 			"knot": s = "%d%%" % int(round(GameState.knot() * 100.0))
 		Paper.text(col, Vector2.ZERO, ROW_NAMES[row], 6, soft)
@@ -414,7 +420,7 @@ func _mark_row(paper: Control, col: Control, lab: Label) -> void:
 	var on := back
 	if row == "depth":
 		back = GameState.bobber_depth_m > DEPTH_MIN
-		on = GameState.bobber_depth_m < DEPTH_MAX
+		on = GameState.bobber_depth_m < _depth_max()
 	var mid := at.y + lab.size.y * 0.5
 	for a in [[back, 4.5, -1.0], [on, CARD_W - 4.5, 1.0]]:
 		if a[0]:

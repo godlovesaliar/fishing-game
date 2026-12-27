@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="GearData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/gear_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"heavy_leader"
+display_name = "Heavy Leaders"
+description = "[Booker: thick leaders that even a big pike can't bite through]"
+home_shop = &"onota_lake"
+category = "terminal"
+price = 12
+consumable = true
+pack_count = 3
+starter = false

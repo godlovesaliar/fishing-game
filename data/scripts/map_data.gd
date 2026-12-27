@@ -14,6 +14,8 @@ extends Resource
 ## Water clarity 0 (muddy) .. 1 (gin clear). Clear water favors natural colors
 ## and makes line visible.
 @export var clarity: float = 0.75
+## Deeper than 25 ft: bobber rigs can be set down to 15 m.
+@export var deep: bool = false
 @export var base_water_temp_f: PackedFloat32Array = PackedFloat32Array([58.0, 72.0, 60.0, 40.0])
 
 ## The boat waiting at this map's landing: a key of Boat.KINDS ("jon", "canoe").

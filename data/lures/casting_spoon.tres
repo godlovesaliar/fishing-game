@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="LureData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/lure_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"casting_spoon"
+display_name = "Casting Spoon"
+description = "[Booker: a heavy red and white spoon for pike, sinks fast enough for deep trout]"
+home_shop = &"onota_lake"
+is_live_bait = false
+price = 7
+pack_count = 1
+size = "medium"
+depth_zone = "deep"
+action = "flutter"
+color_tag = "metallic"
+prey = "baitfish"
+weedless = false
+hook = "treble"
+weight_oz = 0.75
+sink_rate = 1.4
+reel_lift = 0.25
+color_a = Color(0.82, 0.12, 0.1, 1)
+color_b = Color(0.95, 0.94, 0.9, 1)

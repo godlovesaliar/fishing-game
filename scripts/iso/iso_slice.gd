@@ -24,6 +24,10 @@ const STEP := 4.0           # px between bed profile samples
 const WADE_MIN_PX := 6.0       # the least water drawn round the legs when wading, in this view
 const PEOPLE_SCALE := 1.6
 
+const ICE_TOP := 0.07        # the ice's top over the waterline
+const ICE_CUT := -0.12       # z of the hole's back edge: the ice in front of it is cut away at the hole
+const ICE_HOLE := 8.0        # px from the hole's middle to its side
+
 const SliceBank := preload("res://scripts/iso/slice_bank.gd")   # everything above the water
 const SideTackle := preload("res://scripts/iso/side_tackle.gd")
 const FISH_SHADER := preload("res://assets/shaders/fish.gdshader")
@@ -42,6 +46,14 @@ const FISH_COLORS := {
 	"common_carp": [Color(0.52, 0.44, 0.24), Color(0.84, 0.76, 0.52), Color(0.28, 0.22, 0.1)],
 	"bowfin": [Color(0.33, 0.4, 0.23), Color(0.78, 0.76, 0.6), Color(0.16, 0.22, 0.11)],
 	"white_sucker": [Color(0.42, 0.38, 0.32), Color(0.86, 0.84, 0.77), Color(0.22, 0.2, 0.16)],
+	"northern_pike": [Color(0.3, 0.38, 0.18), Color(0.88, 0.87, 0.68), Color(0.1, 0.15, 0.07)],
+	"rainbow_trout": [Color(0.45, 0.53, 0.42), Color(0.93, 0.93, 0.91), Color(0.8, 0.35, 0.4)],
+	"brown_trout": [Color(0.55, 0.42, 0.2), Color(0.92, 0.82, 0.52), Color(0.2, 0.14, 0.08)],
+	"brook_trout": [Color(0.28, 0.34, 0.24), Color(0.94, 0.6, 0.34), Color(0.13, 0.17, 0.11)],
+	"tiger_trout": [Color(0.45, 0.33, 0.16), Color(0.94, 0.74, 0.4), Color(0.86, 0.72, 0.38)],
+	"rock_bass": [Color(0.48, 0.42, 0.22), Color(0.84, 0.77, 0.5), Color(0.14, 0.13, 0.07)],
+	"redbreast": [Color(0.38, 0.44, 0.3), Color(0.95, 0.55, 0.22), Color(0.12, 0.14, 0.1)],
+	"channel_catfish": [Color(0.42, 0.46, 0.47), Color(0.88, 0.88, 0.84), Color(0.2, 0.22, 0.24)],
 	"american_eel": [Color(0.3, 0.29, 0.17), Color(0.78, 0.72, 0.46), Color(0.17, 0.16, 0.1)],
 }
 
@@ -142,6 +154,10 @@ func begin(view: UnderwaterView) -> void:
 	bank = SliceBank.new()
 	scene.add_child(bank)
 	bank.build(self)
+	if uw.ice:
+		_build_ice()
+		if uw.in_shack:
+			_build_shack()
 	_place_angler()
 	if uw.phase == UnderwaterView.Phase.CAST:
 		angler.cast_through()
@@ -173,7 +189,7 @@ func _build_bed() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var x := -STEP * 6.0
-	var bottom := px(Vector2(0, UnderwaterView.H + 40.0)).y
+	var bottom := px(Vector2(0, uw.world_h + 40.0)).y
 	while x < uw.world_w + STEP * 6.0:
 		var x2 := x + STEP
 		var y1 := _bed_top(x)
@@ -235,19 +251,20 @@ func _build_water() -> void:
 			var k2 := clampf(uw.depth_at_x(x2) / 7.5, 0.0, 1.0)
 			var s1 := px(Vector2(x, UnderwaterView.SURF_Y))
 			var s2 := px(Vector2(x2, UnderwaterView.SURF_Y))
-			var bdeep := px(Vector2(0, UnderwaterView.H + 40.0)).y
+			var bdeep := px(Vector2(0, uw.world_h + 40.0)).y
 			for st_z in [[back, Z_BACK, 1.0], [front, Z_FRONT - 0.02, 0.0]]:
 				var st: SurfaceTool = st_z[0]
 				var z: float = st_z[1]
 				var top_c := shallow
-				var bot1 := shallow.lerp(deep, k1)
-				var bot2 := shallow.lerp(deep, k2)
+				# (past 25 ft the light keeps going)
+				var bot1 := shallow.lerp(deep.darkened(clampf((uw.depth_at_x(x) - 7.5) / 25.0, 0.0, 0.5)), k1)
+				var bot2 := shallow.lerp(deep.darkened(clampf((uw.depth_at_x(x2) - 7.5) / 25.0, 0.0, 0.5)), k2)
 				if st_z[2] == 0.0:   # front tint: clear near the top, murkier down deep
 					top_c = Color(shallow, 0.12)
 					bot1 = Color(deep, lerpf(0.15, 0.5, k1))
 					bot2 = Color(deep, lerpf(0.15, 0.5, k2))
-				var bb1 := y1 if st_z[2] == 0.0 else UnderwaterView.H + 40.0
-				var bb2 := y2 if st_z[2] == 0.0 else UnderwaterView.H + 40.0
+				var bb1 := y1 if st_z[2] == 0.0 else uw.world_h + 40.0
+				var bb2 := y2 if st_z[2] == 0.0 else uw.world_h + 40.0
 				var p1 := Vector3(s1.x, s1.y, z)
 				var p2 := Vector3(s2.x, s2.y, z)
 				var q1 := px(Vector2(x, bb1), z)
@@ -283,6 +300,82 @@ func _build_water() -> void:
 	line.material_override = lmat
 	line.position = Vector3(uw.world_w * 0.5 * S, 0.0, Z_FRONT)
 	scene.add_child(line)
+
+
+## The ice, cut through at the hole: clear grey-blue with snow on top, and slush round the lip.
+func _build_ice() -> void:
+	var under := UnderwaterView.ICE_UNDER * S
+	var clear := Color(0.66, 0.78, 0.85)
+	var snow := Color(0.76, 0.82, 0.9)
+	var x0 := uw.hole_x
+	var x1 := uw.hole_x
+	while x0 > -STEP * 20.0 and uw.depth_at_x(x0 - STEP) > 0.05:
+		x0 -= STEP
+	while x1 < uw.world_w + STEP * 20.0 and uw.depth_at_x(x1 + STEP) > 0.05:
+		x1 += STEP
+	var z := (Z_FRONT + ICE_CUT) * 0.5
+	var deep := Z_FRONT - ICE_CUT
+	for run: Vector2 in [Vector2(x0, uw.hole_x - ICE_HOLE), Vector2(uw.hole_x + ICE_HOLE, x1)]:
+		var wide := (run.y - run.x) * S
+		if wide <= 0.0:
+			continue
+		var mid := (run.x + run.y) * 0.5 * S
+		_box(scene, Vector3(wide, under + ICE_TOP - 0.03, deep), Vector3(mid, (ICE_TOP - 0.03 - under) * 0.5, z), clear)
+		_box(scene, Vector3(wide, 0.03, deep), Vector3(mid, ICE_TOP - 0.015, z), snow)
+	# the far side of the hole, and the ice running on behind it
+	_box(scene, Vector3((x1 - x0) * S, under + ICE_TOP - 0.01, 0.04), Vector3((x0 + x1) * 0.5 * S, (ICE_TOP - 0.01 - under) * 0.5, ICE_CUT - 0.02), clear.darkened(0.3))
+	for k in 12:
+		var side := -1.0 if k % 2 == 0 else 1.0
+		var r := _rng.randf_range(0.02, 0.045)
+		_sphere(scene, r, Vector3((uw.hole_x + side * (ICE_HOLE + _rng.randf_range(0.0, 7.0))) * S, ICE_TOP + r * 0.3, _rng.randf_range(ICE_CUT, Z_FRONT - 0.1)), snow.darkened(_rng.randf() * 0.1), Vector3(1.2, 0.7, 1.0))
+
+
+## Inside Wayne's shack, its near wall cut away: boards, a window, a bench and the stove.
+func _build_shack() -> void:
+	var mid := (uw.hole_x + uw.angler_x) * 0.5 * S
+	var wood := Color(0.55, 0.4, 0.26)
+	var wide := 2.7
+	var tall := 1.62
+	var back := -0.75
+	for k in 9:
+		_box(scene, Vector3(wide / 9.0 - 0.008, tall, 0.04), Vector3(mid - wide * 0.5 + (k + 0.5) * wide / 9.0, ICE_TOP + tall * 0.5, back), wood.darkened(_rng.randf() * 0.14))
+	_box(scene, Vector3(wide, tall, 0.02), Vector3(mid, ICE_TOP + tall * 0.5, back - 0.03), wood.darkened(0.6))
+	for side in [-1.0, 1.0]:
+		_box(scene, Vector3(0.05, tall, Z_FRONT - back - 0.1), Vector3(mid + side * wide * 0.5, ICE_TOP + tall * 0.5, (Z_FRONT + back) * 0.5 - 0.05), wood.darkened(0.3))
+	_box(scene, Vector3(wide + 0.24, 0.05, Z_FRONT - back), Vector3(mid, ICE_TOP + tall + 0.02, (Z_FRONT + back) * 0.5), Color(0.3, 0.24, 0.18))
+	_box(scene, Vector3(wide + 0.26, 0.07, Z_FRONT - back), Vector3(mid, ICE_TOP + tall + 0.08, (Z_FRONT + back) * 0.5), Color(0.93, 0.95, 0.98))
+	var d := signf(uw.dir)
+	# a window on the ice, with the light coming in
+	var win := Vector3(mid + d * 0.35, ICE_TOP + 1.02, back + 0.03)
+	_box(scene, Vector3(0.52, 0.4, 0.02), win, Color(0.8, 0.76, 0.68))
+	var lum := StandardMaterial3D.new()
+	lum.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	lum.albedo_color = Color(0.72, 0.82, 0.9)
+	_glow_mats.append(lum)
+	_box(scene, Vector3(0.44, 0.32, 0.03), win, Color.WHITE).material_override = lum
+	_box(scene, Vector3(0.02, 0.32, 0.04), win, Color(0.8, 0.76, 0.68))
+	# the stove in the far corner, and its pipe up through the roof
+	var stove := Vector3(mid + d * 1.02, ICE_TOP + 0.24, back + 0.3)
+	_box(scene, Vector3(0.36, 0.3, 0.3), stove, Color(0.13, 0.13, 0.14))
+	for lx in [-0.14, 0.14]:
+		_box(scene, Vector3(0.03, 0.12, 0.03), stove + Vector3(lx, -0.2, 0.1), Color(0.13, 0.13, 0.14))
+	var fire := StandardMaterial3D.new()
+	fire.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fire.albedo_color = Color(1.0, 0.5, 0.14)
+	_box(scene, Vector3(0.18, 0.08, 0.02), stove + Vector3(0, 0, 0.15), Color.WHITE).material_override = fire
+	_cyl(scene, 0.045, tall - 0.3, stove + Vector3(0, 0.15 + (tall - 0.3) * 0.5, -0.05), Color(0.16, 0.16, 0.17))
+	var glow := OmniLight3D.new()
+	glow.light_color = Color(1.0, 0.62, 0.3)
+	glow.light_energy = 0.7
+	glow.omni_range = 2.2
+	glow.position = stove + Vector3(-d * 0.2, 0.25, 0.4)
+	scene.add_child(glow)
+	# the bench behind you, a bucket under it
+	var bench := Vector3(mid - d * 0.95, ICE_TOP + 0.36, back + 0.28)
+	_box(scene, Vector3(0.62, 0.04, 0.3), bench, wood.lightened(0.12))
+	for lx in [-0.26, 0.26]:
+		_box(scene, Vector3(0.04, 0.34, 0.26), bench + Vector3(lx, -0.18, 0), wood.darkened(0.2))
+	_cyl(scene, 0.09, 0.2, bench + Vector3(0.04, -0.25, 0.02), Color(0.85, 0.84, 0.8))
 
 
 func _build_cover() -> void:
@@ -371,6 +464,8 @@ func _ground_color(ch: String, pal: Dictionary) -> Color:
 	match ch:
 		"s", "K", "@":
 			return pal["sand"]
+		"m":
+			return IsoWorld.C_MUD
 		"p":
 			return pal["path"]
 		"=", "U", "Z", "R":
@@ -404,6 +499,8 @@ func _place_angler() -> void:
 		for dx in [-24.0, 20.0]:
 			_cyl(scene, 0.03, 40.0 * S, px(Vector2(base.x + dx, UnderwaterView.SURF_Y + 14.0), 0.15), IsoWorld.C_POST)
 		base.y -= 6.0
+	elif uw.ice:
+		base.y -= ICE_TOP / S
 	elif iso.ow.player.wading():
 		base.y = _bed_top(uw.angler_x)   # wading: feet on the bottom (see _bed_top)
 	else:
@@ -542,9 +639,9 @@ func _update(dt: float) -> void:
 	var pitch := lerpf(deg_to_rad(26.0), PITCH, k)
 	_kick_v += (-_kick * 420.0 - _kick_v * 24.0) * minf(dt, 0.03)
 	_kick += _kick_v * minf(dt, 0.03)
-	uw.position = Vector2(-round(uw.cam_x), 0.0) - _kick      # the line moves with the view,
-	uw.overlay.position = Vector2(round(uw.cam_x), 0.0) + _kick   # the gauges don't
-	_mid_px = Vector2(uw.cam_x + UnderwaterView.W * 0.5, UnderwaterView.H * 0.5) + _kick
+	uw.position = -Vector2(uw.cam_x, uw.cam_y).round() - _kick      # the line moves with the view,
+	uw.overlay.position = Vector2(uw.cam_x, uw.cam_y).round() + _kick   # the gauges don't
+	_mid_px = Vector2(uw.cam_x + UnderwaterView.W * 0.5, uw.cam_y + UnderwaterView.H * 0.5) + _kick
 	var target := px(_mid_px)
 	camera.size = UnderwaterView.H * S * cos(pitch) * lerpf(1.2, 1.0, k)
 	var eye := target + Vector3(0, sin(pitch), cos(pitch)) * 7.0
@@ -618,7 +715,7 @@ func _update_prey() -> void:
 		seen[id] = true
 		var m: Node3D = prey_models.get(id)
 		if m == null:
-			m = _make_prey(String(it.kind), it.get("herring", false) and not it.get("young", false))
+			m = _make_prey("smelt" if it.get("smelt", false) else String(it.kind), it.get("herring", false) and not it.get("young", false))
 			prey_models[id] = m
 		var p: Vector2 = it.pos
 		m.position = px(p, _lateral_z(float(it.lat)))
@@ -646,6 +743,8 @@ func _make_prey(kind: String, big := false) -> Node3D:
 	match kind:
 		"shiners":   # (big: the 'Gwam's spring herring)
 			root.set_meta("swim", _swimmer(root, "lures/shiners", (15.0 if big else 9.0) * S))
+		"smelt":     # (Onota's: deep, silver, what the trout are down there for)
+			root.set_meta("swim", _swimmer(root, "prey/smelt", 11.0 * S))
 		"crayfish":
 			var scn := load(ItemView.MODEL_DIR + "prey/crayfish.glb") as PackedScene
 			if scn:
@@ -758,7 +857,7 @@ func _animate_swim(f: FishActor, m: Node3D, dt: float) -> void:
 ## tires the tail slows and it rolls onto its side, belly to the light.
 func _animate_hooked(f: FishActor, m: Node3D, dt: float) -> void:
 	var fight := uw.fight
-	var dirv := uw.dir
+	var dirv := uw.out_dir()
 	m.position = px(f.position, _lateral_z(f.lateral_m))
 	_haze(m, f.lateral_m)
 	var last: Vector2 = m.get_meta("last")
@@ -771,7 +870,7 @@ func _animate_hooked(f: FishActor, m: Node3D, dt: float) -> void:
 	var away := 0.0 if dirv > 0.0 else PI      # nose away from the angler
 	var toward := PI - away                    # nose toward the angler
 	# the line runs from the mouth up to the rod tip
-	var line := uw.rod_tip() - f.position
+	var line := uw.pulls_from() - f.position
 	var line_pitch := clampf(atan2(-line.y, absf(line.x) + 1.0), -0.9, 0.9)
 	var id := float(m.get_instance_id() % 97)
 	var yaw_goal := toward

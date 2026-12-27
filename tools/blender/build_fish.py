@@ -1,4 +1,4 @@
-"""Builds the fish of Turner Pond and the 'Gwam and what they eat, and exports one .glb per fish to
+"""Builds the fish of Turner Pond, the 'Gwam and Onota and what they eat, and exports one .glb per fish to
 assets/models/items/<category>/<id>.glb (<id> = the .tres name in data/, plus "bampy").
 The menus (ItemView) and the side view (IsoSlice) both use these files.
 
@@ -1281,13 +1281,290 @@ SPECIES["species/american_eel"] = dict(
 	pelvic=None,
 )
 
+# ------------------------------------------------------------------ Onota Lake (map four)
+
+def pike_marks(c):
+	# rows of pale bean spots on a dark green side (the pickerel has it the other way round)
+	Xw = c.X + 0.010 * (c.fbm(0.05, 61, 2) - 0.5)
+	Zw = c.Z + 0.006 * (c.fbm(0.05, 62, 2) - 0.5)
+	pale = np.zeros_like(c.X)
+	for k in range(7):
+		zt = 0.24 + k * 0.10
+		zl = c.bot + (c.top - c.bot) * zt
+		ph = Xw / 0.032 + 0.5 * (k % 2) + 0.35 * _hash(np.full(c.X.shape, k), np.floor(Xw / 0.032), 63)
+		u = np.abs((ph % 1.0) - 0.5) / 0.30
+		w = (Zw - zl) / 0.0042
+		pale = np.maximum(pale, sm(1.15, 0.7, np.hypot(u, w)))
+	on = c.body() * sm(0.16, 0.24, c.T) * sm(0.96, 0.86, c.T)
+	c.blend((0.88, 0.88, 0.56), pale * on * 0.85)
+	c.blend((0.84, 0.84, 0.52), (c.fbm(0.018, 64, 2, 2.4) > 0.60) * (1 - c.body()) * sm(0.2, 0.4, c.T) * 0.45)
+
+
+def _spots(c, cell, size, seed, keep, stretch=1.0):
+	"""Scattered round spots: 1 inside a spot. keep = share of cells that have one."""
+	gx, gz = c.X / (cell * stretch), c.Z / cell
+	out = np.zeros_like(c.X)
+	for dx in (-1, 0, 1):
+		for dz in (-1, 0, 1):
+			ix, iz = np.floor(gx).astype(np.int64) + dx, np.floor(gz).astype(np.int64) + dz
+			px = (ix + 0.2 + 0.6 * _hash(ix, iz, seed)) * cell * stretch
+			pz = (iz + 0.2 + 0.6 * _hash(ix, iz, seed + 1)) * cell
+			r = size * (0.7 + 0.6 * _hash(ix, iz, seed + 2))
+			hit = sm(1.15, 0.75, np.hypot(c.X - px, c.Z - pz) / r) * (_hash(ix, iz, seed + 3) < keep)
+			out = np.maximum(out, hit)
+	return out
+
+
+def rainbow_marks(c):
+	band = sm(0.17, 0.05, np.abs(c.T - 0.52 + 0.04 * (c.fbm(0.1, 65, 2) - 0.5)))
+	c.blend((0.86, 0.36, 0.42), band * sm(0.10, 0.2, c.X) * (0.5 + 0.35 * c.fbm(0.05, 66, 2)))
+	c.blend((0.10, 0.12, 0.10), _spots(c, 0.017, 0.0036, 67, 0.75) * sm(0.40, 0.62, c.T) * 0.9)
+	lateral_line(c, 0.0, 0.9, 0.52)
+
+
+def brown_marks(c):
+	big = _spots(c, 0.030, 0.0085, 71, 0.75)
+	on = sm(0.30, 0.45, c.T)
+	c.blend((0.90, 0.82, 0.60), _spots(c, 0.030, 0.0125, 71, 0.75) * on * c.body() * 0.45)   # pale halos
+	c.blend((0.16, 0.11, 0.07), big * on * 0.92)
+	red = _spots(c, 0.050, 0.0058, 75, 0.6)
+	c.blend((0.80, 0.20, 0.12), red * sm(0.28, 0.38, c.T) * sm(0.66, 0.54, c.T) * c.body() * 0.95)
+	lateral_line(c, 0.0, 0.9, 0.52)
+
+
+def _worms(c, cell, seed):
+	"""Wandering pale lines, the back of a char."""
+	n = c.fbm(cell, seed, 2, 1.7) * 2.0
+	return np.maximum(sm(0.12, 0.05, np.abs(n - 0.78)), sm(0.12, 0.05, np.abs(n - 1.22)))
+
+
+def brook_marks(c):
+	c.blend((0.72, 0.74, 0.42), _worms(c, 0.026, 81) * sm(0.55, 0.72, c.T) * 0.8)
+	on = sm(0.24, 0.34, c.T) * sm(0.76, 0.62, c.T) * c.body()
+	c.blend((0.82, 0.78, 0.46), _spots(c, 0.028, 0.0072, 82, 0.6) * on * 0.8)
+	c.blend((0.42, 0.52, 0.78), _spots(c, 0.044, 0.0100, 86, 0.7) * on * 0.85)     # blue rings
+	c.blend((0.86, 0.16, 0.14), _spots(c, 0.044, 0.0052, 86, 0.7) * on)
+	c.blend((0.94, 0.46, 0.16), sm(0.36, 0.14, c.T) * sm(0.2, 0.34, c.X) * 0.55)   # orange belly
+
+
+def tiger_marks(c):
+	c.blend((0.30, 0.20, 0.09), sm(0.35, 0.5, c.T) * 0.35)
+	c.blend((0.93, 0.80, 0.42), _worms(c, 0.034, 91) * sm(0.16, 0.30, c.T) * sm(0.06, 0.16, c.X) * 0.95)
+	c.blend((0.94, 0.56, 0.20), sm(0.30, 0.08, c.T) * c.body() * 0.45)
+
+
+def rock_bass_marks(c):
+	Xc, Zc = c.cells()
+	Tc = c.t_at(Xc, Zc)
+	row = sm(0.0075, 0.0045, np.hypot(c.X - Xc, c.Z - Zc)) * c.body() * sm(0.06, 0.14, c.T) * sm(0.72, 0.6, c.T)
+	c.blend((0.10, 0.09, 0.05), row * 0.75)                            # a dark spot on each scale: rows of them
+	blotch = fbm(Xc, Zc, 0.10, 95, 2)
+	c.blend((0.20, 0.17, 0.09), (blotch < 0.45) * sm(0.35, 0.55, Tc) * c.body() * 0.55)
+	ez = c.sp["eye"][1]
+	c.blend((0.05, 0.05, 0.04), sm(1.0, 0.8, c.disk(c.xg - 0.010, ez - 0.004, 0.017)) * 0.85)
+	lateral_line(c, 0.0, 0.9, 0.6)
+
+
+def redbreast_marks(c):
+	c.blend((0.96, 0.44, 0.14), sm(0.46, 0.12, c.T) * sm(0.12, 0.26, c.X) * sm(0.72, 0.5, c.X) * 0.85)
+	cheek = (1 - c.body()) * sm(0.25, 0.4, c.T) * sm(0.85, 0.65, c.T) * (c.X > 0.03)
+	for k in range(3):
+		zl = float(c.botc(0.1)) + 0.045 + k * 0.024 + 0.004 * np.sin(c.X * 90 + k)
+		c.blend((0.30, 0.56, 0.74), sm(0.004, 0.0015, np.abs(c.Z - zl)) * cheek * 0.8)
+	h = _hash(np.floor(c.sx * 650).astype(np.int64), np.floor(c.sz * 650).astype(np.int64), 97)
+	fleck = sm(0.006, 0.003, np.hypot(c.X - c.sx, c.Z - c.sz)) * (h < 0.35) * c.body() * sm(0.3, 0.45, c.T) * sm(0.95, 0.8, c.T)
+	c.blend((0.84, 0.44, 0.20), fleck * 0.6)
+	# the ear flap: long, narrow and black right to its tip
+	ez = c.sp["eye"][1]
+	d = np.hypot((c.X - c.xg - 0.026) / 0.046, (c.Z - ez + 0.006) / 0.014)
+	c.blend((0.03, 0.03, 0.04), sm(1.0, 0.88, d))
+	lateral_line(c, 0.0, 0.9, 0.62)
+
+
+def channel_cat_marks(c):
+	c.blend((0.12, 0.13, 0.14), _spots(c, 0.040, 0.0042, 101, 0.5) * sm(0.30, 0.42, c.T) * sm(0.92, 0.8, c.T) * c.body() * 0.85)
+	lateral_line(c, 0.0, 0.82, 0.55)
+
+
+def smelt_marks(c):
+	c.blend((0.96, 0.97, 0.99), sm(0.12, 0.03, np.abs(c.T - 0.52)) * c.body() * 0.75)   # the silver stripe
+	c.blend((0.62, 0.52, 0.72), sm(0.05, 0.0, np.abs(c.T - 0.66)) * c.body() * 0.35)
+
+
+# Northern pike, Esox lucius: the pickerel's big cousin. Longer and heavier, pale beans
+# on dark green, reddish fins barred dark.
+_np_fin = spotted((0.62, 0.42, 0.20), (0.24, 0.22, 0.10), 6, 3.0, 0.34)
+_np = dict(SPECIES["species/chain_pickerel"])
+_np.update(
+	top=[(0, 0.005), (0.03, 0.017), (0.12, 0.034), (0.20, 0.052), (0.30, 0.068), (0.48, 0.078), (0.66, 0.074), (0.78, 0.054), (0.87, 0.031)],
+	bot=[(0, -0.006), (0.03, -0.022), (0.12, -0.044), (0.22, -0.064), (0.40, -0.082), (0.60, -0.080), (0.74, -0.060), (0.87, -0.029)],
+	wid=[(0, 0.006), (0.03, 0.026), (0.12, 0.040), (0.25, 0.050), (0.48, 0.054), (0.70, 0.042), (0.80, 0.026), (0.87, 0.012)],
+	grad=[(0.0, (0.96, 0.95, 0.86)), (0.13, (0.90, 0.89, 0.68)), (0.26, (0.56, 0.60, 0.30)), (0.55, (0.34, 0.42, 0.19)),
+		(0.84, (0.20, 0.27, 0.11)), (1.0, (0.10, 0.15, 0.07))],
+	dark=(0.08, 0.12, 0.05), marks=pike_marks, eye=(0.146, 0.032, 0.0115), gill=0.27, mouth=(0.128, -0.016),
+	fins=[
+		fin(1, 0.675, 0.80, [(0, 0.02), (0.25, 0.066), (0.55, 0.080), (0.85, 0.062), (1, 0.03)], _np_fin, 0.5, rays=16),
+		fin(-1, 0.685, 0.80, [(0, 0.016), (0.25, 0.058), (0.55, 0.074), (0.85, 0.058), (1, 0.03)], _np_fin, 0.5, rays=14),
+	],
+	caudal=dict(h=0.094, fork=0.42, fp=1.1, rnd=0.08, col=_np_fin, rays=19),
+	pectoral=fan((0.28, -0.052), 0.066, plain((0.74, 0.54, 0.28), (0.58, 0.40, 0.20)), rnd=0.4, down=30, out=22),
+	pelvic=fan(0.50, 0.060, plain((0.76, 0.52, 0.26), (0.58, 0.38, 0.18)), skew=0.2),
+)
+SPECIES["species/northern_pike"] = _np
+
+
+# The trout share a build: a torpedo with a soft dorsal amidships, the little fleshy
+# adipose fin, small scales and a nearly square tail.
+def _trout(grad, marks, dark, fincol, low, tail, iris=(0.82, 0.70, 0.36), fork=0.14, deep=1.0, adipose=None):
+	k = deep
+	return dict(
+		tex=(1024, 384),
+		top=[(0, 0.005), (0.03, 0.026 * k), (0.10, 0.056 * k), (0.22, 0.088 * k), (0.36, 0.106 * k), (0.52, 0.098 * k), (0.67, 0.070 * k), (0.78, 0.047), (0.86, 0.040)],
+		bot=[(0, -0.005), (0.03, -0.028 * k), (0.10, -0.060 * k), (0.22, -0.090 * k), (0.38, -0.108 * k), (0.54, -0.098 * k), (0.67, -0.070 * k), (0.78, -0.046), (0.86, -0.039)],
+		wid=[(0, 0.005), (0.03, 0.026), (0.10, 0.044), (0.25, 0.058), (0.42, 0.058), (0.60, 0.044), (0.76, 0.023), (0.86, 0.012)],
+		grad=grad, scale=(0.0075, 0.07), gill=0.215, eye=(0.074, 0.026, 0.0155), iris=iris, mouth=(0.092, -0.026), mouth_w=0.004,
+		dark=dark, marks=marks, sect=0.95, shoulder=0.04,
+		fins=[
+			fin(1, 0.395, 0.535, [(0, 0.03), (0.18, 0.082), (0.4, 0.084), (0.8, 0.05), (1, 0.024)], fincol, 0.42, rays=12),
+			fin(1, 0.705, 0.745, [(0, 0.006), (0.35, 0.026), (0.75, 0.034), (1, 0.018)], adipose or fincol, 1.3, rays=0),
+			fin(-1, 0.645, 0.745, [(0, 0.03), (0.2, 0.074), (0.5, 0.066), (0.85, 0.042), (1, 0.02)], low, 0.42, rays=10),
+		],
+		caudal=dict(h=0.104, fork=fork, fp=1.1, rnd=0.05, col=tail, rays=19),
+		pectoral=fan((0.225, -0.056), 0.090, low, rnd=0.3, down=28),
+		pelvic=fan(0.50, 0.070, low, skew=0.22),
+	)
+
+
+def _white_edge(base, mid):
+	"""A brook trout's lower fins: red-orange, a black line, then a clean white front edge."""
+	base, mid = col(base), col(mid)
+
+	def fn(u, v, X, Z):
+		c_ = base[None, None, :] + (mid - base)[None, None, :] * v[..., None]
+		edge = np.minimum(u, 1.0)
+		k = sm(0.24, 0.20, edge)[..., None]
+		c_ = c_ * (1 - k) + col((0.06, 0.05, 0.05)) * k
+		k = sm(0.13, 0.09, edge)[..., None]
+		return c_ * (1 - k) + col((0.97, 0.96, 0.93)) * k
+	return fn
+
+
+SPECIES["species/rainbow_trout"] = _trout(
+	[(0.0, (0.97, 0.97, 0.95)), (0.22, (0.90, 0.91, 0.89)), (0.45, (0.76, 0.78, 0.74)), (0.66, (0.52, 0.60, 0.48)),
+		(0.85, (0.30, 0.40, 0.29)), (1.0, (0.18, 0.26, 0.20))],
+	rainbow_marks, (0.10, 0.12, 0.10), spotted((0.44, 0.50, 0.40), (0.12, 0.14, 0.12), 8, 3.4, 0.28),
+	plain((0.82, 0.72, 0.62), (0.70, 0.58, 0.50)), spotted((0.42, 0.48, 0.38), (0.12, 0.14, 0.12), 11, 4.0, 0.28), fork=0.20,
+	adipose=plain((0.34, 0.42, 0.32)))
+SPECIES["species/brown_trout"] = _trout(
+	[(0.0, (0.95, 0.90, 0.72)), (0.2, (0.92, 0.82, 0.52)), (0.45, (0.80, 0.66, 0.34)), (0.68, (0.58, 0.45, 0.22)),
+		(0.86, (0.36, 0.27, 0.13)), (1.0, (0.22, 0.16, 0.08))],
+	brown_marks, (0.16, 0.11, 0.07), spotted((0.56, 0.44, 0.22), (0.20, 0.14, 0.08), 7, 3.0, 0.28),
+	plain((0.84, 0.64, 0.30), (0.70, 0.50, 0.22)), plain((0.54, 0.40, 0.20), (0.36, 0.26, 0.13), 0.2), fork=0.06, deep=1.06,
+	adipose=plain((0.70, 0.40, 0.18), (0.78, 0.26, 0.12)))
+SPECIES["species/brook_trout"] = _trout(
+	[(0.0, (0.96, 0.90, 0.80)), (0.16, (0.94, 0.70, 0.42)), (0.38, (0.52, 0.48, 0.34)), (0.62, (0.32, 0.37, 0.27)),
+		(0.84, (0.21, 0.27, 0.18)), (1.0, (0.13, 0.17, 0.11))],
+	brook_marks, (0.10, 0.13, 0.08), spotted((0.36, 0.40, 0.24), (0.12, 0.14, 0.08), 6, 3.0, 0.34),
+	_white_edge((0.92, 0.46, 0.16), (0.84, 0.30, 0.12)), spotted((0.44, 0.40, 0.24), (0.16, 0.16, 0.10), 9, 3.4, 0.3), fork=0.05, deep=1.04)
+SPECIES["species/tiger_trout"] = _trout(
+	[(0.0, (0.96, 0.88, 0.70)), (0.18, (0.94, 0.74, 0.40)), (0.42, (0.66, 0.50, 0.26)), (0.66, (0.46, 0.34, 0.17)),
+		(0.85, (0.31, 0.23, 0.11)), (1.0, (0.20, 0.15, 0.08))],
+	tiger_marks, (0.18, 0.12, 0.06), spotted((0.30, 0.22, 0.11), (0.86, 0.72, 0.38), 6, 3.0, 0.3),
+	_white_edge((0.90, 0.56, 0.24), (0.76, 0.42, 0.18)), spotted((0.36, 0.27, 0.13), (0.84, 0.70, 0.38), 8, 3.4, 0.26), fork=0.05, deep=1.08)
+
+# Rock bass, Ambloplites rupestris: a chunky, big-mouthed sunfish with a red eye and
+# rows of dark spots, brassy with blotches it can turn up or down.
+_rb_spot = spotted((0.36, 0.32, 0.17), (0.16, 0.14, 0.08), 9, 3.4, 0.32)
+_rb = dict(SPECIES["species/bluegill"])
+_rb.update(
+	top=[(0, 0.004), (0.04, 0.042), (0.12, 0.096), (0.22, 0.148), (0.36, 0.178), (0.50, 0.172), (0.63, 0.136), (0.75, 0.080), (0.83, 0.056)],
+	bot=[(0, -0.004), (0.04, -0.048), (0.12, -0.100), (0.24, -0.150), (0.38, -0.174), (0.50, -0.166), (0.62, -0.130), (0.74, -0.078), (0.83, -0.053)],
+	wid=[(0, 0.005), (0.03, 0.034), (0.10, 0.056), (0.25, 0.070), (0.42, 0.068), (0.60, 0.048), (0.75, 0.026), (0.83, 0.015)],
+	grad=[(0.0, (0.90, 0.86, 0.68)), (0.16, (0.84, 0.77, 0.50)), (0.38, (0.68, 0.60, 0.32)), (0.62, (0.50, 0.44, 0.22)),
+		(0.84, (0.32, 0.29, 0.15)), (1.0, (0.18, 0.17, 0.09))],
+	gill=0.30, eye=(0.112, 0.044, 0.030), iris=(0.86, 0.14, 0.10), mouth=(0.115, -0.050), mouth_w=0.005, dark=(0.12, 0.11, 0.06), marks=rock_bass_marks,
+	fins=[
+		fin(1, 0.35, 0.755, [(0, 0.016), (0.1, 0.045), (0.3, 0.060), (0.52, 0.066), (0.7, 0.094), (0.88, 0.086), (1, 0.045)], _rb_spot, 0.3, (11, 0.58, 0.25), 11),
+		fin(-1, 0.49, 0.755, [(0, 0.016), (0.15, 0.052), (0.45, 0.076), (0.78, 0.088), (1, 0.045)], _rb_spot, 0.35, (6, 0.45, 0.25), 10),
+	],
+	caudal=dict(h=0.125, fork=0.12, rnd=0.16, spread=0.75, col=_rb_spot),
+	pectoral=fan((0.325, -0.036), 0.10, plain((0.66, 0.58, 0.34), (0.52, 0.45, 0.26)), rnd=0.35, wide=0.3),
+	pelvic=fan(0.345, 0.095, plain((0.62, 0.54, 0.32), (0.34, 0.29, 0.16), 0.3), skew=0.25),
+)
+SPECIES["species/rock_bass"] = _rb
+
+# Redbreast sunfish, Lepomis auritus: longer than a bluegill, orange breast, blue lines
+# on the cheek, and a long narrow ear flap that's black to the tip.
+_rs = dict(SPECIES["species/bluegill"])
+_rs.update(
+	top=[(0, 0.004), (0.04, 0.044), (0.12, 0.100), (0.22, 0.156), (0.36, 0.188), (0.50, 0.182), (0.62, 0.146), (0.74, 0.088), (0.82, 0.058)],
+	bot=[(0, -0.004), (0.04, -0.048), (0.12, -0.102), (0.24, -0.158), (0.38, -0.186), (0.50, -0.178), (0.62, -0.138), (0.73, -0.082), (0.82, -0.054)],
+	grad=[(0.0, (0.98, 0.66, 0.26)), (0.18, (0.94, 0.62, 0.28)), (0.40, (0.64, 0.60, 0.40)), (0.62, (0.42, 0.48, 0.34)),
+		(0.84, (0.26, 0.33, 0.24)), (1.0, (0.14, 0.18, 0.14))],
+	iris=(0.66, 0.24, 0.14), marks=redbreast_marks, gill=0.28,
+	fins=[
+		fin(1, 0.33, 0.75, [(0, 0.016), (0.1, 0.048), (0.3, 0.062), (0.52, 0.066), (0.7, 0.094), (0.88, 0.086), (1, 0.05)], plain((0.44, 0.38, 0.22), (0.72, 0.38, 0.16)), 0.3, (10, 0.55, 0.2), 11),
+		fin(-1, 0.50, 0.75, [(0, 0.016), (0.15, 0.056), (0.45, 0.086), (0.78, 0.086), (1, 0.05)], plain((0.66, 0.48, 0.24), (0.80, 0.42, 0.16)), 0.35, (3, 0.28, 0.2), 10),
+	],
+	caudal=dict(h=0.128, fork=0.18, rnd=0.16, spread=0.75, col=plain((0.52, 0.40, 0.22), (0.80, 0.40, 0.16), 0.1)),
+	pectoral=fan((0.32, -0.038), 0.10, plain((0.80, 0.62, 0.34), (0.66, 0.50, 0.28)), rnd=0.35, wide=0.3),
+	pelvic=fan(0.345, 0.095, plain((0.92, 0.54, 0.20), (0.78, 0.40, 0.14), 0.2), skew=0.25),
+)
+SPECIES["species/redbreast_sunfish"] = _rs
+
+# Channel catfish, Ictalurus punctatus: slimmer than the bullhead, slate grey with a
+# scatter of small dark spots, whiskers, and a deeply forked tail.
+_cc_fin = plain((0.40, 0.42, 0.42), (0.24, 0.25, 0.26), 0.2)
+_ccat = dict(SPECIES["species/brown_bullhead"])
+_ccat.update(
+	tex=(1024, 384),
+	top=[(0, 0.006), (0.015, 0.024), (0.08, 0.048), (0.20, 0.082), (0.30, 0.098), (0.45, 0.092), (0.60, 0.072), (0.75, 0.046), (0.85, 0.034)],
+	bot=[(0, -0.008), (0.015, -0.026), (0.08, -0.046), (0.20, -0.076), (0.35, -0.092), (0.50, -0.088), (0.62, -0.068), (0.75, -0.043), (0.85, -0.032)],
+	wid=[(0, 0.012), (0.02, 0.046), (0.10, 0.070), (0.22, 0.076), (0.40, 0.066), (0.60, 0.042), (0.75, 0.022), (0.85, 0.012)],
+	grad=[(0.0, (0.96, 0.95, 0.91)), (0.20, (0.88, 0.88, 0.84)), (0.42, (0.62, 0.65, 0.64)), (0.64, (0.44, 0.48, 0.49)),
+		(0.84, (0.30, 0.33, 0.35)), (1.0, (0.20, 0.22, 0.24))],
+	eye=(0.088, 0.026, 0.0110), iris=(0.70, 0.66, 0.44), mouth=(0.040, -0.018), dark=(0.12, 0.13, 0.14), marks=channel_cat_marks,
+	swatch=(0.14, 0.14, 0.15), gill=0.215,
+	fins=[
+		fin(1, 0.315, 0.405, [(0, 0.05), (0.2, 0.108), (0.45, 0.10), (0.8, 0.062), (1, 0.026)], _cc_fin, 0.35, (1, 0.14, 0.0), 6),
+		fin(1, 0.675, 0.735, [(0, 0.008), (0.3, 0.024), (0.7, 0.034), (1, 0.020)], plain((0.36, 0.39, 0.40)), 1.2, rays=0),
+		fin(-1, 0.535, 0.745, [(0, 0.02), (0.15, 0.052), (0.45, 0.070), (0.8, 0.056), (1, 0.022)], plain((0.60, 0.62, 0.60), (0.40, 0.42, 0.42), 0.2), 0.35, rays=25),
+	],
+	caudal=dict(h=0.112, fork=0.56, fp=1.1, rnd=0.05, spread=0.95, col=_cc_fin, rays=19),
+	pectoral=fan((0.225, -0.046), 0.082, plain((0.50, 0.52, 0.51), (0.36, 0.38, 0.38)), rnd=0.3, out=42, down=14),
+	pelvic=fan(0.465, 0.060, plain((0.74, 0.74, 0.70), (0.56, 0.57, 0.55)), rnd=0.4),
+)
+SPECIES["species/channel_catfish"] = _ccat
+
+# Rainbow smelt, Osmerus mordax: a slim silver bait of deep cold lakes (not caught, only
+# chased: see PreyField).
+SPECIES["prey/smelt"] = dict(
+	tex=(512, 128),
+	top=[(0, 0.004), (0.03, 0.018), (0.12, 0.042), (0.30, 0.066), (0.50, 0.064), (0.68, 0.046), (0.80, 0.028), (0.86, 0.024)],
+	bot=[(0, -0.006), (0.03, -0.022), (0.12, -0.046), (0.30, -0.070), (0.50, -0.068), (0.68, -0.048), (0.80, -0.028), (0.86, -0.023)],
+	wid=[(0, 0.004), (0.03, 0.018), (0.12, 0.030), (0.30, 0.038), (0.50, 0.035), (0.70, 0.022), (0.86, 0.008)],
+	grad=[(0.0, (0.97, 0.97, 0.97)), (0.35, (0.90, 0.92, 0.94)), (0.6, (0.70, 0.76, 0.74)), (0.82, (0.44, 0.52, 0.46)), (1.0, (0.28, 0.36, 0.30))],
+	scale=(0.016, 0.08), gill=0.19, eye=(0.070, 0.016, 0.018), iris=(0.90, 0.90, 0.84), mouth=(0.075, -0.018), mouth_w=0.003,
+	dark=(0.26, 0.32, 0.28), marks=smelt_marks, sect=0.95, shoulder=0.05,
+	fins=[
+		fin(1, 0.44, 0.54, [(0, 0.03), (0.2, 0.074), (0.45, 0.07), (0.8, 0.04), (1, 0.02)], plain((0.74, 0.78, 0.76), (0.58, 0.62, 0.60)), 0.45, rays=9),
+		fin(-1, 0.63, 0.75, [(0, 0.03), (0.2, 0.054), (0.6, 0.04), (1, 0.018)], plain((0.84, 0.86, 0.84), (0.72, 0.74, 0.72)), 0.45, rays=13),
+	],
+	caudal=dict(h=0.092, fork=0.5, fp=1.1, rnd=0.06, col=plain((0.66, 0.70, 0.68), (0.46, 0.50, 0.48), 0.2), rays=17),
+	pectoral=fan((0.20, -0.034), 0.07, plain((0.88, 0.90, 0.88), (0.80, 0.82, 0.80)), rnd=0.3, down=28),
+	pelvic=fan(0.46, 0.06, plain((0.90, 0.91, 0.90), (0.80, 0.82, 0.80)), skew=0.25),
+)
+
 # How far each mouth hangs open, and how far the lower jaw sticks out past the snout.
 for _k, _gape, _jut in (("species/largemouth_bass", 0.014, 0.006), ("species/bampy", 0.018, 0.007), ("species/smallmouth_bass", 0.010, 0.004),
 		("species/black_crappie", 0.011, 0.006), ("species/chain_pickerel", 0.007, 0.004), ("species/yellow_perch", 0.007, 0.001),
 		("species/brown_bullhead", 0.008, -0.003), ("species/banded_sunfish", 0.006, 0.002), ("lures/shiners", 0.004, 0.001),
 		("lures/mumpers", 0.004, 0.002), ("species/white_perch", 0.008, 0.003), ("species/bluegill", 0.004, 0.001),
 		("species/pumpkinseed", 0.004, 0.001), ("species/common_carp", 0.004, -0.002), ("species/bowfin", 0.012, 0.003),
-		("species/white_sucker", 0.003, -0.004), ("species/american_eel", 0.003, 0.002)):
+		("species/white_sucker", 0.003, -0.004), ("species/american_eel", 0.003, 0.002),
+		("species/northern_pike", 0.009, 0.005), ("species/rainbow_trout", 0.007, 0.002), ("species/brown_trout", 0.009, 0.003),
+		("species/brook_trout", 0.008, 0.003), ("species/tiger_trout", 0.008, 0.003), ("species/rock_bass", 0.010, 0.005),
+		("species/redbreast_sunfish", 0.004, 0.001), ("species/channel_catfish", 0.006, -0.005), ("prey/smelt", 0.007, 0.003)):
 	SPECIES[_k]["gape"], SPECIES[_k]["jut"] = _gape, _jut
 
 

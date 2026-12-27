@@ -50,6 +50,7 @@ func _run() -> void:
 
 	# --- the ladder
 	check(story.bampy_next() == "", "no Bampy talk before anything's happened")
+	story.set_flag("canoe_found")   # (Bampy waits for the boat)
 	story.on_sold_fish()
 	check(story.bampy_next() == "bampy1", "selling a fish readies rumor 1")
 	story.talks = true
@@ -66,7 +67,8 @@ func _run() -> void:
 		await _wait(0.2)
 	var labels: Array = shop._choices.map(func(c): return c[0])
 	check("Any news?" in labels, "the shop talk offers it (%s)" % str(labels))
-	shop._choice = labels.find("Any news?")
+	shop._open_sub(shop.ASK)
+	shop._choice = shop._rows().map(func(r): return r[0]).find("Any news?")
 	shop._talk_input(ev)
 	await _wait(0.4)
 	await _shot("1_bruce_rumor")

@@ -53,6 +53,9 @@ const SHOP := {
 	"shop_reply": "I mean I could close up shop, if you like. Take it up with the turtle...",
 	"water_ask": "Hey Bruce, why is the water so...uh...gross?",
 	"water_reply": "Well, it's filled with mercury. And industrial runoff. And garbage. Years ago, the water used to run. Now the dam doesn't even flow anymore.",
+	"axe_choice": "Ask about an axe",
+	"axe_ask": "[Booker: you ask Bruce if he knows where you could get an axe, you're burning sticks]",
+	"axe_reply": "[Booker: Bruce says somebody left one in a stump by the old fire ring out on the island, and you'd need a boat to get to it]",
 	"boat_ask": "Bruce, any chance you've seen a boat around here anywhere?",
 	"boat_reply": "I think I remember some kids dumped a canoe down back behind the swimmin' hole. Near the path to the point. Might smell a bit like coyote piss...",
 	"bye": "Take it easy!",
@@ -73,7 +76,10 @@ const SHOP := {
 	"jon_choice": "Ask about the trashed jon boat",
 	"jon_ask": "I saw an old jon boat out there in the woods. Looked pretty ripped up.",
 	"jon_reply": "*laughing* \"Oh yeah, that old thing. My nephews used to play with it in the woods, they called it the 'U.S.S. Boat.' We used to take it to The 'Gwam when I was a kid...\"",
+	"jon_jammed": "[Booker: Bruce laughs about the old boat but won't get into it while the water's plugged up: somebody ought to clear the logs at the north bridge]",
 	"unlocked": "Spot Unlocked:",
+	# asked for a second big lead in one day (Story.lead_free)
+	"lead_wait": "[Booker: Bruce has told you enough for one day, come back tomorrow]",
 	# the old truck in the woods (truck goal): all placeholders
 	"truck_choice": "Ask about a truck",
 	"truck_ask": "You got any leads on a truck? Taking the bus all the time is a drag.",
@@ -222,7 +228,44 @@ const RALPH := {
 	# One Eyed Milton, once the chart's done (one rung at a time)
 	"news_choice": "Any news?",
 	"milton1": "[Booker: Ralph tells you about One Eyed Milton: the last guy to catch him was from Milton, he'd eye-hooked the fish, and it bit off his finger before flopping back in the water]",
+	# Onota, once the chart's done: the mounted pike on his wall
+	"pike_choice": "Ask about the mounted pike",
+	"pike_ask": "[Booker: you ask Ralph about the big mounted pike that wasn't on his wall before]",
+	"pike_reply": "[Booker: Ralph says it came from Onota Lake out in Pittsfield, where Wayne has a shop and a lakehouse; there's nothing like a pike around here, it's a long way out the Mass Pike]",
 	"milton2": "[Booker: you caught a pickerel here; Ralph says Milton lives way up the Snake River marsh and only hunts early in the morning]",
+}
+
+## Onota's shop: Wayne, by the ramp in Burbank Park. Same counter again, his own words.
+const WAYNE := {
+	"shop": "Wayne's Bait",
+	"keeper": "Wayne",
+	"hello": "[Booker: Wayne says hello, happy-go-lucky, a little too friendly]",
+	"pup_rent": "[Booker: Wayne rents you a pup tent for the night]",
+	"pup_have": "[Booker: Wayne, you already rented a tent today]",
+	"broke": "[Booker: Wayne, that's not enough money]",
+	"bye": "[Booker: Wayne says goodbye]",
+	"rent_jon": "[Booker: Wayne rents you a jon boat; the north end is choked with weeds]",
+	"rent_canoe": "[Booker: Wayne rents you a canoe]",
+	"rented": "[Booker: Wayne, you've already got that boat out today]",
+	"buy": "[Booker: Wayne sells you a jon boat and loads it on your trailer]",
+	"buy_broke": "[Booker: Wayne, you can't afford the jon boat yet]",
+	"buy_trailer": "[Booker: Wayne, bring your trailer here (hitched to the truck) and he'll load the boat on it]",
+	"fine_paid": "[Booker: Wayne takes the money for your parking ticket]",
+	"fine_broke": "[Booker: Wayne, that's not enough to cover the ticket]",
+	"fine_block": "[Booker: Wayne won't rent you a boat until your parking ticket is paid]",
+	"prop": "[Booker: Wayne puts a new prop on]",
+	"prop_broke": "[Booker: Wayne, that's not enough for a prop]",
+	"prop_bring": "[Booker: Wayne, bring the boat here and he'll fix the prop]",
+	# the drawdown (Onota's quest): you've seen the old road run into the water, then ask him
+	"road_choice": "Ask about the old road",
+	"road_ask": "[Booker: you tell Wayne you found a road that runs straight into the lake]",
+	"road_reply": "[Booker: Wayne says the road crossed the valley before the 1865 dam raised the lake 8 feet; the city still lets the lake down a few feet to knock back the weeds, but the dam's gate has been stuck, and you're welcome to try it]",
+	"road_open": "[Booker: Wayne reminds you: the gate's at the dam, up in the northeast cove; the lake takes a night to drop and only stays down a few days]",
+	"road_show": "Tell Wayne you walked it",
+	"road_done": "[Booker: Wayne can't believe you walked the old road; he tells you to use his lakehouse on the west shore whenever you like, bed and dock]",
+	# the big pike, once the lake's back up
+	"pike1": "[Booker: Wayne says with the weeds knocked back people are seeing a huge pike up north; he's fought it once himself]",
+	"pike2": "[Booker: Wayne says it sits in the 25 foot hole by Thomas Island and hunts in the morning; you'll need a heavy leader]",
 }
 
 ## The story swap, in order: Bruce tells one about Harry, then Harry tells one back
@@ -248,7 +291,9 @@ const GOALS := {
 	"first_fish": {"label": "Catch a fish", "body": "Got one. Could probably sell this back to Bruce. Or keep it. Fish from here probably won't be too filling just yet..."},
 	"camp": {"label": "Make camp", "body": "Need to find a place to get settled. I'll look for somewhere nice.",
 		"steps": [["tent", "Pitch the tent"], ["fire", "Light a fire"]]},
-	"axe": {"label": "Find the axe", "body": "Getting sick of making a fire out of piles of sticks. I wonder if there's an axe out here somewhere?"},
+	"boat": {"label": "Ask about a boat", "body": "[Booker: journal note: the bigger bass sit just past where you can cast from shore, you need a boat, Bruce might know of one]"},
+	"axe": {"label": "Find the axe", "body": "Getting sick of making a fire out of piles of sticks. I wonder if there's an axe out here somewhere?",
+		"steps": [["ask", "Ask Bruce about an axe"], ["take", "Take the axe from the island"]]},
 	"ask_water": {"label": "Ask about the water", "body": "I don't think I've ever seen a lake this...red before. I should ask why this place is so disgusting."},
 	"dam": {"label": "Why is the dam dry?", "body": "Bruce says the pond used to have moving water. I wonder what happened to the dam?",
 		"steps": [["look", "Look at the dam"], ["tree", "Chop the fallen tree"], ["junk", "Haul out the junk"], ["log", "Pry out the wedged log"]]},
@@ -263,12 +308,16 @@ const GOALS := {
 		"steps": [["go", "Ride or drive there"], ["launch", "Get a boat on the water"], ["fish", "Catch a fish at Long Pond"]]},
 	"bassboat": {"label": "Buy the bass boat", "body": "[Booker: journal entry: there's a used bass boat for sale out front of Harry's]",
 		"steps": [["ask", "Ask Harry about it"], ["buy", "Buy it"], ["launch", "Launch it"]]},
+	"onota": {"label": "Get to Onota Lake", "body": "[Booker: journal entry: Ralph told you about the pike in Onota Lake, way out in Pittsfield; Wayne runs the shop there]",
+		"steps": [["go", "Ride or drive there"], ["launch", "Get a boat on the water"], ["fish", "Catch a fish at Onota"]]},
 	"survey": {"label": "Chart Long Pond", "body": "[Booker: journal entry: the environmental police want the rocks marked and the invasive clam beds mapped; Ralph's collecting it]",
 		"steps": [["rocks", "Mark the rocks (from a boat, going slow)"], ["clams", "Map the clam beds (wade in, needs waders)"], ["ralph", "Show Ralph the chart"]]},
 	"shells": {"label": "Spread some shells", "body": "[Booker: journal entry: try the Long Pond local's idea, haul empty clam shells home and spread them where the bad water came in]",
 		"steps": [["dig", "Fill 4 pails at Long Pond's clam beds"], ["spread", "Spread them along Turner's northeast shore"], ["settle", "Give them time to work"]]},
 	"hoax": {"label": "Was it a hoax?", "body": "There was some kind of rare box turtle found out here. Is that why they stopped development? Then why did they sell it to me?",
 		"steps": [["sign", "Read the research sign"], ["proof", "Find where it was staged"], ["bruce", "Show Bruce"]]},
+	"drawdown": {"label": "Let the lake down", "body": "[Booker: journal entry: an old road runs under Onota from before the dam; Wayne says if somebody frees the stuck gate the lake would drop enough to walk it]",
+		"steps": [["rack", "Clear the gate's rack at the dam"], ["wheel", "Free the gate wheel (pry bar)"], ["open", "Open the gate"], ["road", "Walk the old road once the lake drops"], ["wayne", "Tell Wayne"]]},
 	"herring": {"label": "Fix the fish ladder", "body": "I wonder if I could clear that fish ladder. If the herring run comes back, these bass will grow huge...",
 		"steps": [["junk", "Clear out the pools"], ["board", "Replace the broken baffle"], ["grate", "Clear the tunnel grate"]]},
 	"plants": {"label": "Grow some plants", "body": "Someone at Agawam suggested planting some pickerelweed in Turner to help with the chemicals. I might be able to dig some up here. The white ones.",
@@ -276,7 +325,7 @@ const GOALS := {
 	"barrel": {"label": "Get rid of the barrel", "body": "There's a pretty big barrel leaking...something up on the northeast part of the pond. Probably Synergy...",
 		"steps": [["dig", "Dig it out (shovel)"], ["wrap", "Contain it (spill kit)"], ["move", "Cart it to the bait shop lot"], ["pickup", "Hazmat pickup (every 7th day)"]]},
 }
-const GOAL_ORDER := ["bait_shop", "first_fish", "camp", "axe", "ask_water", "dam", "canoe", "barrel", "hoax", "gwam", "plants", "herring", "truck", "trailer", "bassboat", "longpond", "survey", "shells"]
+const GOAL_ORDER := ["bait_shop", "first_fish", "boat", "camp", "axe", "ask_water", "dam", "canoe", "barrel", "hoax", "gwam", "plants", "herring", "truck", "trailer", "bassboat", "longpond", "survey", "shells", "onota", "drawdown"]
 
 const RUMORS := {
 	"envelope": {"label": "Who sent the envelope?", "body": "Someone sent me 20 bucks and a note, and now I own a pond. What the hell?"},
@@ -292,6 +341,8 @@ const RUMORS := {
 	"grindle3": {"label": "Still evenings", "body": "The Grindle might bite on a calm night at sundown."},
 	"milton1": {"label": "One Eyed Milton", "body": "[Booker: journal: Ralph's story of One Eyed Milton, the giant pickerel that took a guy's finger]"},
 	"milton2": {"label": "Up the Snake River", "body": "[Booker: journal: Milton lives up the Snake River marsh and hunts early in the morning]"},
+	"pike1": {"label": "The big pike", "body": "[Booker: journal: Wayne's story of the huge pike in Onota's north end]"},
+	"pike2": {"label": "By the island", "body": "[Booker: journal: the pike sits in the deep hole by Thomas Island and hunts in the morning; bring a heavy leader]"},
 }
 const BAMPY_RUNGS := ["bampy1", "bampy2", "bampy3", "bampy4", "bampy5", "bampy6"]
 
@@ -340,6 +391,9 @@ const FINDS := {
 	"hubcap": {"label": "Old hubcap", "body": "Found a hubcap someone tossed into the woods. Somehow, I can tell it was in frustration..."},
 	"grindle": {"label": "The Grindle", "body": "Yup, definitely a bowfin. A huge one. Still don't know what the \"Grindle\" means."},
 	"milton": {"label": "One Eyed Milton", "body": "[Booker: journal: you finally caught One Eyed Milton, and you've still got all your fingers]"},
+	"pike": {"label": "The big pike", "body": "[Booker: journal: you caught Onota's giant pike]"},
+	"ox_shoe": {"label": "Ox shoe", "body": "[Booker: journal: an old ox shoe from the drowned road at Onota]"},
+	"ice_saw": {"label": "Ice saw", "body": "[Booker: journal: a rusted ice saw off the lakebed, from when they cut the lake's ice to sell]"},
 	"hoax_proof": {"label": "Hoax proof", "body": "I found a bunch of reference photos and painting supplies. They were...painting regular box turtles. I can't believe that worked."},
 }
 
@@ -370,12 +424,28 @@ const LOOKS := {
 	"bottle3": {"pos": Vector2(96.9, 121.3), "kind": "pickup", "sell": "bottle", "once": true},
 	"jon_boat": {"pos": Vector2(101.5, 178.5), "kind": "inspect", "think": "jon_boat", "flag": "saw_jon_boat"},
 	"bass_boat": {"map": GWAM, "pos": BASS_AT, "kind": "inspect", "think": "bass_boat", "flag": "saw_bass_boat"},
+	# on Onota's bare lakebed while it's let down (lure: one for your tackle box)
+	"ox_shoe": {"map": ONOTA, "pos": Vector2(126.6, 114.6), "kind": "pickup", "find": "ox_shoe", "once": true},
+	"ice_saw": {"map": ONOTA, "pos": Vector2(161.4, 116.7), "kind": "pickup", "find": "ice_saw", "once": true},
+	"bed_lure0": {"map": ONOTA, "pos": Vector2(134.4, 117.4), "kind": "pickup", "lure": &"casting_spoon", "once": true},
+	"bed_lure1": {"map": ONOTA, "pos": Vector2(150.6, 116.2), "kind": "pickup", "lure": &"bucktail_spinner", "once": true},
+	"bed_lure2": {"map": ONOTA, "pos": Vector2(168.4, 117.6), "kind": "pickup", "lure": &"inline_spinner", "once": true},
+	"bed_bottle0": {"map": ONOTA, "pos": Vector2(118.5, 113.6), "kind": "pickup", "sell": "bottle", "once": true},
+	"bed_bottle1": {"map": ONOTA, "pos": Vector2(155.5, 117.7), "kind": "pickup", "sell": "bottle", "once": true},
+	"bed_plate0": {"map": ONOTA, "pos": Vector2(131.4, 115.0), "kind": "pickup", "sell": "plate", "once": true},
 }
 const LOOK_REACH := 1.3
 const LOOK_LABELS := {"read": "Read", "search": "Search", "pickup": "Pick up", "inspect": "Look"}
 const LOOK_REACH_OF := {"jon_boat": 1.8, "bass_boat": 2.2}
 ## The Turner bus stop, for the map pin when the 'Gwam opens up (map tiles).
 const BUS_STOP_AT := Vector2(113.2, 182.4)
+## Where a new story starts: by the road, a few steps from the bus shelter.
+const START_AT := Vector2(115.0, 183.6)
+## Bruce's door, for the pin a new story starts with, and the island stump the axe is in.
+const SHOP_AT := Vector2(70.5, 146.5)
+const SHOP_PIN := "Bait shop"
+const AXE_HINT := Vector2(27.0, 169.0)
+const AXE_PIN := "Axe?"
 const SELL_PRICE := {"plate": 4, "bottle": 2}   # what Bruce pays for old finds
 ## The first time you walk up to one of these, a thought (THOUGHT_TEXT): [where, reach].
 const PLACES := {
@@ -405,6 +475,8 @@ const THOUGHT_TEXT := {
 	"boardwalk": "Why build this all the way out here? For the deer?",
 	"hideout": "Someone must have been camping out here...",
 	"plane": "A plane...I have the sudden urge to complain about the flight path.",
+	"axe_want": "[Booker: thought after the first time at the campfire: sticks won't last, you need an axe, Bruce might know where to get one]",
+	"boat_want": "[Booker: thought when you see a good bass just past where you can cast: if only you had a boat]",
 	"turner_fish": "Ugh...fish from mercury lake...",
 	"jon_boat": "This thing is ruined. Definitely not getting it running...",
 	"bus_tired": "I'm sick of taking the bus. There's got to be somewhere I can get a truck...",
@@ -428,6 +500,14 @@ const THOUGHT_TEXT := {
 	"herring_young": "Nice job, past me. The bass are going CRAZY!",
 	"clams": "[Booker: thought on first seeing the little clams all over the shallows at Long Pond]",
 	"acre_rock": "[Booker: thought when you finally find Acre Rock, just under the surface]",
+	"old_road": "[Booker: thought on finding the old road that runs straight into the lake at Onota]",
+	"gate_open": "[Booker: thought after opening the dam gate: it'll take a night for the lake to drop]",
+	"lake_down": "[Booker: thought on waking to the lake 3 feet lower, mud all round the shore]",
+	"road_walked": "[Booker: thought standing at the end of the old road, out in the middle of the lake]",
+	"lake_back": "[Booker: thought when the lake's back up and the north end has far fewer weeds]",
+	"lake_froze": "[Booker: thought on first stepping out onto the ice at Onota]",
+	"first_hole": "[Booker: thought on drilling your first hole through the ice]",
+	"ice_shack": "[Booker: thought on first fishing inside Wayne's ice shack]",
 	"survey_all": "[Booker: thought when the last rock and clam bed are on the chart]",
 	"shells_dig": "[Booker: thought on filling the first pail of empty clam shells]",
 	"shells_spread": "[Booker: thought after spreading the last pail along Turner's shore]",
@@ -447,6 +527,7 @@ const THOUGHT_TEXT := {
 ## The spring herring count at the ladder is optional: once a spring, for cash. Map tiles.
 const GWAM := &"agawam_mill_pond"
 const LONG_POND := &"long_pond"
+const ONOTA := &"onota_lake"
 const LOT_HOURS := Vector2(5.0, 20.0)      # the state ramp lot's gates are open between these hours
 const LOT_WARN := 0.75                     # hours of warning before they shut on your truck
 const LADDER_AT := Vector2(25.5, 234.5)
@@ -491,6 +572,31 @@ const PLANT_SET_MIN := 15.0   # and setting one in the muck
 ## waders (Booker 2026-12-21). The spots come off the map ("lake_rock", "clam_bed": read_survey).
 ## Done, the rocks are buoyed and hold more and bigger fish (FishPopulation), and One Eyed
 ## Milton is about.
+## Onota's quest, the drawdown: find the old road, ask Wayne, clear and free the gate at the
+## dam (GATE_AT), and open it. The lake's down 3 ft from the next time you wake or arrive,
+## for DRAW_DAYS days (lake_state, LakeMap._let_down). Once it's back up the north basin has
+## fewer weeds and more pike, and the big one's there. Map tiles.
+const OLD_ROAD_ENDS := [Vector2(113.0, 113.5), Vector2(173.3, 119.5)]
+const ROAD_MIDDLE := [Vector2(137.0, 116.9), Vector2(146.0, 117.0)]   # either side of the boat gap
+const GATE_AT := Vector2(208.35, 100.3)
+const GATE_REACH := 1.8
+const GATE_JUNK := [["gj0", "branch", Vector2(207.55, 99.6)], ["gj1", "branch", Vector2(207.4, 100.4)],
+		["gj2", "tire", Vector2(207.6, 101.1)]]
+const DRAW_DAYS := 4
+const PIKE_RUNGS := ["pike1", "pike2"]
+const PIKE_AT := Vector2(144.5, 94.5)      # the hole by Thomas Island (onota_lake.tres legend_tile)
+const PIKE_HOURS := Vector2(6.0, 11.0)
+const PIKE_BOOST := 1.6                    # more northern pike once the weeds are thinned
+const LAKEHOUSE_AT := Vector2(44.0, 211.0) # Wayne's, on the west shore
+const LAKEHOUSE_REACH := 2.4
+## Winter (Onota's the one lake that freezes): Wayne's shack out on the ice off the lakehouse,
+## over 35 feet of water, with a hole kept open inside. Yours to use once he's lent you the lakehouse.
+const SHACK_AT := Vector2(55.5, 208.5)
+const SHACK_REACH := 1.7
+const HOLE_REACH := 1.1        # tiles: how near a hole you stand to fish it
+const HOLE_GAP := 1.6          # tiles between holes
+const HOLE_MIN_M := 0.6        # no hole over less water than this
+const LAKEHOUSE_BERTH := Vector2(48.5, 210.5)   # the water off the end of his dock
 const ROCK_REACH := 3.6       # tiles from the boat to a rock you can mark
 const ACRE_REACH := 2.0       # (Acre Rock is truly hidden: you have to be right on it)
 const ROCK_NEAR := 4.5        # rocks this close to the one you mark go on the chart with it
@@ -572,17 +678,21 @@ const TRUCK_PARK := {
 	&"route_turner_gwam": [Vector2(4.0, 32.9), -0.124],
 	&"long_pond": [Vector2(157.15, 335.35), PI / 2.0],
 	&"route_turner_longpond": [Vector2(39.1, 456.0), 1.438],
+	&"onota_lake": [Vector2(142.15, 199.35), PI / 2.0],
+	&"route_turner_onota": [Vector2(756.0, 28.0), -3.115],
 }
 ## Which way each lake is from Turner (the road you drive off on), and where each lake's
 ## roads come in: map -> {edge: [tile, yaw]} (yaw as in TRUCK_PARK). Turner: New Plainville
 ## Rd heads northeast (east), Old Fall River Rd west, Shawmut Ave north; the 'Gwam: the
 ## highway along the bottom comes in from the west (from Turner).
-const LAKE_DIR := {&"agawam_mill_pond": "east", &"long_pond": "north"}
+const LAKE_DIR := {&"agawam_mill_pond": "east", &"long_pond": "north", &"onota_lake": "west"}
 ## The drives between places (route maps, driven in the truck: tools/gen_route.py): which
 ## lake's road leads onto one, and where each end of it comes out.
-const ROUTE_FOR := {&"agawam_mill_pond": &"route_turner_gwam", &"long_pond": &"route_turner_longpond"}
+const ROUTE_FOR := {&"agawam_mill_pond": &"route_turner_gwam", &"long_pond": &"route_turner_longpond",
+	&"onota_lake": &"route_turner_onota"}
 const ROUTES := {&"route_turner_gwam": {"west": &"turner_pond", "east": &"agawam_mill_pond"},
-	&"route_turner_longpond": {"south": &"turner_pond", "north": &"long_pond"}}
+	&"route_turner_longpond": {"south": &"turner_pond", "north": &"long_pond"},
+	&"route_turner_onota": {"east": &"turner_pond", "west": &"onota_lake"}}
 const OPPOSITE := {"north": "south", "south": "north", "east": "west", "west": "east"}
 const TRUCK_GATES := {
 	&"turner_pond": {"east": [Vector2(172.0, 154.6), -2.817], "west": [Vector2(4.0, 216.5), -0.199],
@@ -591,6 +701,8 @@ const TRUCK_GATES := {
 	&"route_turner_gwam": {"west": [Vector2(4.0, 32.9), -0.124], "east": [Vector2(716.0, 27.0), -3.276]},
 	&"long_pond": {"south": [Vector2(112.4, 395.8), 1.419]},
 	&"route_turner_longpond": {"south": [Vector2(39.1, 456.0), 1.438], "north": [Vector2(34.3, 4.0), -1.351]},
+	&"onota_lake": {"east": [Vector2(234.0, 231.1), -3.393]},
+	&"route_turner_onota": {"west": [Vector2(4.0, 36.5), -0.124], "east": [Vector2(756.0, 28.0), -3.115]},
 }
 const JEEP_AT := Vector2(72.4, 163.7)
 const JEEP_SEEN := 3.0
@@ -672,6 +784,7 @@ var _poll_t := 0.0
 var player_tile := Vector2.INF   # set by main.gd each frame (map tiles)
 var boat_ref: Node2D              # the canoe (main.gd), so a save knows where it was left
 var boat_map := &""             # the map that boat is on (mid-travel GameState.map_id is already the next one)
+var catches := 0                   # fish caught at Turner in story mode (the boat, far_bass_due)
 var largemouth := 0                # largemouth caught in story mode (rumor 2)
 var trophies := {}                 # "bampy" -> "real" (kept and mounted) | "replica" (released)
 var taken: Array = []              # LOOKS ids picked up or searched (once)
@@ -722,7 +835,13 @@ var lake_rocks: Array = []         # this map's "lake_rock" spots: [pos (tiles),
 var clam_beds: Array = []          # and its "clam_bed" spots (tiles)
 var rocks_marked: Array = []       # indices into lake_rocks on the chart (Long Pond)
 var clams_mapped: Array = []       # and into clam_beds
+var lead_day := -1                 # the last day Bruce gave you a big lead (lead_free)
 var survey_hint_day := -1          # the last day Ralph pointed you somewhere
+var gate_junk: Array = []          # GATE_JUNK ids pulled off Onota's gate
+var gate_day := -1                 # the day you last opened the gate
+var ice_map: LakeMap = null        # the lake you're at, while it's frozen over (null otherwise)
+var ice_holes: Array[Vector2] = [] # holes you've drilled in it (tiles): they skin over at a sleep or a load
+var lake_now := ""                 # how Onota's drawn right now (LakeMap.state; set by main)
 var shells_dug: Array = []         # clam_beds indices you've filled a pail from
 var pails := 0                     # full pails you're carrying home
 var shell_beds := {}               # SHELL_BEDS id -> the day it was spread
@@ -805,10 +924,11 @@ func finish_goal(id: String, cue := true) -> void:
 func _after_goal(id: String) -> void:
 	match id:
 		"bait_shop":
-			open_goal("first_fish")
-			open_goal("camp")
+			open_goal("first_fish")   # (making camp comes later in the day: _camp_time)
 		"camp":
-			open_goal("axe")
+			open_goal("axe")   # (on_fire_menu has usually opened it already)
+		"axe":
+			map_unhint.emit(AXE_PIN)
 		"first_fish":
 			open_goal("ask_water")
 		"ask_water":
@@ -830,6 +950,77 @@ func current_goal() -> String:
 
 func goal_label(id: String) -> String:
 	return String(GOALS[id].label) if GOALS.has(id) else ""
+
+
+## What to do next for a goal: its first step not done yet ("" if it has none).
+func goal_next(id: String) -> String:
+	if goal_open(id):
+		for s in GOALS[id].get("steps", []):
+			if not s[0] in goals[id].steps:
+				var wait: bool = id == "axe" and s[0] == "ask" and not lead_free()
+				return String(s[1]) + (" tomorrow" if wait else "")
+	return ""
+
+
+## The first time you've been at the campfire (CookMenu): sticks won't do for long, so off
+## to Bruce about an axe.
+func on_fire_menu() -> void:
+	if not active() or HomeBase.has_axe or goals.has("axe"):
+		return
+	open_goal("axe")
+	think_once("axe_want")
+
+
+## The first day is for fishing (Booker, 2026-12-26): making camp comes up toward evening.
+const CAMP_FROM := 17 * 60   # minutes; or any time from the day after
+
+
+func _camp_time() -> void:
+	if goals.has("camp") or not goals.has("first_fish"):
+		return
+	if WorldClock.minutes >= CAMP_FROM or WorldClock.day > int(goals.first_fish.day):
+		open_goal("camp")
+
+
+## Wanting a boat: after a few fish, a good bass shows itself just past where your lure can
+## get from shore (UnderwaterView.stage_far_bass). Only then can Bruce be asked about one.
+const BOAT_AFTER := 3   # fish caught at Turner
+
+
+func far_bass_due() -> bool:
+	return active() and GameState.at_home() and catches >= BOAT_AFTER and not flag("boat_want") and not _boat_known()
+
+
+func _boat_known() -> bool:
+	return rumors.has("canoe") or flag("canoe_found")
+
+
+func on_far_bass() -> void:
+	if flag("boat_want") or not active():
+		return
+	set_flag("boat_want")
+	think_once("boat_want")
+	open_goal("boat")
+
+
+func boat_ask_ready() -> bool:
+	return met_keeper and not flag("canoe_found") and (flag("boat_want") or rumors.has("canoe"))
+
+
+## Bruce gives one big lead a day (Booker, 2026-12-26: day one went too fast): the canoe,
+## the axe, a Bampy story or the jon boat. Asking again about one you've had is free.
+func lead_free() -> bool:
+	return lead_day != WorldClock.day
+
+
+func axe_ask_ready() -> bool:
+	return goal_open("axe") and not "ask" in goals.axe.steps and not HomeBase.has_axe
+
+
+func on_asked_axe() -> void:
+	lead_day = WorldClock.day
+	tick_step("axe", "ask")
+	map_hint.emit(AXE_HINT, AXE_PIN)
 
 
 # ------------------------------------------------------------ flags and the water
@@ -946,6 +1137,14 @@ func on_catch(species_id := "", legend := "", released := false) -> void:
 		return
 	if goal_open("first_fish"):
 		finish_goal("first_fish")
+	if GameState.at_home():
+		catches += 1
+	if GameState.map_id == ONOTA:
+		tick_step("onota", "fish")
+		if species_id == "northern_pike" and legend == "" and rumors.has("pike1"):
+			set_flag("onota_pike")   # (Wayne's last rung)
+		if legend != "":
+			on_big_pike()
 	if GameState.map_id == LONG_POND:
 		tick_step("longpond", "fish")
 		if species_id == "chain_pickerel" and legend == "" and rumors.has("milton1"):
@@ -1013,7 +1212,7 @@ func bampy_next() -> String:
 			continue
 		var ready := false
 		match r:
-			"bampy1": ready = flag("sold_fish")
+			"bampy1": ready = flag("sold_fish") and _boat_known()   # (the boat comes first)
 			"bampy2": ready = largemouth >= LARGEMOUTH_FOR_2
 			"bampy3": ready = found.has("jeep")
 			"bampy4": ready = rumors.has("bampy3") and WorldClock.day > int(rumors.bampy3.day)   # (the photo, a day later)
@@ -1026,6 +1225,7 @@ func bampy_next() -> String:
 ## Bruce tells the next rung: the rumor goes in the journal, with a pencil mark where
 ## it fits, and the last one puts heavier line on his shelf.
 func tell_bampy(r: String) -> void:
+	lead_day = WorldClock.day
 	hear_rumor(r)
 	match r:
 		"bampy2":
@@ -1053,6 +1253,8 @@ func legend_here() -> bool:
 		return flag("herring_run")
 	if GameState.map_id == LONG_POND:
 		return flag("charted")
+	if GameState.map_id == ONOTA:
+		return flag("drawdown_done") and lake_now == "thin"
 	return true
 
 
@@ -1066,6 +1268,8 @@ func legend_can_bite() -> bool:
 		return grindle_can_bite()
 	if GameState.map_id == LONG_POND:
 		return milton_can_bite()
+	if GameState.map_id == ONOTA:
+		return pike_can_bite()
 	return true
 
 
@@ -1147,8 +1351,14 @@ func jon_boat_ready() -> bool:
 	return flag("saw_jon_boat") and flag("sold_fish") and not flag("gwam_unlocked")
 
 
+## He only tells the story once the water's moving: the jam in the Shawmut culvert is cut out.
+func jon_boat_jammed() -> bool:
+	return not HomeBase.culvert_clear
+
+
 ## Bruce's story about the U.S.S. Boat: the 'Gwam opens up, and the bus stop goes on the map.
 func on_asked_jon_boat() -> void:
+	lead_day = WorldClock.day
 	set_flag("gwam_unlocked")
 	Sfx.play("ui_spot_found_01", 0.5, 0.0)
 	if not &"agawam_mill_pond" in GameState.unlocked_maps:
@@ -1171,9 +1381,31 @@ func on_asked_long_pond() -> void:
 	open_goal("longpond")
 
 
+## Walking into Ralph's after the chart's done: a mounted pike has turned up on his wall.
+func on_shop_open() -> void:
+	if active() and GameState.map_id == LONG_POND and flag("charted") and not flag("pike_up"):
+		set_flag("pike_up")
+
+
+## Onota opens up once you ask Ralph about that pike.
+func onota_ready() -> bool:
+	return active() and GameState.map_id == LONG_POND and flag("pike_up") and not flag("onota_unlocked")
+
+
+func on_asked_onota() -> void:
+	set_flag("onota_unlocked")
+	Sfx.play("ui_spot_found_01", 0.5, 0.0)
+	if not ONOTA in GameState.unlocked_maps:
+		GameState.unlocked_maps.append(ONOTA)
+	open_goal("onota")
+
+
 ## The shopkeeper's words at the lake you're on (away from Turner).
 func counter(base: Dictionary) -> Dictionary:
-	return base.merged(RALPH, true) if GameState.map_id == LONG_POND else base
+	match GameState.map_id:
+		LONG_POND: return base.merged(RALPH, true)
+		ONOTA: return base.merged(WAYNE, true)
+	return base
 
 
 ## Are the state ramp lot's gates shut now?
@@ -1188,6 +1420,8 @@ func on_arrived(map_id: StringName) -> void:
 		tick_step("gwam", "bus")
 	if map_id == LONG_POND:
 		tick_step("longpond", "go")
+	if map_id == ONOTA:
+		tick_step("onota", "go")
 	if GameState.bus_trips >= TRUCK_AFTER_TRIPS and truck == "wreck" and not goals.has("truck"):
 		open_goal("truck")
 		think_once("bus_tired")
@@ -1747,6 +1981,10 @@ func ticket_tick(map: LakeMap) -> String:
 
 
 func on_asked_boat() -> void:
+	if not rumors.has("canoe"):
+		lead_day = WorldClock.day
+	if goal_open("boat"):
+		finish_goal("boat")
 	hear_rumor("canoe")
 	open_goal("canoe")
 	if not flag("canoe_found"):
@@ -1761,6 +1999,8 @@ func _found_canoe() -> void:
 	canoe_ashore = true
 	if rumors.has("canoe"):
 		rumors.canoe.state = "confirmed"
+	if goal_open("boat"):
+		finish_goal("boat")
 	finish_goal("canoe")
 	_added("Goals", "canoe", true)
 
@@ -2056,8 +2296,11 @@ func poll() -> String:
 		return _gwam_poll()
 	if GameState.map_id == LONG_POND:
 		return _longpond_poll()
+	if GameState.map_id == ONOTA:
+		return _onota_poll()
 	if not GameState.at_home():
 		return ""   # (every spot below is on Turner Pond)
+	_camp_time()
 	if goal_open("camp"):
 		if Camp.has_camp():
 			tick_step("camp", "tent")
@@ -2097,10 +2340,17 @@ func poll() -> String:
 ## The nearest story thing to do at a point (tiles), for the Square prompt, as
 ## HomeBase.nearest: {kind, id, label, pos} or {}.
 func nearest(at: Vector2) -> Dictionary:
+	var t := _nearest_here(at)
+	return t if not t.is_empty() else _ice_nearest(at)
+
+
+func _nearest_here(at: Vector2) -> Dictionary:
 	if at_gwam():
 		return _gwam_nearest(at)
 	if active() and GameState.map_id == LONG_POND:
 		return _longpond_nearest(at)
+	if active() and GameState.map_id == ONOTA:
+		return _onota_nearest(at)
 	if not active() or not GameState.at_home():
 		return {}
 	var best := {"d": INF}   # (filled in place: a lambda can't reassign the locals it sees)
@@ -2293,6 +2543,10 @@ func act(t: Dictionary) -> String:
 			return _survey_act(t)
 		"shell_dig", "shell_spread":
 			return _shell_act(t)
+		"gate_junk", "gate_wheel", "gate_open":
+			return _gate_act(t)
+		"ice_drill":
+			return _ice_act(t)
 	return ""
 
 
@@ -2415,6 +2669,10 @@ func look(id: String) -> String:
 		_say(String(lk.think))
 	if lk.has("flag"):
 		set_flag(String(lk.flag))
+	if lk.has("lure"):
+		GameState.tackle[lk.lure] = GameState.lure_count(lk.lure) + 1
+		GameState.equipment_changed.emit()
+		said = "%s +1" % DB.lure(lk.lure).display_name
 	if lk.has("sell"):
 		old_finds[lk.sell] = int(old_finds.get(lk.sell, 0)) + 1
 		said = "Old %s" % lk.sell
@@ -2713,6 +2971,234 @@ func on_grindle() -> void:
 	changed.emit()
 
 
+# ------------------------------------------------------------ Onota: the drawdown
+
+func at_onota() -> bool:
+	return active() and GameState.map_id == ONOTA
+
+
+## How a lake's water stands today, for LakeMap.load_from: "" as drawn, "down" while Onota's
+## let down, "thin" once it's come back up. The world only changes at a load or a sleep.
+func lake_state(map_id: StringName) -> String:
+	if not active() or map_id != ONOTA or gate_day < 0 or WorldClock.day <= gate_day:
+		return "thin" if active() and map_id == ONOTA and flag("lake_drawn") else ""
+	return "down" if WorldClock.day <= gate_day + DRAW_DAYS else "thin"
+
+
+## Is this lake frozen over? Only Onota freezes, all winter.
+func lake_ice(map_id: StringName) -> bool:
+	return map_id == ONOTA and WorldClock.season == 3
+
+
+## The hole at your feet (tiles), or Vector2.INF.
+func hole_near(at: Vector2) -> Vector2:
+	var best := Vector2.INF
+	for h in ice_holes:
+		if h.distance_to(at) <= HOLE_REACH and h.distance_to(at) < best.distance_to(at):
+			best = h
+	return best
+
+
+## Can you use Wayne's ice shack? (Free Fish: always.)
+func shack_open() -> bool:
+	return not active() or flag("drawdown_done")
+
+
+## What there is to do out on the ice: the shack, or a new hole where there's none by you.
+func _ice_nearest(at: Vector2) -> Dictionary:
+	if ice_map == null:
+		return {}
+	if shack_open() and at.distance_to(SHACK_AT) <= SHACK_REACH:
+		return {"kind": "ice_shack", "id": "", "label": "Fish inside", "pos": SHACK_AT}
+	var face: Vector2 = GameState.player_ref.facing if is_instance_valid(GameState.player_ref) else Vector2.DOWN
+	var spot := at + face.normalized() * 0.45
+	if not GameState.has_gear(&"ice_auger") or not hole_ok(at) or not hole_ok(spot):
+		return {}
+	return {"kind": "ice_drill", "id": "", "label": "Drill hole", "pos": spot}
+
+
+func hole_ok(at: Vector2) -> bool:
+	if ice_map == null or not ice_map.on_ice(at * LakeMap.TILE) or ice_map.depth_at(at * LakeMap.TILE) < HOLE_MIN_M or at.distance_to(SHACK_AT) < 1.2:
+		return false
+	for h in ice_holes:
+		if h.distance_to(at) < HOLE_GAP:
+			return false
+	return true
+
+
+func _ice_act(t: Dictionary) -> String:
+	ice_holes.append(t.pos)
+	WorldClock.advance(8.0)
+	Camp.drain(3.0)
+	think_once("first_hole")
+	changed.emit()
+	return ""
+
+
+## Main, once the map's loaded.
+func read_lake(map: LakeMap) -> void:
+	ice_map = map if map.frozen else null
+	ice_holes.clear()
+	if map.frozen:
+		map.solid[Vector2i(SHACK_AT.floor())] = true
+	lake_now = map.state
+	if lake_now != "":
+		set_flag("lake_drawn")
+
+
+func road_ask_ready() -> bool:
+	return at_onota() and flag("saw_old_road") and not goals.has("drawdown")
+
+
+func on_asked_road() -> void:
+	open_goal("drawdown")
+	map_hint.emit(GATE_AT, "Dam gate")
+
+
+func road_tell_ready() -> bool:
+	return at_onota() and goal_open("drawdown") and "road" in goals["drawdown"].steps
+
+
+func on_road_told() -> void:
+	tick_step("drawdown", "wayne")
+	set_flag("drawdown_done")
+	map_unhint.emit("Dam gate")
+	map_hint.emit(LAKEHOUSE_AT, "Lakehouse")
+
+
+## Lakebed things you haven't picked up yet.
+func lakebed_left() -> bool:
+	for id in LOOKS:
+		if LOOKS[id].get("map", &"") == ONOTA and not id in taken:
+			return true
+	return false
+
+
+## Can the gate be opened? The first time, and again if there's still something down there.
+func gate_ready() -> bool:
+	return flag("gate_free") and lake_now != "down" and not (gate_day >= 0 and WorldClock.day <= gate_day + DRAW_DAYS) \
+			and (goal_open("drawdown") or lakebed_left())
+
+
+func _onota_poll() -> String:
+	if player_tile == Vector2.INF:
+		return ""
+	if not flag("saw_old_road"):
+		for e in OLD_ROAD_ENDS:
+			if player_tile.distance_to(e) < 4.0:
+				set_flag("saw_old_road")
+				think_once("old_road")
+				map_hint.emit(e, "Old road")
+				break
+	if ice_map and ice_map.on_ice(player_tile * LakeMap.TILE):
+		think_once("lake_froze")
+	match lake_now:
+		"down":
+			think_once("lake_down")
+			if goal_open("drawdown") and not "road" in goals["drawdown"].steps:
+				for m in ROAD_MIDDLE:
+					if player_tile.distance_to(m) < 2.2:
+						tick_step("drawdown", "road")
+						think_once("road_walked")
+						break
+		"thin":
+			think_once("lake_back")
+	return ""
+
+
+func _onota_nearest(at: Vector2) -> Dictionary:
+	var best := {"d": INF}   # (filled in place: a lambda can't reassign the locals it sees)
+	var consider := func(kind: String, id: String, label: String, pos: Vector2, reach: float) -> void:
+		var d := at.distance_to(pos)
+		if d <= reach and d < float(best.d):
+			best.merge({"d": d, "kind": kind, "id": id, "label": label, "pos": pos}, true)
+	if goals.has("drawdown"):
+		for j in GATE_JUNK:
+			if not j[0] in gate_junk:
+				consider.call("gate_junk", j[0], "Pull out", j[2], GATE_REACH)
+		if gate_junk.size() >= GATE_JUNK.size():
+			if not flag("gate_free"):
+				consider.call("gate_wheel", "", "Pry wheel" if GameState.has_gear(&"pry_bar") else "Stuck wheel", GATE_AT, GATE_REACH)
+			elif gate_ready():
+				consider.call("gate_open", "", "Open gate", GATE_AT, GATE_REACH)
+	if lake_now == "down":
+		for id in LOOKS:
+			var lk: Dictionary = LOOKS[id]
+			if lk.get("map", &"") == ONOTA and not id in taken:
+				consider.call("look", id, LOOK_LABELS[lk.kind], lk.pos, LOOK_REACH)
+	if flag("drawdown_done"):
+		consider.call("lakehouse", "", "Lakehouse", LAKEHOUSE_AT, LAKEHOUSE_REACH)
+	if not best.has("kind"):
+		return {}
+	best.erase("d")
+	return best
+
+
+func _gate_act(t: Dictionary) -> String:
+	match String(t.kind):
+		"gate_junk":
+			if String(t.id) in gate_junk:
+				return ""
+			gate_junk.append(String(t.id))
+			Camp.acted.emit("pickup")
+			if gate_junk.size() >= GATE_JUNK.size():
+				tick_step("drawdown", "rack")
+			changed.emit()
+			return "Junk %d/%d" % [gate_junk.size(), GATE_JUNK.size()]
+		"gate_wheel":
+			if not GameState.has_gear(&"pry_bar"):
+				return "Need a pry bar"
+			set_flag("gate_free")
+			WorldClock.advance(30.0)
+			Camp.drain(8.0)
+			tick_step("drawdown", "wheel")
+			changed.emit()
+			return "Wheel's free"
+		"gate_open":
+			if not gate_ready():
+				return ""
+			gate_day = WorldClock.day
+			WorldClock.advance(10.0)
+			tick_step("drawdown", "open")
+			think_once("gate_open")
+			changed.emit()
+			return "Gate open"
+	return ""
+
+
+## The next pike rung Wayne can tell ("" if nothing's new): once the lake's back up, then
+## once you've caught an ordinary northern pike here.
+func pike_next() -> String:
+	if not at_onota() or not flag("drawdown_done") or lake_now != "thin" or flag("big_pike_caught"):
+		return ""
+	if not rumors.has("pike1"):
+		return "pike1"
+	return "pike2" if flag("onota_pike") and not rumors.has("pike2") else ""
+
+
+func tell_pike(r: String) -> void:
+	hear_rumor(r)
+	if r == "pike2":
+		map_hint.emit(PIKE_AT, "?")
+
+
+## It bites once you've heard both of Wayne's rungs, in the morning.
+func pike_can_bite() -> bool:
+	var h := WorldClock.hour()
+	return legend_here() and rumors.has("pike2") and h >= PIKE_HOURS.x and h <= PIKE_HOURS.y
+
+
+func on_big_pike() -> void:
+	if flag("big_pike_caught"):
+		return
+	set_flag("big_pike_caught")
+	add_find("pike")
+	for r in PIKE_RUNGS:
+		if rumors.has(r):
+			rumors[r].state = "confirmed"
+	changed.emit()
+
+
 # ------------------------------------------------------------ save
 
 func to_dict() -> Dictionary:
@@ -2731,7 +3217,7 @@ func to_dict() -> Dictionary:
 		"thoughts": thoughts_had.duplicate(), "pinned": pinned, "unread": unread,
 		"flags": flags.duplicate(), "dam_junk": dam_junk_taken.duplicate(), "treatments": treatments,
 		"canoe": [canoe_spot.x, canoe_spot.y, canoe_heading, canoe_ashore] if canoe_spot != Vector2.INF else [],
-		"largemouth": largemouth, "trophies": trophies.duplicate(),
+		"largemouth": largemouth, "catches": catches, "trophies": trophies.duplicate(),
 		"taken": taken.duplicate(), "old_finds": old_finds.duplicate(),
 		"barrel": barrel, "barrel_spot": [barrel_spot.x, barrel_spot.y] if barrel_spot != Vector2.INF else [],
 		"truck": truck, "truck_parts": truck_parts.duplicate(), "truck_ready_day": truck_ready_day,
@@ -2746,7 +3232,8 @@ func to_dict() -> Dictionary:
 		"asked_water": asked_water, "harry_swap": harry_swap,
 		"ladder_taken": ladder_taken.duplicate(), "ladder_binned": ladder_binned, "plank": plank, "count_year": count_year,
 		"plants_dug": plants_dug.duplicate(), "cuttings": cuttings, "beds": beds.duplicate(), "plants_rooted": plants_rooted,
-		"rocks_marked": rocks_marked.duplicate(), "clams_mapped": clams_mapped.duplicate(), "survey_hint_day": survey_hint_day,
+		"rocks_marked": rocks_marked.duplicate(), "clams_mapped": clams_mapped.duplicate(), "survey_hint_day": survey_hint_day, "lead_day": lead_day,
+		"gate_junk": gate_junk.duplicate(), "gate_day": gate_day,
 		"shells": [shells_dug.duplicate(), pails, shell_beds.duplicate(), shells_settled],
 		"trip": trip.duplicate(true), "trip_last": trip_last.duplicate()}
 
@@ -2779,6 +3266,9 @@ func from_dict(d: Dictionary) -> void:
 	rocks_marked = Array(d.get("rocks_marked", [])).map(func(v): return int(v))   # (JSON brings numbers back as floats)
 	clams_mapped = Array(d.get("clams_mapped", [])).map(func(v): return int(v))
 	survey_hint_day = int(d.get("survey_hint_day", -1))
+	lead_day = int(d.get("lead_day", -1))
+	gate_junk = Array(d.get("gate_junk", []))
+	gate_day = int(d.get("gate_day", -1))
 	var sh: Array = d.get("shells", [[], 0, {}, false])
 	shells_dug = Array(sh[0]).map(func(v): return int(v))
 	pails = int(sh[1])
@@ -2787,6 +3277,7 @@ func from_dict(d: Dictionary) -> void:
 	if tips.has("gwam_water") and not goals.has("plants"):
 		goals["plants"] = {"state": "open", "steps": [], "day": WorldClock.day}   # (a save from before the plants)
 	largemouth = int(d.get("largemouth", 0))
+	catches = int(d.get("catches", 0))
 	trophies = (d.get("trophies", {}) as Dictionary).duplicate()
 	taken = Array(d.get("taken", []))
 	old_finds = (d.get("old_finds", {}) as Dictionary).duplicate()

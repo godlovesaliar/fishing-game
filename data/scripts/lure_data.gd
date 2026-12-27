@@ -10,6 +10,9 @@ extends Resource
 @export var price: int = 5
 ## On the bait shop's shelves (crayfish aren't: you trap them).
 @export var sold: bool = true
+## The lake whose shop carries it ("" = every shop). Once you've bought one there, the
+## other shops stock it too.
+@export var home_shop: StringName = &""
 ## How many you get per purchase (live bait comes by the dozen).
 @export var pack_count: int = 1
 
@@ -19,7 +22,7 @@ extends Resource
 @export_enum("walk", "wobble", "flutter", "hop", "drag", "still", "swim") var action: String = "wobble"
 @export_enum("natural", "bright", "dark", "metallic") var color_tag: String = "natural"
 ## "bread": a pinch of bread on the hook. Baitfish and panfish take it, bass don't.
-@export_enum("baitfish", "crawfish", "worm", "insect", "frog", "bread") var prey: String = "baitfish"
+@export_enum("baitfish", "crawfish", "worm", "insect", "frog", "bread", "dough") var prey: String = "baitfish"
 @export var weedless: bool = false
 @export_enum("treble", "single", "circle") var hook: String = "treble"
 

@@ -224,6 +224,18 @@ def gwam_fish():
     fish("sucker", (32, 10), hexc("6a6252"), hexc("dcd6c4"), hexc("3a342a"), "speckle")
 
 
+def onota_fish():
+    """Onota's species (map four; safe to run on its own)."""
+    fish("pike", (52, 12), hexc("4a6030"), hexc("dcd8a4"), hexc("1e2a14"), "speckle")
+    fish("rainbow_trout", (32, 11), hexc("72876a"), hexc("eeeeea"), hexc("c85a68"), "stripe")
+    fish("brown_trout", (34, 12), hexc("8c6c34"), hexc("ead08a"), hexc("33241a"), "speckle")
+    fish("brook_trout", (26, 10), hexc("48573c"), hexc("ee9a58"), hexc("22301c"), "speckle")
+    fish("tiger_trout", (32, 12), hexc("735428"), hexc("eebc66"), hexc("dcb860"), "chain")
+    fish("rock_bass", (17, 12), hexc("7a6b38"), hexc("d6c480"), hexc("24210f"), "speckle", deep=True)
+    fish("redbreast", (14, 10), hexc("61704c"), hexc("f28c38"), hexc("1f2419"), "earflap", deep=True)
+    fish("channel_catfish", (40, 12), hexc("6b7577"), hexc("e0e0d6"), hexc("33383c"), "whiskers")
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     tiles()

@@ -249,6 +249,9 @@ func _build_fish() -> void:
 			var e: Dictionary = FishLog.entries[sp.id]
 			var w := Paper.text(b, Vector2(120, 0), _lb_oz(float(e.best_weight)), 8, Paper.INK_SOFT)
 			Paper._seat(w, Paper.STEP - 2, 8, false)
+		if Bounty.extra_for(sp) > 0:   # (what the bait shop wants today)
+			var tag := Paper.text(b, Vector2(168, 0), "+$%d" % Bounty.extra_for(sp), 8, Paper.RED, true)
+			Paper._seat(tag, Paper.STEP - 2, 8, false)
 		b.focus_entered.connect(func(): _show_fish(sp))
 		i += 1
 	Paper.on_line(_root, right, 10, 26, "%d%% of %s logged." % [int(round(FishLog.completion(map_data) * 100)), map_data.display_name], 8, Paper.RED)

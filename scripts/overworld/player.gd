@@ -8,10 +8,10 @@ signal shop_requested
 
 enum State { WALK, BOAT, AIM, FLIGHT, DRIVE }
 
-const JOG_MULT := 1.8           # jogging speed over walking
+const JOG_MULT := 2.08          # jogging speed over walking
 const JOG_DRAIN := 3.0          # and how many times the energy it burns
 const JOG_MIN_ENERGY := 5.0     # too worn out to jog below this
-const WALK_SPEED := 30.0   # px/s: an unhurried stroll (was 62, which read as a jog)
+const WALK_SPEED := 26.0   # px/s: a brisk walk at full stick (30 was too quick to look like walking)
 const POWER_SPEED := 0.94   # (15% slower than 1.1: easier to stop where you want)
 const MIN_CAST := 28.0
 
@@ -73,7 +73,7 @@ var rod_stowed := true
 const HOLD_TO_CHOP := 0.3
 ## All the digging is held, on foot as in the boat, and so are getting into a boat (as
 ## stepping ashore is) and the trailer's hitch.
-const HOLD_KINDS := ["tree", "culvert", "dam_tree", "dam_log", "barrel_dig", "stump", "plant_dig", "shell_dig", "board", "trailer"]
+const HOLD_KINDS := ["ice_drill", "tree", "culvert", "dam_tree", "dam_log", "barrel_dig", "stump", "plant_dig", "shell_dig", "board", "trailer"]
 ## Carrying something heavy (a portage with the canoe, or pushing the hand cart):
 ## slow going, no jogging, no casting. Square sets it down (or puts the canoe in the water).
 const CARRY_MULT := 0.6
@@ -351,7 +351,7 @@ func ground_kind() -> String:
 			return "gravel"
 		"s", "K", "@":
 			return "sand"
-		"M", "C":
+		"M", "C", "m":
 			return "mud"
 		"T":
 			return "leaves"
@@ -465,6 +465,9 @@ func _start_aim() -> void:
 	if GameState.lure_count(GameState.equipped_lure) <= 0:
 		toast.emit("Your tackle box is empty for that. Open it to pick another lure.")
 		return
+	if not in_boat and map.on_ice(position):
+		_drop_line()
+		return
 	state = State.AIM
 	rod_stowed = false   # casting takes the rod back out
 	if in_boat and boat.kind == &"jon":
@@ -473,6 +476,20 @@ func _start_aim() -> void:
 	power = 0.0
 	_power_dir = 1.0
 	aim_dir = facing
+
+
+## Out on the ice there's no casting: the line goes straight down the hole you're standing at.
+func _drop_line() -> void:
+	_cast_armed = false
+	var hole := Story.hole_near(position / LakeMap.TILE)
+	if hole == Vector2.INF:
+		toast.emit("No hole" if GameState.has_gear(&"ice_auger") else "Need an auger")
+		return
+	rod_stowed = false
+	var at := hole * LakeMap.TILE
+	_face(at - position)
+	Sfx.play("rod_bail_open_01")
+	cast_landed.emit(at, at + (Vector2(6, 0) if facing.x >= 0.0 else Vector2(-6, 0)), false)
 
 
 func _aim(dt: float) -> void:
@@ -537,14 +554,16 @@ func _flight(dt: float) -> void:
 	if _flight_t == 0.0:
 		PadFX.cast_whip(power)   # (the lure leaves the rod tip)
 	_flight_t += dt
-	if _flight_t >= (FLIGHT_CUT if cut_to_side and map.is_water(LakeMap.to_tile(_flight_to)) else FLIGHT_TIME):
+	if _flight_t >= (FLIGHT_CUT if cut_to_side and not map.frozen and map.is_water(LakeMap.to_tile(_flight_to)) else FLIGHT_TIME):
 		state = State.BOAT if in_boat else State.WALK
 		var tile := LakeMap.to_tile(_flight_to)
-		if map.is_water(tile):
+		if map.is_water(tile) and not map.frozen:
 			cast_landed.emit(position, _flight_to, in_boat)
 			return
 		PadFX.cast_landing(GameState.lure().weight_oz, false)
-		if map.char_at(tile) == "T":
+		if map.is_water(tile):
+			toast.emit("Frozen")
+		elif map.char_at(tile) == "T":
 			toast.emit("Snagged a tree branch... it popped free. Try again!")
 		elif map.char_at(tile) == "D":
 			toast.emit("Clunk. That landed on the dock.")
@@ -749,6 +768,8 @@ func _put_down_canoe() -> void:
 
 ## Open water within a couple of tiles ahead (deep enough to float the canoe), map px.
 func _launch_spot() -> Vector2:
+	if map.frozen:
+		return Vector2.INF
 	var best := Vector2.INF
 	var best_d := INF
 	var me := LakeMap.to_tile(position)
@@ -832,8 +853,8 @@ func _leave_boat() -> void:
 
 ## Close enough to climb in, and not nearer the truck (that's "Get in").
 func near_boat() -> bool:
-	if in_boat or carrying != "" or boat.ashore or boat.carried:
-		return false
+	if in_boat or carrying != "" or boat.ashore or boat.carried or map.frozen:
+		return false   # (or frozen in)
 	var gap := boat_gap()
 	if gap <= BOARD_GAP:
 		return gap <= truck_gap()

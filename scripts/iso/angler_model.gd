@@ -22,6 +22,7 @@ const ROD := "res://assets/models/angler/rod.glb"
 const CLOTH_SHADER := "res://assets/shaders/angler_cloth.gdshader"
 const CUT_SHADER := "res://assets/shaders/angler_cut.gdshader"
 const SKIN_SHADER := "res://assets/shaders/angler_skin.gdshader"
+const EYE_SHADER := "res://assets/shaders/angler_eye.gdshader"
 const SOFT_SHADER := "res://assets/shaders/angler_soft.gdshader"
 ## look key -> mesh slot
 const SLOTS := {"hair": "Hair", "beard": "Beard", "hat": "Hat", "top": "Top", "vest": "Vest", "jacket": "Jacket", "bottom": "Bottom"}
@@ -147,7 +148,7 @@ func _fit_skeleton() -> void:
 		world.append(up * rest)
 		_life[bone] = world[i]
 		if parent >= 0:
-			rest.origin *= AnglerStyle.of(skeleton.get_bone_name(parent))
+			rest.origin *= AnglerStyle.of(skeleton.get_bone_name(parent), shape.begins_with("f"))
 			skeleton.set_bone_pose_position(i, rest.origin)
 		else:
 			rest.origin.y = AnglerStyle.hips_y(rest.origin.y)
@@ -167,11 +168,11 @@ func life_rest(bone: String) -> Transform3D:
 ## Takes a point of that frame to `bone`'s own, stretched as the body is there: how
 ## anything measured off the meshes (straps, packs, the slung rod) hangs on a bone.
 func bind_of(bone: String) -> Transform3D:
-	return Transform3D(Basis.from_scale(AnglerStyle.of(bone)), Vector3.ZERO) * life_rest(bone).affine_inverse()
+	return Transform3D(Basis.from_scale(AnglerStyle.of(bone, shape.begins_with("f"))), Vector3.ZERO) * life_rest(bone).affine_inverse()
 
 
 ## The game's material for one of the model's: its texture, found by name, in the
-## shader its suffix asks for. (The eyes are plain: matte, never tinted.)
+## shader its suffix asks for. (The eyes have one of their own.)
 func _material(mname: String, rough: float, shaders: Dictionary) -> Material:
 	var tname := mname.trim_prefix("angler_")
 	var suffix := ""
@@ -180,14 +181,8 @@ func _material(mname: String, rough: float, shaders: Dictionary) -> Material:
 			suffix = s
 			tname = tname.trim_suffix(s)
 	var tex: Texture2D = load(DIR + "tex/%s.png" % tname) if ResourceLoader.exists(DIR + "tex/%s.png" % tname) else null
-	if tname == "eyes":
-		var plain := StandardMaterial3D.new()
-		plain.albedo_texture = tex
-		plain.roughness = 1.0
-		plain.metallic_specular = 0.0
-		return plain
 	var sm := ShaderMaterial.new()
-	sm.shader = shaders[suffix]
+	sm.shader = load(EYE_SHADER) if tname == "eyes" else shaders[suffix]
 	sm.set_shader_parameter("tex", tex)
 	sm.set_shader_parameter("roughness", rough)
 	return sm
@@ -244,7 +239,7 @@ func apply(new_look: Dictionary, worn: Dictionary = {}) -> void:
 		var camo := false
 		match slot:
 			"Body":
-				c = hair if key == "Body_Brows" else skin
+				c = hair if key == "Body_Brows" else AnglerLook.eye_color(look) if key == "Body_Eyes" else skin
 			"Hair", "Beard":
 				c = hair
 			"Hat", "Top", "Vest", "Jacket", "Bottom":

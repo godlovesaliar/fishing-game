@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="FishSpecies" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/fish_species.gd" id="1_s"]
+[ext_resource type="Texture2D" path="res://assets/art/fish_tiger_trout.png" id="2_e"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"tiger_trout"
+display_name = "Tiger Trout"
+scientific_name = "Salmo trutta x Salvelinus fontinalis"
+log_notes = "[Booker: fish log note for the tiger trout]"
+sprite = ExtResource("2_e")
+min_weight_lb = 0.6
+max_weight_lb = 7.0
+size_skew = 3.0
+min_length_in = 11.0
+max_length_in = 24.0
+price_per_lb = 7.0
+release_credit = 6.0
+depth_min_m = 8.0
+depth_max_m = 13.0
+seasonal_depth_offset = PackedFloat32Array(-7.2, 0.0, -6.5, -6.0)
+keeps_deep = true
+cover_prefs = {"weeds": 0.3, "lily": 0.05, "wood": 0.6, "rock": 0.7, "dock": 0.4, "open": 0.55}
+temp_min_f = 37.0
+temp_max_f = 63.0
+school_size = Vector2i(1, 1)
+hourly_activity = PackedFloat32Array(0.55, 0.5, 0.45, 0.45, 0.6, 0.8, 0.85, 0.7, 0.5, 0.4, 0.35, 0.3, 0.3, 0.3, 0.35, 0.4, 0.5, 0.65, 0.85, 0.95, 0.9, 0.75, 0.65, 0.6)
+weather_mods = {"sunny": -0.08, "overcast": 0.12, "rain": 0.12, "cold_front": -0.12}
+wariness = 0.5
+sight_range = 95.0
+diet = {"baitfish": 1.0, "frog": 0.2, "worm": 0.7, "insect": 0.5, "crawfish": 0.5, "dough": 0.5}
+size_prefs = {"tiny": 0.4, "small": 0.9, "medium": 0.9, "large": 0.5}
+color_prefs = {"natural": 0.8, "bright": 0.7, "dark": 0.5, "metallic": 1.0}
+pull_lb = 6.0
+stamina = 1.4
+jump_chance = 0.35
+headshake = 0.6
+run_chance = 0.6
+dive = 0.3
+soft_mouth = false
+swim_speed = 44.0

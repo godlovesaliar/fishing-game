@@ -11,7 +11,8 @@ const RIG := BASE + "_Basic Locomotion Pack/Y Bot.fbx"
 const ANIMS := {
 	"idle": ["_Basic Locomotion Pack/idle.fbx", true],
 	"walk": ["stroll.res", true],         # Mixamo's walk, calmed down (tools/bake_stroll.gd)
-	"jog": ["Jog Forward.fbx", true],
+	"stride": ["stride.res", true],       # the same, stepping out
+	"jog": ["sprint.res", true],          # the run on the sprint trigger (tools/bake_sprint.gd)
 	"cast": ["Fishing Cast.fbx", false],
 	"hold": ["Fishing Idle.fbx", true],
 	"dig": ["Dig And Plant Seeds.fbx", false],
@@ -42,7 +43,7 @@ const ACTIONS := {
 }
 ## Chores AnglerPose works out itself (no clip): kind -> seconds.
 const CHORES := {"chop": 3.0 * AnglerPose.CHOP_SWING, "pickup": 0.85, "place": 1.0, "net": AnglerPose.NET_LEN,
-	"fist": 1.6, "shoo": 1.5, "what": 1.6}   # (angry gestures at another angler)
+	"crank": 3.4, "fist": 1.6, "shoo": 1.5, "what": 1.6}   # (angry gestures at another angler)
 ## Render layer the angler lives on: the world cameras skip it and a second,
 ## unfiltered pass draws it over the painterly world (main.gd), so it stays crisp.
 const LAYER := 1 << 9
@@ -55,10 +56,11 @@ const OCCLUDER := 1 << 10
 const HEIGHT := 0.78           # world units tall (a tile is about 2.5 game meters)
 const RIG_HEIGHT := 1.8
 const WALK_SPEED := 1.74 * AnglerStyle.LEG   # rig units per second the walk cycle covers
-const JOG_SPEED := 3.2 * AnglerStyle.LEG     # and the jog cycle
-## Past this pace (world units per second) a walk breaks into the jog clip: a full push of
-## the stick is quicker than anyone walks, and the feet slid along under it.
-const HUSTLE := 1.08
+const STRIDE_SPEED := 2.17 * AnglerStyle.LEG # the long walk
+const JOG_SPEED := 8.0 * AnglerStyle.LEG     # and the run
+## Past this pace (world units per second) a walk opens up into long steps. It never breaks
+## into a run by itself: that's the sprint trigger's (Booker 2026-12-26).
+const STEP_OUT := 0.95
 # Fishing Cast timing (seconds): back cast reaches the top, the forward swing, the
 # follow-through, then the animation reels in until the end.
 const CAST_TOP := 1.45
@@ -418,14 +420,16 @@ func play(name: String, blend := 0.25, speed := 1.0) -> void:
 
 
 ## Walking at `pace` world units per second (0 = standing), the clip run at the speed
-## that keeps the feet from sliding. `loaded` (the canoe, the cart) never breaks into a jog.
+## that keeps the feet from sliding. Runs only when `jogging`, and never `loaded` (the canoe, the cart).
 func locomote(pace: float, holding_rod: bool, jogging := false, loaded := false) -> void:
 	_pace = lerpf(_pace, pace, 0.25) if pace > 0.05 else 0.0
 	if _action_t > 0.0:
 		return
 	var k := HEIGHT / RIG_HEIGHT
-	if pace > 0.05 and not loaded and anim.has_animation("a/jog") and (jogging or _pace > HUSTLE * (0.88 if state == "jog" else 1.0)):
-		play("jog", 0.2, clampf(_pace / (JOG_SPEED * k), 0.85, 2.0))
+	if pace > 0.05 and not loaded and jogging and anim.has_animation("a/jog"):
+		play("jog", 0.2, clampf(_pace / (JOG_SPEED * k), 0.75, 1.15))
+	elif pace > 0.05 and not loaded and _pace > STEP_OUT * (0.88 if state == "stride" else 1.0):
+		play("stride", 0.25, clampf(_pace / (STRIDE_SPEED * k), 0.7, 1.6))
 	elif pace > 0.05:
 		play("walk", 0.2, clampf(_pace / (WALK_SPEED * k), 0.6, 1.7))
 	else:
@@ -522,7 +526,7 @@ func cancel_chore() -> void:
 
 ## Emits `stepped` as each foot lands: the moment the leading foot stops gaining on the other.
 func _watch_feet() -> void:
-	if _feet.x < 0 or _feet.y < 0 or not state in ["walk", "jog"]:
+	if _feet.x < 0 or _feet.y < 0 or not state in ["walk", "stride", "jog"]:
 		_step_due = true
 		_stride = 0.0
 		return
@@ -546,7 +550,7 @@ func _process(dt: float) -> void:
 				var nxt: Array = _queue.pop_front()
 				play(nxt[0], 0.3, nxt[1])
 				_action_t = anim.get_animation("a/" + nxt[0]).length / float(nxt[1])
-	pose.carry = state in ["idle", "walk", "jog"] and not fishing
+	pose.carry = state in ["idle", "walk", "stride", "jog"] and not fishing
 	pose.carry_dir = CARRY_DIR
 	pose.two_hands = state == "cast"
 	pose.sit_target = 1.0 if seated else 0.0

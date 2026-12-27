@@ -4,7 +4,8 @@ extends Node3D
 ## rolled at its pull-offs (Story.trip): a bait stand, a farm stand, a hitchhiking angler,
 ## a hubcap in the weeds. Rebuilt when the story moves (a find picked up, a stand used).
 
-const TOWN_NAMES := ["FAIRHAVEN", "MATTAPOISETT", "MARION", "WAREHAM", "ACUSHNET", "FREETOWN"]
+const TOWN_NAMES := ["FAIRHAVEN", "MATTAPOISETT", "MARION", "WAREHAM", "ACUSHNET", "FREETOWN",
+		"WORCESTER", "STURBRIDGE", "PALMER", "SPRINGFIELD", "WESTFIELD", "LEE", "PITTSFIELD"]
 
 var w: IsoWorld
 var _rng := RandomNumberGenerator.new()

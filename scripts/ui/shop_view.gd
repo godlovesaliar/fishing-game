@@ -29,20 +29,25 @@ const COUNTER_AT := {&"coffee": Vector3(-0.590, 0.0, 0.115), &"sandwich": Vector
 const COUNTER_TAG := {&"coffee": Vector3(0.055, 0.0, 0.090), &"sandwich": Vector3(0.165, 0.0, 0.055)}   # from each
 const ON_COUNTER := -1         # the "bay" of things sold off the counter
 ## The shopkeep (a placeholder look: any of AnglerLook's rows).
-const KEEP_LOOK := {"face": "bruce", "body": "m", "build": "normal", "skin": "Fair", "hair": "Short", "hair_color": "Gray",
+const KEEP_LOOK := {"face": "bruce", "eyes": "Brown", "body": "m", "build": "normal", "skin": "Fair", "hair": "Short", "hair_color": "Gray",
 	"beard": "Goatee", "hat": "Cap", "hat_color": "Khaki", "top": "Flannel", "top_color": "Blue",
 	"vest": "", "jacket": "", "bottom": "Overalls", "bottom_color": "Duck"}
 ## Harry, who runs Glen Charlie Baits in the 'Gwam's boathouse (Booker 2026-12-20): skinny,
 ## glasses (added in _glasses), shaggy gray-white hair, a brushy horseshoe moustache, camo tee and a camo ball cap.
-const HARRY_LOOK := {"face": "harry", "body": "m", "build": "thin", "skin": "Fair", "hair": "Medium", "hair_color": "Gray",
+const HARRY_LOOK := {"face": "harry", "eyes": "Blue", "body": "m", "build": "thin", "skin": "Fair", "hair": "Medium", "hair_color": "Gray",
 	"beard": "Horseshoe", "hat": "Cap", "hat_color": "Camo", "top": "Tee", "top_color": "Camo",
 	"vest": "", "jacket": "", "bottom": "Pants", "bottom_color": "Jeans"}
 ## Ralph, Harry's brother, at Long Pond (Booker 2026-12-21): a buzz cut, a goatee, no hat or
 ## glasses, a gray long sleeve with New Hampshire on it (_shirt_print).
-const RALPH_LOOK := {"face": "ralph", "body": "m", "build": "normal", "skin": "Fair", "hair": "Buzz", "hair_color": "Gray",
+const RALPH_LOOK := {"face": "ralph", "eyes": "Blue", "body": "m", "build": "normal", "skin": "Fair", "hair": "Buzz", "hair_color": "Gray",
 	"beard": "Goatee", "hat": "", "top": "LongSleeve", "top_color": "Gray",
 	"vest": "", "jacket": "", "bottom": "Pants", "bottom_color": "Jeans"}
+## Wayne, at Onota (Booker 2026-12-21): heavy, bald, a gray goatee, a Hawaiian shirt.
+const WAYNE_LOOK := {"eyes": "Hazel", "body": "m", "build": "heavy", "skin": "Fair", "hair": "", "hair_color": "Gray",
+	"beard": "Goatee", "hat": "", "top": "Tee", "top_color": "White",
+	"vest": "", "jacket": "", "bottom": "Shorts", "bottom_color": "Khaki"}
 const RALPH_AT := Vector3(0.52, -1.13, -0.22)   # out from behind the register, so his shirt shows
+const PIKE_AT := Vector3(-0.35, 0.765, -0.66)   # over the bays, left of his head
 const PRINT_SIZE := 0.25     # metres across (tools/gen_ralph_shirt.py draws it)
 const PRINT_Y := 1.325       # its middle, metres off the floor on the standing model
 ## The boathouse is a different room: whitewashed boards, a blue-gray counter, cooler light.
@@ -155,10 +160,16 @@ func setup(px: Vector2) -> void:
 	_vp.add_child(keep)
 	keep.remove_from_group("angler")     # (your own new clothes don't go on the shopkeep)
 	var ralph := GameState.map_id == Story.LONG_POND
-	keep.restyle(AnglerLook.complete((RALPH_LOOK if ralph else HARRY_LOOK) if boathouse else KEEP_LOOK))
+	var wayne := GameState.map_id == Story.ONOTA
+	keep.restyle(AnglerLook.complete((RALPH_LOOK if ralph else WAYNE_LOOK if wayne else HARRY_LOOK) if boathouse else KEEP_LOOK))
 	if ralph:
 		keep.position = RALPH_AT
 		_shirt_print(keep)
+		if Story.active() and Story.flag("pike_up"):
+			_pike_mount()
+	elif wayne:
+		keep.position = RALPH_AT
+		_shirt_print(keep, "Top_Tee", "shirt_wayne", 0.9, true)
 	elif boathouse:
 		_glasses(keep)
 	if boathouse:
@@ -209,22 +220,44 @@ func _chin_up(who: Node3D) -> void:
 
 
 ## The print on Ralph's shirt: his own copy of the shirt's mesh, with where each point falls
-## on the picture worked out from the front.
-func _shirt_print(who: Node3D) -> void:
-	var mi: MeshInstance3D = who.model.parts["Top_LongSleeve"]
+## on the picture worked out from the front. `all_over` prints the whole shirt (Wayne's).
+func _shirt_print(who: Node3D, part := "Top_LongSleeve", art := "shirt_ralph", across := PRINT_SIZE, all_over := false) -> void:
+	var mi: MeshInstance3D = who.model.parts[part]
 	var a := mi.mesh.surface_get_arrays(0)
 	var at: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 	var out: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
 	var place := PackedFloat32Array()
 	for i in at.size():
-		place.append_array([at[i].x / PRINT_SIZE + 0.5, (PRINT_Y - at[i].y) / PRINT_SIZE + 0.5, 1.0 if out[i].z > 0.0 else 0.0])
+		place.append_array([at[i].x / across + 0.5, (PRINT_Y - at[i].y) / across + 0.5, 1.0 if all_over or out[i].z > 0.0 else 0.0])
 	a[Mesh.ARRAY_CUSTOM0] = place
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	mi.mesh = m
 	var mat := mi.material_override as ShaderMaterial
-	mat.set_shader_parameter("print_tex", load("res://assets/models/angler/tex/shirt_ralph.png"))
+	mat.set_shader_parameter("print_tex", load("res://assets/models/angler/tex/%s.png" % art))
 	mat.set_shader_parameter("print_on", 1.0)
+
+
+## The big mounted pike that turns up on Ralph's wall once the chart's done.
+func _pike_mount() -> void:
+	var m := Node3D.new()
+	m.position = PIKE_AT
+	_vp.add_child(m)
+	_cam.fov = 39.0   # (stood back a step, so it's in the picture)
+	var board := BoxMesh.new()
+	board.size = Vector3(0.98, 0.21, 0.025)
+	_solid(m, board, Vector3.ZERO, Color(0.36, 0.23, 0.13), 0.6)
+	var fish := ItemView.model_for(DB.species[&"northern_pike"])
+	m.add_child(fish)
+	var box := AABB()
+	var first := true
+	for mi in fish.find_children("*", "MeshInstance3D", true, false):
+		var b: AABB = (fish.global_transform.affine_inverse() * mi.global_transform) * (mi as MeshInstance3D).get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	var k := 0.88 / maxf(box.size.x, maxf(box.size.y, box.size.z))
+	fish.scale *= k
+	fish.position = Vector3(0, 0, 0.05) - fish.basis * box.get_center()
 
 
 ## Wire glasses on the keeper's head, measured off this face: a ring round each eye.

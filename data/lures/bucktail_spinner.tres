@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="LureData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/lure_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"bucktail_spinner"
+display_name = "Bucktail Spinner"
+description = "[Booker: a big gold blade with a deer hair skirt, for pike]"
+home_shop = &"onota_lake"
+is_live_bait = false
+price = 9
+pack_count = 1
+size = "large"
+depth_zone = "shallow"
+action = "swim"
+color_tag = "metallic"
+prey = "baitfish"
+weedless = false
+hook = "treble"
+weight_oz = 0.6
+sink_rate = 0.7
+reel_lift = 0.55
+color_a = Color(0.1, 0.09, 0.09, 1)
+color_b = Color(0.92, 0.74, 0.25, 1)

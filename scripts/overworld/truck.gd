@@ -308,7 +308,7 @@ func drivable(p: Vector2) -> bool:
 		return true
 	var c := map.char_at(t)
 	if map.is_water(t) or c == "D":
-		return c != "D"
+		return c != "D" and not map.frozen   # (nor out on the ice)
 	if LakeMap.BLOCKING.contains(c):
 		return false
 	if pa >= 0 and WIDE_PATHS.has(String(map.lines[pa].kind)):
@@ -346,7 +346,7 @@ func ground_at(p: Vector2) -> String:
 		return "road"
 	if pa >= 0 and WIDE_PATHS.has(String(map.lines[pa].kind)):
 		return "dirt"
-	if c == "M" or c == "C":
+	if c == "M" or c == "C" or c == "m":
 		return "bog"
 	return "grass"
 

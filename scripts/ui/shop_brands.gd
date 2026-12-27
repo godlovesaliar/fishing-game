@@ -32,8 +32,8 @@ const MAKES := {
 	&"texas_worm": "zap",
 	&"tube_jig": "coventry",
 	&"stick_worm": "nakatomi",
-	&"inline_spinner": "beeps", &"weedless_spoon": "beeps",
-	&"crappie_jig": "falconer", &"wire_leader": "falconer",
+	&"inline_spinner": "beeps", &"weedless_spoon": "beeps", &"bucktail_spinner": "beeps", &"casting_spoon": "falconer",
+	&"crappie_jig": "falconer", &"wire_leader": "falconer", &"heavy_leader": "falconer", &"trout_dough": "coventry",
 	&"nightcrawlers": "bruce", &"shiners": "bruce", &"mumpers": "bruce",
 }
 

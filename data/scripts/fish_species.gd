@@ -30,6 +30,8 @@ extends Resource
 @export var depth_max_m: float = 4.0
 ## Spring, summer, fall, winter offsets added to the depth band (meters).
 @export var seasonal_depth_offset: PackedFloat32Array = PackedFloat32Array([-1.0, 0.0, 0.5, 2.0])
+## Never found where its depth band doesn't reach (trout, down in the cold water in summer).
+@export var keeps_deep: bool = false
 ## Cover type -> preference 0..1. Keys: weeds, lily, wood, rock, dock, open.
 @export var cover_prefs: Dictionary = {"weeds": 0.5, "lily": 0.5, "wood": 0.5, "rock": 0.5, "dock": 0.5, "open": 0.3}
 @export var temp_min_f: float = 60.0

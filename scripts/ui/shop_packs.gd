@@ -11,8 +11,9 @@ const MODEL := "res://assets/models/shop/shop.glb"
 const KINDS := {
 	&"chug_popper": "clam", &"squarebill_crank": "clam", &"jerkbait": "clam", &"hollow_frog": "clam",
 	&"spinnerbait": "blister", &"inline_spinner": "blister", &"weedless_spoon": "blister",
+	&"casting_spoon": "blister", &"bucktail_spinner": "blister",
 	&"stick_worm": "pouch", &"texas_worm": "pouch", &"tube_jig": "pouch",
-	&"crappie_jig": "jigbag", &"wire_leader": "jigbag", &"nightcrawlers": "cup", &"mumpers": "box",
+	&"crappie_jig": "jigbag", &"wire_leader": "jigbag", &"heavy_leader": "jigbag", &"nightcrawlers": "cup", &"trout_dough": "cup", &"mumpers": "box",
 	&"bread": "",   # (a bagged loaf: BreadLoaf)
 }
 const NODES := {"clam": "SH_Clam", "blister": "SH_Blister", "pouch": "SH_Pouch", "jigbag": "SH_JigBag",
@@ -164,7 +165,7 @@ static func _inside(res: Resource, room: Vector3, turn := Basis.IDENTITY) -> Nod
 
 ## Lures stand nose up in their boxes, side on; flat ones (frogs, spoons) show their backs.
 static func _up(res: Resource) -> Basis:
-	if res.get("id") in [&"hollow_frog", &"weedless_spoon"]:
+	if res.get("id") in [&"hollow_frog", &"weedless_spoon", &"casting_spoon"]:
 		return Basis(Vector3.UP, Vector3.BACK, Vector3.RIGHT)
 	return Basis(Vector3.BACK, PI / 2.0)
 
@@ -222,6 +223,16 @@ static func make(res: Resource, room := Vector3(0.17, 0.17, 0.15), full := true)
 			var m := _inside(res, Vector3(0.094, 0.03, 0.080))
 			m.position = Vector3(0, 0.087, 0.062)
 			root.add_child(m)
+			if res.get("prey") == "dough":       # (packed with dough where the worms have dirt)
+				var top := MeshInstance3D.new()
+				var disc := CylinderMesh.new()
+				disc.top_radius = 0.043
+				disc.bottom_radius = 0.040
+				disc.height = 0.012
+				top.mesh = disc
+				top.material_override = ItemView._mat(res.color_a, 0.55)
+				top.position = Vector3(0, 0.076, 0.062)
+				root.add_child(top)
 		"waterbag":
 			for i in mini(n, 4):
 				var swim := Node3D.new()      # (ShopView turns these: the fish go round)

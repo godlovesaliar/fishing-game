@@ -55,7 +55,7 @@ const WIDE_SIDE_Z := [0.125, 0.38, 0.625]
 ## (these are built with their faces to the side: turned to look at you)
 const FACE_FRONT := ["food:trail_mix", "gear:depth_finder"]
 ## Gear kept in the pack, in the order it's laid out.
-const GEAR_ORDER := [&"tent", &"sleeping_bag", &"cook_kit", &"coffee_pot", &"coffee_grounds", &"headlamp", &"cooler", &"depth_finder", &"wire_leader", &"firestarter", &"seine", &"minnow_trap"]
+const GEAR_ORDER := [&"tent", &"sleeping_bag", &"cook_kit", &"coffee_pot", &"coffee_grounds", &"headlamp", &"cooler", &"depth_finder", &"wire_leader", &"heavy_leader", &"firestarter", &"seine", &"minnow_trap"]
 const SLOTS := Wear.SLOTS
 const TURN_SPEED := 2.4
 

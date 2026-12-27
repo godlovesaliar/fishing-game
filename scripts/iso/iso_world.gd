@@ -8,6 +8,7 @@ const H_GRASS := 0.30
 const H_PATH := 0.27
 const H_SAND := 0.13
 const H_RAMP := 0.04
+const H_MUD := 0.07            # bare lakebed, when the lake's let down
 const SHORE_H := -0.09
 const BED_SCALE := 0.2
 const DOCK_H := 0.36
@@ -23,6 +24,7 @@ const C_SAND := Color(0.74, 0.66, 0.49)
 const C_PATH := Color(0.56, 0.44, 0.30)
 const C_RAMP := Color(0.55, 0.55, 0.52)
 const C_BED := Color(0.50, 0.46, 0.35)
+const C_MUD := Color(0.36, 0.3, 0.22)
 const C_BED_DEEP := Color(0.20, 0.23, 0.20)
 const C_PLANK := Color(0.55, 0.40, 0.27)
 const C_POST := Color(0.32, 0.23, 0.16)
@@ -253,6 +255,8 @@ func _land_h(c: String) -> float:
 	match c:
 		"s", "@":
 			return H_SAND
+		"m":
+			return H_MUD
 		"p":
 			return H_PATH
 		"R":
@@ -293,7 +297,7 @@ var _prefetch_data: MapData = null
 func prefetch(data: MapData) -> void:
 	_prefetch_data = data
 	map = LakeMap.new()
-	map.load_from(data.layout_path)
+	map.load_from(data.layout_path, Story.lake_state(data.id), Story.lake_ice(data.id))
 	await HomeBase.prefetch(map)   # (its stones and island ring)
 	if Loading.prefetch_stopped():
 		return
@@ -349,7 +353,7 @@ func _compute_corners() -> void:
 			for t in [Vector2i(cx - 1, cy - 1), Vector2i(cx, cy - 1), Vector2i(cx - 1, cy), Vector2i(cx, cy)]:
 				if _wet(t):
 					wet += 1
-					depth_sum += map.depth_at_tile(t)
+					depth_sum += minf(map.depth_at_tile(t), LakeMap.DRAWN_M)
 				else:
 					land_sum += _tile_land_h(t)
 					land_n += 1
@@ -548,6 +552,8 @@ func surface_h(x: float, z: float) -> float:
 	if on == LakeMap.ON_ROAD or map.char_at(Vector2i(floori(x), floori(z))) in ["U", "Z"]:
 		var dk := _deck_h(Vector2(x, z))
 		return (dk if dk > -50.0 else maxf(h, ROAD_MIN_H)) + ROAD_LIFT
+	if map.on_ice(Vector2(x, z) * LakeMap.TILE):
+		return maxf(h, LakeMap.ICE_H)
 	return h if on < 0 else h + _path_lift(on)
 
 
@@ -837,6 +843,8 @@ func _tile_kind(t: Vector2i) -> Vector3:
 	match map.char_at(t):
 		"s", "@", "K":
 			return Vector3(0, 1, 0)
+		"m":
+			return Vector3(0, 0.6, 0)
 		"p":
 			return Vector3(0.3, 0, 0)
 		"=", "R", "Z", "U":
@@ -877,6 +885,8 @@ func _tile_color(t: Vector2i) -> Color:
 		match c:
 			"s", "@":
 				col = pal["sand"]
+			"m":
+				col = C_MUD.lerp(C_BED, _rng.randf() * 0.35)   # wet lakebed
 			"p":
 				col = grass.lerp(pal["path"], 0.55)
 			"R":
@@ -932,6 +942,9 @@ func _build_water() -> void:
 		water_mat.set_shader_parameter("shallow_color", ow.map_data.water_shallow)
 		water_mat.set_shader_parameter("deep_color", ow.map_data.water_deep)
 		water_mat.set_shader_parameter("clear_alpha", ow.map_data.surface_opacity if ow.map_data.surface_opacity > 0.0 else lerpf(0.92, 0.6, ow.map_data.clarity))
+	if map.frozen:
+		water_mat.set_shader_parameter("ice", 1.0)
+		mi.position.y = LakeMap.ICE_H
 	mi.material_override = water_mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
@@ -1617,8 +1630,6 @@ func _place_camera(_dt: float) -> void:
 		else:
 			want = minf(zoom, REST_ZOOM)
 	camera.size = lerpf(camera.size, want, 0.15 if _rest_w <= 0.0 or _rest_own else 0.05)
-	# zoomed out, the angler grows a little so he still reads as a person
-	player_model.scale = Vector3.ONE * lerpf(clampf(1.0 + (camera.size - 6.0) / 16.0 * 0.6, 1.0, 1.6), 1.0, _rest_w)
 	# the headlamp comes on after dark, if you own one and haven't switched it off
 	# (fades in through dusk, and eases on and off when switched)
 	var lamp_want := 0.0
@@ -1672,7 +1683,7 @@ func _draw_lines() -> void:
 			_seg(q, q + dir * 0.18 * k, col, 0.06 * k)
 		var land := origin + dir * dist
 		land.y = 0.04
-		var water: bool = map.is_water(LakeMap.to_tile(to_px(land)))
+		var water: bool = map.is_water(LakeMap.to_tile(to_px(land))) and not map.frozen
 		var mc := Color(0.6, 1.0, 0.7) if water else Color(1.0, 0.5, 0.4)
 		var ring := 0.25 * k
 		for i in 16:
@@ -1872,6 +1883,7 @@ func _build_camp(at: Vector3, parent: Node3D, tent_and_fire: bool) -> void:
 
 # ------------------------------------------------------------ smooth roads and paths
 
+const PIKE_W := 2.8   # one side of the Mass Pike (tools/gen_pike.py)
 const LINE_LOOK := {
 	"road": [Color(0.31, 0.31, 0.3), 0.06],    # old asphalt
 	"lot": [Color(0.34, 0.34, 0.33), 0.03],    # paved parking lot (the 'Gwam ramp)
@@ -1917,6 +1929,7 @@ func _build_lines() -> void:
 		if pts.size() < 2:
 			continue
 		var road: bool = ln.kind == "road"
+		var one_way: bool = road and _map_id() == "route_turner_onota" and absf(float(ln.width) - PIKE_W) < 0.01
 		var prev_l := Vector3.ZERO
 		var prev_r := Vector3.ZERO
 		var prev_cl := Vector3.ZERO
@@ -1942,12 +1955,17 @@ func _build_lines() -> void:
 							prev_r, r - Vector3(0, 0.18, 0), prev_r - Vector3(0, 0.18, 0), prev_r, r, r - Vector3(0, 0.18, 0)]:
 						st.set_color(Color(0.45, 0.44, 0.4))
 						st.add_vertex(v)
+					if one_way and posmod(i, 6) >= 2:   # (the Mass Pike: a dashed white line)
+						prev_l = l
+						prev_r = r
+						dist_along += p.distance_to(pts[i - 1])
+						continue
 					# double yellow center line
-					for off in [-0.05, 0.05]:
+					for off in ([0.0] if one_way else [-0.05, 0.05]):
 						var a1: Vector2 = pts[i - 1] + Vector2(-((pts[i] - pts[i - 1]).normalized().y), (pts[i] - pts[i - 1]).normalized().x) * off
 						var a2: Vector2 = p + side * off
 						var w2 := side * 0.025
-						_drape(paint, [to_v3(a1 + w2), to_v3(a2 + w2), to_v3(a2 - w2), to_v3(a1 - w2)], ROAD_LIFT + 0.006, true, Color(0.8, 0.66, 0.24))
+						_drape(paint, [to_v3(a1 + w2), to_v3(a2 + w2), to_v3(a2 - w2), to_v3(a1 - w2)], ROAD_LIFT + 0.006, true, Color(0.86, 0.86, 0.82) if one_way else Color(0.8, 0.66, 0.24))
 			prev_l = l
 			prev_r = r
 			if i > 0:

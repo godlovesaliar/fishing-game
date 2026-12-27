@@ -361,6 +361,8 @@ static func _gear(n: Node3D, g: GearData) -> void:
 		"pry_bar":
 			_add(n, _cyl(0.03, 0.03, 1.4), Vector3.ZERO, Color(0.18, 0.18, 0.2), Vector3.ONE, Vector3(0, 0, PI / 2))
 			_add(n, _box(Vector3(0.05, 0.18, 0.06)), Vector3(0.72, 0.07, 0), Color(0.18, 0.18, 0.2), Vector3.ONE, Vector3(0, 0, -0.5))
+		"ice_auger":
+			n.add_child(auger_model())
 		"shovel":
 			_add(n, _cyl(0.03, 0.03, 1.1), Vector3(-0.2, 0, 0), Color(0.55, 0.4, 0.25), Vector3.ONE, Vector3(0, 0, PI / 2))
 			_add(n, _box(Vector3(0.35, 0.03, 0.28)), Vector3(0.5, 0, 0), Color(0.4, 0.42, 0.45))
@@ -407,3 +409,41 @@ static func _food(n: Node3D, f: FoodData) -> void:
 			_add(n, _cyl(0.25, 0.28, 0.07), Vector3(0, 0.385, 0), Color(0.2, 0.18, 0.17))
 		_:
 			_add(n, _box(Vector3(0.6, 0.8, 0.2)), Vector3.ZERO, Color(0.85, 0.6, 0.3))
+
+
+## A hand auger for the ice: the spiral at the bottom, the offset crank and its two knobs.
+## A unit tall, standing on its point.
+static func auger_model() -> Node3D:
+	var n := Node3D.new()
+	var add := func(mesh: Mesh, at: Vector3, col: Color, rot := Vector3.ZERO) -> void:
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.position = at
+		mi.rotation = rot
+		var m := StandardMaterial3D.new()
+		m.albedo_color = col
+		m.roughness = 0.6
+		mi.material_override = m
+		n.add_child(mi)
+	var rod := func(r: float, h: float) -> CylinderMesh:
+		var c := CylinderMesh.new()
+		c.top_radius = r
+		c.bottom_radius = r
+		c.height = h
+		c.radial_segments = 8
+		c.rings = 1
+		return c
+	var red := Color(0.72, 0.14, 0.1)
+	var steel := Color(0.7, 0.72, 0.74)
+	add.call(rod.call(0.017, 0.68), Vector3(0, 0.36, 0), red)
+	for k in 14:   # the flighting, one blade at a time up the shaft
+		var b := BoxMesh.new()
+		b.size = Vector3(0.17, 0.012, 0.05)
+		add.call(b, Vector3(0, 0.03 + k * 0.027, 0), steel, Vector3(0.35, -k * 0.52, 0))
+	add.call(rod.call(0.017, 0.2), Vector3(0.1, 0.7, 0), red, Vector3(0, 0, PI / 2))
+	add.call(rod.call(0.017, 0.2), Vector3(0.2, 0.79, 0), red)
+	add.call(rod.call(0.017, 0.2), Vector3(0.1, 0.88, 0), red, Vector3(0, 0, PI / 2))
+	add.call(rod.call(0.026, 0.12), Vector3(0.2, 0.79, 0), Color(0.12, 0.12, 0.12))
+	add.call(rod.call(0.017, 0.1), Vector3(0, 0.92, 0), red)
+	add.call(rod.call(0.05, 0.03), Vector3(0, 0.985, 0), Color(0.12, 0.12, 0.12))
+	return n

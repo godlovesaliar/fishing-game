@@ -20,6 +20,14 @@ const DIET := {
 	"common_carp": {"bugs": 0.4, "crayfish": 0.3},
 	"bowfin": {"shiners": 0.9, "crayfish": 0.8, "bugs": 0.2},
 	"white_sucker": {"bugs": 0.6},
+	"northern_pike": {"shiners": 1.0},
+	"rainbow_trout": {"shiners": 0.7, "bugs": 0.8},
+	"brown_trout": {"shiners": 1.0, "crayfish": 0.6, "bugs": 0.3},
+	"brook_trout": {"bugs": 0.8, "shiners": 0.6},
+	"tiger_trout": {"shiners": 1.0, "bugs": 0.3},
+	"rock_bass": {"crayfish": 1.0, "shiners": 0.5, "bugs": 0.3},
+	"redbreast": {"bugs": 1.0, "crayfish": 0.3},
+	"channel_catfish": {"crayfish": 0.8, "shiners": 0.7},
 	"american_eel": {"crayfish": 0.9, "shiners": 0.5},
 }
 ## Which food a lure passes for (LureData.prey).
@@ -62,6 +70,7 @@ var think := 0.0
 var sprite: Sprite2D
 var rng := RandomNumberGenerator.new()
 var _wander_t := 0.0
+var far := false              # only there to be seen (UnderwaterView.stage_far_bass): never bites
 var _flee_cd := 0.0           # so a fish that just bolted isn't set off again at once
 
 
@@ -113,9 +122,9 @@ func tick(dt: float) -> void:
 			if _wander_t <= 0.0 or position.distance_to(target) < 3.0:
 				_wander_t = rng.randf_range(1.5, 4.0)
 				target = view.clamp_to_water(home + Vector2(rng.randf_range(-36, 36), rng.randf_range(-14, 14)))
-			var lurk := 0.35 if String(species.id) == "chain_pickerel" else 1.0   # pickerel hang still in the weeds
+			var lurk := 0.35 if String(species.id) in ["chain_pickerel", "northern_pike"] else 1.0   # pickerel and pike hang still in the weeds
 			_steer(target, swim * (0.25 + 0.35 * activity) * lurk, dt)
-			if think <= 0.0:
+			if think <= 0.0 and not far:
 				think = 0.3
 				_consider(lure_pos)
 				if state == State.CRUISE:
@@ -305,7 +314,7 @@ func chased_off(from: Vector2) -> void:
 ## Near a fish fighting on a line: the closer, the likelier it bolts. Some hold their
 ## ground. One that goes settles farther off instead of swimming straight back.
 func maybe_flee(from: Vector2, from_lat: float, radius: float, chance: float) -> void:
-	if state == State.SPOOKED or state == State.HOOKED or _flee_cd > 0.0:
+	if state == State.SPOOKED or state == State.HOOKED or _flee_cd > 0.0 or far:
 		return
 	var lat_px: float = (lateral_m - from_lat) * view.hppm
 	var d := sqrt(position.distance_squared_to(from) + lat_px * lat_px)

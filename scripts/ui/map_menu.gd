@@ -478,8 +478,17 @@ func _draw_ink() -> void:
 				tp.x = at.x - 9 - w
 			c.draw_string_outline(f, tp, note, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, 3, Paper.PAPER)
 			c.draw_string(f, tp, note, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Paper.INK)
+	# where a new story sends you first: ringed, with its name written out
+	if Story.active() and Story.goal_open("bait_shop"):
+		for p in explore.pins:
+			if String(p.note) == Story.SHOP_PIN:
+				var at := to_view(p.pos)
+				c.draw_arc(at + Vector2(0, -4), 11.0, 0.0, TAU, 28, Color(Paper.RED, 0.85), 1.2, true)
+				c.draw_string_outline(UiTheme.body_font(), at + Vector2(14, 0), Story.SHOP_PIN, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, 3, Paper.PAPER)
+				c.draw_string(UiTheme.body_font(), at + Vector2(14, 0), Story.SHOP_PIN, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Paper.INK)
 	# your boat, when it's somewhere you aren't
-	if boat and player and boat.position.x > -1000.0 and not player.in_boat and not boat.carried:
+	var hidden := Story.active() and GameState.at_home() and boat and boat.kind == &"canoe" and not Story.flag("canoe_found")   # (nobody's told you about it yet)
+	if boat and player and not hidden and boat.position.x > -1000.0 and not player.in_boat and not boat.carried:
 		draw_boat(c, to_view(boat.position / float(LakeMap.TILE)), boat.heading,
 				boat.display_name, VIEW.size.x)
 	var sp: Dictionary = spare.call() if spare.is_valid() and player else {}

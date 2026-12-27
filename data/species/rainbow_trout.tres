@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="FishSpecies" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/fish_species.gd" id="1_s"]
+[ext_resource type="Texture2D" path="res://assets/art/fish_rainbow_trout.png" id="2_e"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"rainbow_trout"
+display_name = "Rainbow Trout"
+scientific_name = "Oncorhynchus mykiss"
+log_notes = "[Booker: fish log note for the rainbow trout]"
+sprite = ExtResource("2_e")
+min_weight_lb = 0.6
+max_weight_lb = 6.0
+size_skew = 2.8
+min_length_in = 11.0
+max_length_in = 24.0
+price_per_lb = 4.5
+release_credit = 3.0
+depth_min_m = 8.0
+depth_max_m = 12.5
+seasonal_depth_offset = PackedFloat32Array(-7.2, 0.0, -6.2, -6.0)
+keeps_deep = true
+cover_prefs = {"weeds": 0.2, "lily": 0.05, "wood": 0.2, "rock": 0.3, "dock": 0.35, "open": 0.9}
+temp_min_f = 38.0
+temp_max_f = 64.0
+school_size = Vector2i(2, 4)
+hourly_activity = PackedFloat32Array(0.2, 0.2, 0.2, 0.2, 0.35, 0.65, 0.9, 0.9, 0.8, 0.65, 0.55, 0.5, 0.5, 0.5, 0.5, 0.55, 0.65, 0.75, 0.9, 0.85, 0.6, 0.4, 0.3, 0.2)
+weather_mods = {"sunny": -0.05, "overcast": 0.12, "rain": 0.1, "cold_front": -0.1}
+wariness = 0.5
+sight_range = 85.0
+diet = {"baitfish": 0.8, "frog": 0.0, "worm": 0.9, "insect": 0.8, "crawfish": 0.3, "dough": 1.0}
+size_prefs = {"tiny": 0.9, "small": 1.0, "medium": 0.6, "large": 0.2}
+color_prefs = {"natural": 0.8, "bright": 0.85, "dark": 0.4, "metallic": 1.0}
+pull_lb = 5.5
+stamina = 1.4
+jump_chance = 0.7
+headshake = 0.4
+run_chance = 0.7
+dive = 0.15
+soft_mouth = false
+swim_speed = 42.0

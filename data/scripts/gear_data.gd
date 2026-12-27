@@ -10,6 +10,8 @@ extends Resource
 @export_enum("camp", "electronics", "terminal", "clothing", "tool") var category: String = "camp"
 @export var price: int = 20
 ## Consumables (wire leaders) come in packs and are used up; everything else is owned once.
+## As LureData.home_shop.
+@export var home_shop: StringName = &""
 @export var consumable: bool = false
 @export var pack_count: int = 1
 ## How many you can own at once (two minnow traps).

@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="GearData" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/gear_data.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"ice_auger"
+display_name = "Hand Auger"
+description = "[Booker: a hand-cranked auger for drilling through the ice]"
+home_shop = &"onota_lake"
+category = "tool"
+price = 35
+consumable = false
+pack_count = 1
+starter = false

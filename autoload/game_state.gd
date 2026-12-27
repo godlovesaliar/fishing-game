@@ -33,6 +33,7 @@ var career_camp_enabled := true
 var free_season := 1
 ## Set when a sleep carried the calendar into a new season: the scene reloads to
 ## redraw the world, and the angler wakes by the tent (main.gd). Not saved.
+var woke_at := Vector2.INF   # where you lay down (map px) at Wayne's lakehouse
 var wake_at_camp := false
 ## Lakes the player can pick in Free Fish (and ride the bus to in the story).
 var unlocked_maps: Array[StringName] = [&"turner_pond"]
@@ -114,6 +115,9 @@ var junk_cleaned: Array = []
 var finds: Array = []             # things picked up around the lakes (the shed antler...)
 const STALE_AFTER_MIN := 1440.0       # a day without a cooler and kept fish lose value
 const STALE_MULT := 0.6
+## The shops' daily wanted fish (see Bounty): this save's picks, and how many you've sold.
+var bounty_seed := 0
+var bounty_sold: Dictionary = {}   # map id -> {"day", "n"}
 
 # Recent loud noise (outboard) in overworld coordinates, for spooking.
 var _noise: Array = []   # {pos: Vector2, t: float}
@@ -459,7 +463,23 @@ func wear_gear(id: StringName, amount: float) -> bool:
 
 
 func leader_on() -> bool:
-	return use_leader and has_gear(&"wire_leader")
+	return use_leader and leader_id() != &""
+
+
+## The leader you'd tie on: the heavy ones first, if you have any.
+func leader_id() -> StringName:
+	for id in [&"heavy_leader", &"wire_leader"]:
+		if has_gear(id):
+			return id
+	return &""
+
+
+## Teeth this heavy (a good pike) go through a plain wire leader now and then.
+const BIG_TEETH_LB := 10.0
+
+
+func leader_holds(fish_lb: float) -> bool:
+	return leader_on() and (fish_lb < BIG_TEETH_LB or leader_id() == &"heavy_leader")
 
 
 func buy_gear(id: StringName) -> bool:
@@ -468,7 +488,7 @@ func buy_gear(id: StringName) -> bool:
 		return false
 	gear[id] = gear_count(id) + g.pack_count if g.consumable else mini(gear_count(id) + 1, g.max_owned)
 	gear_wear.erase(id)   # (a new one in place of the worn one)
-	if id == &"wire_leader":
+	if id in [&"wire_leader", &"heavy_leader"]:
 		use_leader = true
 	if Wear.slot_of(id) != "" and not worn.has(Wear.slot_of(id)):
 		put_on(Wear.slot_of(id), id)   # (you walk out of the shop in it)
@@ -577,7 +597,8 @@ func lose_rig(id: StringName) -> void:
 	rod_knot[equipped_rod] = 1.0   # (the new lure goes on with a fresh knot)
 	consume(id)
 	if leader_on():
-		gear[&"wire_leader"] = int(gear[&"wire_leader"]) - 1
+		var lid := leader_id()
+		gear[lid] = int(gear[lid]) - 1
 		equipment_changed.emit()
 
 
@@ -738,7 +759,7 @@ func add_to_creel(c: Dictionary) -> bool:
 
 
 func creel_value() -> int:
-	var total := 0
+	var total := Bounty.creel_extra()
 	for c in creel:
 		total += creel_fish_value(c)
 	return total
@@ -746,6 +767,7 @@ func creel_value() -> int:
 
 func sell_creel() -> int:
 	var v := creel_value()
+	Bounty.on_sold()
 	creel.clear()
 	add_cash(v)
 	creel_changed.emit()
@@ -814,6 +836,8 @@ func save_game() -> void:
 		"rental": String(rental),
 		"rental_day": rental_day,
 		"bus_trips": bus_trips,
+		"bounty_seed": bounty_seed,
+		"bounty_sold": bounty_sold,
 		"spot": _spot_now(),
 	}
 	if free_fish:
@@ -904,6 +928,8 @@ func load_game() -> bool:
 	rental = StringName(data.get("rental", ""))
 	rental_day = int(data.get("rental_day", -1))
 	bus_trips = int(data.get("bus_trips", 0))
+	bounty_seed = int(data.get("bounty_seed", 0))
+	bounty_sold = (data.get("bounty_sold", {}) as Dictionary).duplicate(true)
 	saved_spot = (data.get("spot", {}) as Dictionary).duplicate(true)
 	if data.has("story"):
 		Story.from_dict(data.story)

@@ -21,6 +21,10 @@ var fish: Array[Dictionary] = []   # {species, weight, home, depth, phase}
 var prey: Array[Dictionary] = []   # {kind, home, depth, n, phase}
 const SHINER_CHANCE := 0.035       # per open or weedy tile
 const CRAY_CHANCE := 0.3           # per rock or wood tile
+## Smelt: baitfish of deep cold water, down where it stays cold in summer (kind "shiners",
+## marked "smelt"; only the fish want them).
+const SMELT_CHANCE := 0.03         # per tile this deep
+const SMELT_MIN_M := 10.0
 const BUG_CHANCE := 0.07           # per lily, weed or shallow tile
 var day := -1
 
@@ -47,6 +51,8 @@ func generate(lake: LakeMap, data: MapData, p_day: int, season: int) -> void:
 			for i in data.species.size():
 				var sp: FishSpecies = data.species[i]
 				var weight := data.spawn_weights[i] if i < data.spawn_weights.size() else 1.0
+				if lake.state == "thin" and sp.id == &"northern_pike":
+					weight *= Story.PIKE_BOOST   # (Onota's lanes open up once the weeds are knocked back)
 				var band := sp.depth_band(season)
 				if rng.randf() >= weight * habitat(sp, band, d, cover) * school_k:
 					continue
@@ -139,6 +145,9 @@ func _generate_prey(lake: LakeMap, rng: RandomNumberGenerator) -> void:
 			if d >= 0.9 and (cv == "" or cv == "weeds") and rng.randf() < SHINER_CHANCE:
 				prey.append({"kind": "shiners", "home": c + Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6)),
 					"depth": rng.randf_range(0.4, clampf(d - 0.4, 0.5, 2.5)), "n": rng.randi_range(6, 12), "phase": rng.randf() * TAU})
+			if d >= SMELT_MIN_M and rng.randf() < SMELT_CHANCE:
+				prey.append({"kind": "shiners", "smelt": true, "home": c + Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6)),
+					"depth": rng.randf_range(8.0, minf(d - 0.6, 14.0)), "n": rng.randi_range(10, 16), "phase": rng.randf() * TAU})
 			if ((cv == "rock" or cv == "wood") and rng.randf() < CRAY_CHANCE) or (cv == "" and d < 2.0 and rng.randf() < 0.01):
 				prey.append({"kind": "crayfish", "home": c + Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6)),
 					"depth": d, "n": rng.randi_range(1, 2), "phase": rng.randf() * TAU})
@@ -278,6 +287,8 @@ static func habitat(sp: FishSpecies, band: Vector2, depth_m: float, cover: Strin
 	var overlap := minf(hi, band.y) - maxf(lo, band.x)
 	var depth_fit := clampf(overlap / maxf(0.5, band.y - band.x), 0.0, 1.0)
 	if depth_fit <= 0.0:
+		if sp.keeps_deep:
+			return 0.0
 		depth_fit = 0.12
 	var key := cover if cover != "" else "open"
 	if key == "jeep":

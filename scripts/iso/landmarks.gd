@@ -858,7 +858,7 @@ func _yard_office(p: Vector2, yaw: float) -> void:
 func _yard_free(at: Vector2) -> bool:
 	for d in [Vector2(-0.5, -0.6), Vector2(0.5, -0.6), Vector2(-0.5, 0.6), Vector2(0.5, 0.6)]:
 		var t := Vector2i((at + d).floor())
-		if not w.map.in_bounds(t) or not w.map.is_walkable(t) or w.map.char_at(t) in ["H", "W", "O", "R", "D"]:
+		if not w.map.in_bounds(t) or not w.map.is_walkable(t) or w.map.is_water(t) or w.map.char_at(t) in ["H", "W", "O", "R", "D"]:
 			return false
 	for pr in w.map.props:
 		if at.distance_to(pr.pos) < 1.6:
@@ -956,7 +956,7 @@ func _yard_fence(p: Vector2, size: Vector2, n: Node3D) -> void:
 		for k in steps + 1:
 			var q := a.lerp(b, float(k) / float(steps))
 			var t := Vector2i((p + q).floor())
-			var free := w.map.in_bounds(t) and w.map.is_walkable(t) and not (w.map.char_at(t) in ["H", "W", "O", "R", "D"])
+			var free := w.map.in_bounds(t) and w.map.is_walkable(t) and not w.map.is_water(t) and not (w.map.char_at(t) in ["H", "W", "O", "R", "D"])
 			if free:
 				run.append(q)
 			if (not free or k == steps) and run.size() > 1:

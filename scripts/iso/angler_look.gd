@@ -21,6 +21,7 @@ const ROWS := [
 	{"key": "body", "label": "Body", "options": [["m", "Male"], ["f", "Female"]]},
 	{"key": "build", "label": "Build", "options": [["thin", "Thin"], ["normal", "Normal"], ["heavy", "Heavy"]]},
 	{"key": "skin", "label": "Skin", "options": [["Light", "Light"], ["Fair", "Fair"], ["Tan", "Tan"], ["Brown", "Brown"], ["Dark", "Dark"]]},
+	{"key": "eyes", "label": "Eyes", "options": [["Brown", "Brown"], ["Hazel", "Hazel"], ["Green", "Green"], ["Blue", "Blue"], ["Gray", "Gray"]]},
 	{"key": "hair", "label": "Hair", "color": "hair_color", "options": [["", "Bald"], ["Buzz", "Buzz cut"], ["Short", "Short"], ["Medium", "Medium"], ["Long", "Long"], ["Ponytail", "Ponytail"], ["Bun", "Bun"]]},
 	{"key": "beard", "label": "Facial hair", "color": "hair_color", "options": [["", "None"], ["Stubble", "Stubble"], ["Moustache", "Moustache"], ["Horseshoe", "Horseshoe"], ["Goatee", "Goatee"], ["Full", "Full beard"]]},
 	{"key": "hat", "label": "Hat", "color": "hat_color", "options": [["", "None"], ["Cap", "Ball cap"], ["CapBack", "Backward cap"], ["CapSide", "Sideways cap"], ["Trucker", "Trucker cap"], ["TruckerBack", "Backward trucker"], ["TruckerSide", "Sideways trucker"], ["Bucket", "Fisherman's"], ["Beanie", "Beanie"]]},
@@ -37,6 +38,8 @@ const SKIN := {"Light": Color(1.0, 0.93, 0.90), "Fair": Color(0.93, 0.86, 0.81),
 	"Brown": Color(0.66, 0.52, 0.42), "Dark": Color(0.44, 0.34, 0.28)}
 const HAIR := [["Brown", Color(0.47, 0.32, 0.21)], ["Black", Color(0.17, 0.14, 0.13)], ["Blonde", Color(1.0, 0.86, 0.58)],
 	["Red", Color(0.80, 0.38, 0.20)], ["Gray", Color(0.84, 0.83, 0.82)]]
+const EYES := {"Brown": Color(0.36, 0.21, 0.12), "Hazel": Color(0.52, 0.40, 0.20), "Green": Color(0.36, 0.47, 0.28),
+	"Blue": Color(0.31, 0.42, 0.52), "Gray": Color(0.42, 0.46, 0.48)}
 ## Colour names that are a pattern, not a tint (the cloth shader draws it).
 const CAMO := "Camo"
 const _BRIGHT := [["White", Color(1.0, 1.0, 1.0)], ["Gray", Color(0.55, 0.56, 0.57)], ["Navy", Color(0.20, 0.25, 0.42)],
@@ -78,7 +81,7 @@ const BADGES := {
 ## owners. Set by whoever dresses them, never offered on the Create an Angler screen.
 const FACES := ["bruce", "harry", "ralph"]
 
-const DEFAULT := {"body": "m", "build": "normal", "skin": "Fair", "hair": "Short", "hair_color": "Brown",
+const DEFAULT := {"body": "m", "build": "normal", "skin": "Fair", "eyes": "Brown", "hair": "Short", "hair_color": "Brown",
 	"beard": "Stubble", "hat": "Cap", "hat_color": "Red", "top": "Flannel", "top_color": "Red",
 	"vest": "", "vest_color": "Khaki", "jacket": "", "jacket_color": "Green",
 	"bottom": "Pants", "bottom_color": "Jeans"}
@@ -191,6 +194,10 @@ static func color_of(color_key: String, look: Dictionary) -> Color:
 
 static func skin_color(look: Dictionary) -> Color:
 	return SKIN.get(look.get("skin", "Fair"), Color.WHITE)
+
+
+static func eye_color(look: Dictionary) -> Color:
+	return EYES.get(look.get("eyes", "Brown"), EYES.Brown)
 
 
 ## Moves `key` (a row's style, or a colour key) `dir` steps through its choices, wrapping.

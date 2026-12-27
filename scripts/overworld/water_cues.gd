@@ -39,6 +39,8 @@ func _activity() -> float:
 
 
 func _maybe_spawn() -> void:
+	if map.frozen:
+		return
 	var act := _activity()
 	if _rng.randf() > act * 0.9:
 		return

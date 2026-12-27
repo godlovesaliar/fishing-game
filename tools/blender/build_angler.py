@@ -490,7 +490,7 @@ class HeadField:
     def __init__(self, v, tris, centre, na=96, nl=64, lat0=-1.25, inner=0.06):
         self.c = np.array(centre, dtype=np.float64)
         self.na, self.nl, self.lat0 = na, nl, lat0
-        bvh = BVHTree.FromPolygons([tuple(p) for p in v], [tuple(t) for t in tris])
+        bvh = BVHTree.FromPolygons([tuple(p) for p in v], [tuple(t) for t in tris], epsilon=1e-5)      # (a ray down the middle of an even face runs right along the edges)
         self.bvh = bvh
         self.lats = np.linspace(lat0, math.pi / 2, nl)
         R = np.zeros((nl, na))
@@ -543,7 +543,10 @@ class HeadField:
 
     def front(self, x, z):
         """The point on the face straight behind (x, z) seen from the front, and its normal."""
-        hit = self.bvh.ray_cast(Vector((x, -1.0, z)), Vector((0, 1, 0)))
+        for off in (0.0, 1e-4, 1e-3, 3e-3, 6e-3):                  # (a ray right on an edge can slip between the triangles; one past the side of the head comes in)
+            hit = self.bvh.ray_cast(Vector((x - math.copysign(off, x), -1.0, z + min(off, 1e-4))), Vector((0, 1, 0)))
+            if hit[0] is not None:
+                break
         return np.array(hit[0]), np.array(hit[1])
 
     def _pt(self, a, lat):
@@ -598,13 +601,16 @@ def face_set(name):
     return np.array(json.load(open(os.path.join(core.MH, "face_sets.json")))[name])
 
 
+SOFT = {"m": (4, 5), "f": (3, 4)}        # how far _simplify_face smooths a young face (and its shading)
+
+
 class Body:
     """One body type, fitted to the skeleton, with everything measured off it."""
 
-    def __init__(self, base, key, rest, face=""):
+    def __init__(self, base, key, rest, face="", head=None):
         self.base, self.key, self.sex, self.face = base, key, key[0], face
         self.old = face in core.OWNERS                    # a weathered face
-        self.v, joints = core.fit(base, base.shaped(core.BODIES[key], core.OWNERS[face] if face else core.HEAD[key[0]]), rest, key[0])
+        self.v, joints = core.fit(base, base.shaped(core.BODIES[key], head or (core.OWNERS[face] if face else core.HEAD[key[0]]), even=not self.old), rest, key[0])
         rest = self.rest = {b: tuple(p) for b, p in joints.items()}       # the body's own joints (the game moves the skeleton's to them)
         nb = len(base.v)
         self.faces = [(f, ft) for f, ft, g in zip(base.f, base.ft, base.g) if g == "body"]
@@ -687,6 +693,7 @@ class Body:
         aa = np.arange(H.na) / H.na
         zz = np.array([H._pt(aa, np.full(H.na, lat))[:, 2] for lat in H.lats])
         self.scalp = ss(-0.004, 0.004, zz - self.hairline(aa)[None, :])
+        self.into_hair = np.clip((zz - self.hairline(aa)[None, :]) / 0.045, 0.0, 1.0)      # 0 at the hairline, 1 well up it
         # skin weights are looked up from the nearest body vertices
         self._kd = {}
         self._sets = {"all": used & (self.w_head < 0.99), "head": head,
@@ -722,7 +729,7 @@ class Body:
         """A simpler face, to suit the game's painted look: the fine modelling of the
         face (creases, lids, lips, nostrils) is smoothed down to its big shapes, and
         v_soft, smoothed further, gives the skin its shading normals."""
-        steps, soft_steps = (3, 3) if self.old else (12, 10)          # (an old face keeps its lines)
+        steps, soft_steps = (3, 3) if self.old else SOFT[self.sex]          # (an old face keeps its lines)
         base, v = self.base, self.v
         eye = v[base.groups["helper-l-eye"]].mean(0)
         ex, ey, ez = abs(eye[0]), eye[1], eye[2]
@@ -769,7 +776,7 @@ class Body:
         is measured after this, so hair, beards and hats still fit."""
         base = self.base
         f = self.sex == "f"
-        grow, slim, smile = (0.28, 0.10, 0.0045) if f else (0.07, 0.0, 0.0052) if self.old else (0.16, 0.03, 0.0032)
+        grow, slim, smile = (0.05, 0.0, 0.0024) if f else (0.07, 0.0, 0.0052) if self.old else (0.16, 0.03, 0.0032)
         head = ss(0.3, 0.7, base.w[:, base.bone_i[P + "Head"]])
         for n in ("l-eye", "r-eye", "l-eyelashes-1", "l-eyelashes-2", "r-eyelashes-1", "r-eyelashes-2"):    # (these carry no weights)
             head[np.asarray(base.groups["helper-" + n])] = 1.0
@@ -792,10 +799,14 @@ class Body:
     HAIRLINE = [(0.0, 0.068), (0.07, 0.071), (0.10, 0.066), (0.14, 0.050), (0.165, 0.012), (0.185, -0.012), (0.205, -0.012), (0.218, 0.016),
                 (0.25, 0.025), (0.29, 0.014), (0.31, -0.020), (0.35, -0.048), (0.5, -0.054)]
 
+    # a woman's: a rounder arch, no corners, and only a wisp in front of the ear
+    HAIRLINE_F = [(0.0, 0.077), (0.03, 0.075), (0.060, 0.068), (0.090, 0.055), (0.120, 0.038), (0.150, 0.022), (0.172, 0.012), (0.188, 0.000), (0.205, 0.000), (0.218, 0.016),
+                  (0.25, 0.025), (0.29, 0.014), (0.31, -0.020), (0.35, -0.040), (0.5, -0.046)]
+
     def hairline(self, a):
         d = np.abs(wrap(np.asarray(a, dtype=np.float64) - FRONT))
-        xs, ys = zip(*self.HAIRLINE)
-        low = (0.011 if self.sex == "f" else 0.004) * ss(0.165, 0.12, d)      # (a lower brow line than life: the big head has forehead to spare)
+        xs, ys = zip(*(self.HAIRLINE_F if self.sex == "f" else self.HAIRLINE))
+        low = (0.003 if self.sex == "f" else 0.004) * ss(0.165, 0.12, d)      # (a lower brow line than life: the big head has forehead to spare)
         return self.eye[2] + (np.interp(d, xs, ys) - low) * self.k
 
     def weights(self, pts, src="all", k=4):
@@ -1050,6 +1061,7 @@ def raster(B, n=SKIN_N):
     pos = np.zeros((n, n, 3))
     hit = np.zeros((n, n), dtype=bool)
     fid = np.full((n, n), -1, dtype=np.int32)
+    B.corner, B.share = np.zeros((n, n, 3), dtype=np.int32), np.zeros((n, n, 3), dtype=np.float32)      # each texel's triangle, and its place in it
     vt = B.base.vt
     for fi, (f, ft) in zip(B.face_ids, B.faces):
         for tri in ((0, 1, 2), (0, 2, 3)) if len(f) == 4 else ((0, 1, 2),):
@@ -1075,8 +1087,35 @@ def raster(B, n=SKIN_N):
             sub_p[inside] = q[inside]
             sub_h[inside] = True
             sub_f[inside] = fi
+            B.corner[y0:y1 + 1, x0:x1 + 1][inside] = [f[k] for k in tri]
+            B.share[y0:y1 + 1, x0:x1 + 1][inside] = np.stack([l0, l1, l2], -1)[inside]
     _RASTER[n] = (pos, hit, fid)
     return pos, hit, fid
+
+
+def hollows(B, steps):
+    """How far each vertex sits below (+) or above (-) the skin around it, in metres:
+    `steps` rounds of smoothing say how wide "around" is."""
+    e = np.array([(f[k], f[(k + 1) % len(f)]) for f, _ in B.faces for k in range(len(f))])
+    e = np.concatenate([e, e[:, ::-1]])
+    cnt = np.maximum(np.bincount(e[:, 0], minlength=len(B.v)), 1)[:, None]
+    q = B.v.copy()
+    for _ in range(steps):
+        acc = np.stack([np.bincount(e[:, 0], weights=q[e[:, 1], i], minlength=len(q)) for i in range(3)], 1)
+        q = np.where(cnt > 0, acc / cnt, q)
+    d = ((q - B.v) * _vertex_normals(B.v, B.faces)).sum(1)
+    return (d[B.corner] * B.share).sum(-1)
+
+
+def noise(n, sigma, seed, size=None):
+    """Even blotches about `sigma` texels across, from -1 to 1 or so."""
+    step = 1
+    while step * 5 <= sigma:                       # (worked out small and blown up: it's smooth anyway)
+        step *= 2
+    m = n // step
+    a = blur2(np.random.default_rng(seed).random((m, m)), sigma / step)
+    a = (a - a.mean()) / max(a.std(), 1e-9)
+    return a if step == 1 else blur2(np.repeat(np.repeat(a, step, 0), step, 1), step * 0.6)
 
 
 def lash_lines(B):
@@ -1097,6 +1136,27 @@ def lash_lines(B):
         zs = np.array([np.average(q[:, 2], weights=np.exp(-0.5 * ((x - c) / 0.0016) ** 2) + 1e-9) for c in xs])
         lines.append((xs, zs))
     return lines
+
+
+def mouth_line(B):
+    """Where the lips meet: (x, height, how far back the skin just above it is), from the
+    middle of the mouth out to its corner."""
+    mw, _, mz = B.mouth
+    xs = np.linspace(0.0, mw, 15)
+    zs = np.linspace(-0.0065, 0.0095, 65) * B.k + mz
+    seam, skin = [], []
+    for x in xs:
+        y = np.array([B.head.front(x, z)[0][1] for z in zs])
+        dip = y - np.interp(zs, [zs[0], zs[-1]], [y[0], y[-1]])     # (lips bulge forward: the seam is the deepest place between them)
+        dip[(y > y.min() + 0.02) | (np.abs(zs - mz) > 0.0050 * B.k)] = -1.0      # (a line of sight right through a gap between them says nothing)
+        near = mz if not seam else seam[-1]
+        i = int(np.argmax(dip - ((zs - near) / (0.006 * B.k)) ** 2 * 0.003))
+        seam.append(zs[i])
+        solid = y < y.min() + 0.02
+        skin.append(float(np.interp(zs[i] + 0.0035 * B.k, zs[solid], y[solid])))
+    seam = np.array(seam)
+    fit = np.polyfit(xs[:-3] ** 2, seam[:-3], 1)                    # one clean curve through them
+    return xs, np.polyval(fit, np.minimum(xs, mw * 0.9) ** 2), np.array(skin)
 
 
 def skin_texture(B):
@@ -1126,7 +1186,7 @@ def skin_texture(B):
     blush = (0.90, 0.55, 0.48)
     warm = (0.88, 0.60, 0.50)
     # cheeks, the end of the nose, ears, chin
-    tone(blush, (0.20 if f else 0.11) * face * gs(AX, 0.046 * k, 0.020 * k) * gs(Z, tip[2] + 0.004 * k, 0.018 * k))
+    tone(blush, (0.10 if f else 0.11) * face * gs(AX, 0.046 * k, 0.020 * k) * gs(Z, tip[2] + 0.004 * k, 0.018 * k))
     tone(blush, 0.10 * face * gs(X, 0, 0.012 * k) * gs(Z, tip[2], 0.010 * k) * gs(Y, tip[1], 0.02))
     tone(warm, 0.10 * ss(B.ear_x - 0.022, B.ear_x - 0.004, AX) * gs(Z, eye[2] - 0.01, 0.04))
     # the hollows of the eyes, under the lower lip, under the jaw, the neck
@@ -1139,8 +1199,14 @@ def skin_texture(B):
     tone(warm, 0.08 * gs(AX, 0.462, 0.03) * ss(1.40, 1.44, Z) * ss(0.06, 0.10, Y))            # elbows
     tone(warm, 0.08 * gs(Z, 0.525, 0.035) * ss(0.0, -0.05, Y) * ss(0.02, 0.05, AX))           # knees
     # lips and eyelids, by the faces MakeHuman marks as such
-    lips = blur2(np.isin(fid, face_set("lips")).astype(np.float64), 1.5) * gs(Z, B.mouth[2], 0.0105 * k)
-    tone((0.80, 0.42, 0.40) if f else (0.74, 0.48, 0.44), lips * (0.30 if f else 0.24))
+    mx, mline, mskin = mouth_line(B)
+    mw = B.mouth[0]
+    seam = np.interp(AX, mx, mline)
+    u = np.clip(AX / mw, 0, 1)
+    upper = (0.33 if f else 0.22) * mw * (1 - u ** 1.7) * (1 - 0.20 * gs(u, 0, 0.09) + 0.06 * gs(u, 0.24, 0.10))
+    lower = (0.42 if f else 0.32) * mw * (1 - u ** 2.4)
+    lips = face * ss(-0.0004, 0.0008, np.where(Z > seam, seam + upper - Z, Z - seam + lower)) * ss(mw, mw * 0.86, AX) * ss(0.030, 0.022, Y - B.mouth[1])
+    tone((0.80, 0.42, 0.40) if f else (0.74, 0.48, 0.44), lips * (0.26 if f else 0.24))
     lids = blur2(np.isin(fid, face_set("eyelids")).astype(np.float64), 4.0) * gs(Z, eye[2] + 0.003 * k, 0.010 * k)
     # the rims of the lids, the fold over the upper one, a shadow under the lower
     (ux, uz), (dx, dz) = lash_lines(B)
@@ -1153,12 +1219,76 @@ def skin_texture(B):
     fold = up + (0.0040 + 0.0022 * np.sin(math.pi * mid ** 0.8)) * k
     tone((0.52, 0.32, 0.26), (0.42 if B.old else 0.34) * span * gs(Z, fold, 0.0010 * k))
     tone((0.98, 0.80, 0.68), 0.16 * span * gs(Z, (fold + up) / 2, 0.0012 * k))                 # light on the lid between them
+    _complexion(B, tone, dark, face, X, Y, Z, lips, up, low, span, seam)
+    # inside the mouth, where the lips don't quite shut
+    dark((0.70 if f else 0.40) * face * ss(0.0030, 0.0055, Y - np.interp(AX, mx, mskin)) * gs(Z, seam, 0.003 * k) * ss(mw * 1.02, mw * 0.95, AX))
     if B.old:
         _weather(B, tone, dark, face, X, Y, Z, (ux, uz), (dx, dz))
     # fine variation, then spread the paint past the UV islands' edges
     rng = np.random.default_rng(2)
     rgb *= 1.0 + (blur2(rng.random((SKIN_N, SKIN_N)), 1.2) - 0.5)[..., None] * 0.06
     return mat
+
+
+def _complexion(B, tone, dark, face, X, Y, Z, lips, up, low, span, seam):
+    """What makes skin look like skin at the shop counter: colour that wanders, pores,
+    shadow lying in the hollows and light on the ridges, a mouth with a line in it."""
+    f, k, eye, tip = B.sex == "f", B.k, B.eye, B.nose_tip
+    AX = np.abs(X)
+    mw, _, mz = B.mouth
+    n = X.shape[0]
+    head = ss(B.chin_z - 0.09, B.chin_z - 0.01, Z)
+    front = face * ss(-0.02, -0.06, Y - B.head_c[1])                        # (the neck and the ears have hollows enough of their own)
+    ruddy, sallow, shade, light = (0.86, 0.47, 0.40), (0.88, 0.72, 0.55), (0.52, 0.29, 0.23), (1.0, 0.84, 0.72)
+    # the three zones of a face: a yellower brow, a redder middle, a cooler jaw
+    tone(sallow, 0.22 * face * ss(eye[2] + 0.020 * k, eye[2] + 0.045 * k, Z))
+    tone(ruddy, (0.13 if f else 0.24) * face * gs(AX, 0.040 * k, 0.017 * k) * gs(Z, tip[2] + 0.007 * k, 0.015 * k))
+    tone(ruddy, 0.22 * face * gs(X, 0, 0.012 * k) * gs(Z, tip[2] + 0.001 * k, 0.010 * k) * gs(Y, tip[1], 0.02))
+    tone(ruddy, 0.12 * face * gs(X, 0, 0.018 * k) * gs(Z, B.chin_z + 0.014 * k, 0.010 * k))
+    tone(ruddy, 0.22 * ss(B.ear_x - 0.022, B.ear_x - 0.006, AX) * gs(Z, eye[2] - 0.01, 0.04))
+    if not f:                                                               # shaved this morning
+        jaw = face * ss(tip[2] - 0.004 * k, tip[2] - 0.014 * k, Z + 0.35 * np.maximum(0.045 * k - AX, 0) * 0.0) * (1 - lips)
+        tone((0.55, 0.47, 0.43), 0.20 * jaw * (0.8 + 0.2 * noise(n, 1.0, 21)).clip(0, 2))
+    # light and shadow, from the shape itself: fine creases, then the big hollows
+    fine, wide = hollows(B, 3), hollows(B, 40)
+    calm = 1.0 - (0.75 if f else 0.3) * gs(AX, 0, 0.034 * k) * gs(Z, mz + 0.004 * k, 0.016 * k)      # (a shadow over the lip reads as a moustache)
+    calm *= 1.0 - (0.8 if f else 0.55) * gs(AX, 0.019 * k, 0.011 * k) * gs(Z, eye[2] - 0.016 * k, 0.014 * k)   # (nor does it smudge down beside the nose)
+    if not B.old:
+        calm *= 1.0 - 0.85 * gs(AX, mw + 0.005 * k, 0.008 * k) * gs(Z, mz, 0.014 * k)
+    tone(shade, 0.42 * calm * head * (0.15 + 0.85 * front) * ss(0.00012, 0.0011, fine))
+    tone(light, 0.30 * head * (0.2 + 0.8 * front) * ss(0.00015, 0.0010, -fine))
+    tone(shade, (0.12 if f else 0.25) * calm * front * ss(0.0004, 0.0060, wide))
+    tone(light, 0.24 * front * ss(0.0010, 0.0080, -wide))
+    # colour that wanders, pores, a few freckles
+    warm, cool = noise(n, 26, 31), noise(n, 11, 32)
+    tone(ruddy, 0.085 * np.clip(warm, 0, 2))
+    tone(sallow, 0.085 * np.clip(-warm, 0, 2))
+    tone(shade, 0.050 * np.clip(cool, 0, 2))
+    tone(light, 0.060 * np.clip(-cool, 0, 2))
+    pores = noise(n, 1.1, 33)
+    tone(shade, 0.055 * head * np.clip(pores, 0, 2.5))
+    tone(light, 0.045 * head * np.clip(-pores, 0, 2.5))
+    rng = np.random.default_rng(34)
+    at = np.nonzero(face > 0.05)
+    fx, fz, left = X[at], Z[at], np.ones(len(at[0]))
+    for _ in range(24 if f else 34):
+        sx, sz = rng.normal(0, 0.030) * k, tip[2] + rng.normal(0.010, 0.011) * k
+        left *= 1.0 - rng.uniform(0.10, 0.30) * gs(np.hypot(fx - sx, fz - sz), 0.0, rng.uniform(0.0005, 0.0010) * k)
+    spots = np.zeros(X.shape)
+    spots[at] = 1.0 - left
+    tone((0.60, 0.37, 0.27), spots * face)
+    # the mouth: the upper lip in its own shade, light on the lower, a dark line where they meet
+    lip = (0.72, 0.30, 0.31) if f else (0.66, 0.39, 0.35)
+    tone(lip, (0.40 if f else 0.34) * lips * ss(1.0, 0.72, AX / mw))
+    tone((0.46, 0.20, 0.20), (0.10 if f else 0.22) * lips * ss(seam - 0.0003, seam + 0.0010, Z))
+    tone((1.0, 0.72, 0.66), (0.30 if f else 0.16) * lips * gs(Z, seam - 0.0052 * k, 0.0018 * k) * gs(AX, 0, 0.013 * k))
+    tone((0.30, 0.13, 0.12), (0.75 if f else 0.55) * face * gs(Z, seam, 0.0008 * k) * ss(mw + 0.003, mw - 0.004, AX) * ss(0.5, 0.0, Y - B.mouth[1]))
+    tone(shade, (0.08 if f else 0.18) * face * gs(AX, mw + 0.002, 0.0026) * gs(Z, mz, 0.0032))
+    # around the eyes: shade in the socket, a darker rim, light under the brow
+    tone((0.56, 0.34, 0.30), (0.26 if f else 0.20) * face * gs(AX, eye[0], 0.017 * k) * gs(Z, eye[2] + 0.009 * k, 0.0055 * k))
+    tone(shade, (0.06 if f else 0.13) * face * gs(AX, eye[0] - 0.015 * k, 0.006 * k) * gs(Z, eye[2] + 0.004 * k, 0.010 * k))
+    tone((0.66, 0.42, 0.38), 0.24 * face * gs(AX, eye[0] - 0.004 * k, 0.012 * k) * gs(Z, eye[2] - 0.0105 * k, 0.0035 * k))
+    tone((0.20, 0.12, 0.10), (0.62 if f else 0.34) * span * gs(Z, up + 0.0004, 0.0010 * k))
 
 
 def _weather(B, tone, dark, face, X, Y, Z, upper, lower):
@@ -2239,7 +2369,7 @@ def hat_line(B, A):
     return B.eye[2] + (0.005 + 0.017 * np.cos(TAU * (A - FRONT))) * B.k
 
 
-def _hair(p, B, strip, m_top=0.009, m_side=0.009, z_wide=None, length=None, flare=0.0, n=96, n_cap=30, n_hang=0, fringe=0.0, hat=False):
+def _hair(p, B, strip, m_top=0.009, m_side=0.009, z_wide=None, length=None, flare=0.0, n=96, n_cap=30, n_hang=0, fringe=0.0, hat=False, swept=0.0, over_ears=0.0):
     """A head of hair: a cap over the scalp from the crown down to height z_wide, then
     (with `length`, a function of A giving metres) a curtain hanging from there.
     Returns (t_cap, lat_w) for painting the hairline."""
@@ -2247,6 +2377,8 @@ def _hair(p, B, strip, m_top=0.009, m_side=0.009, z_wide=None, length=None, flar
     A = cols(n)
     z_wide = B.eye[2] - 0.075 * B.k if z_wide is None else z_wide
     lat_w = H.at_height(A, z_wide, m_side)
+    if length is not None:                                          # (across the brow it stops just under the hairline: further down the eye sockets make it jag)
+        lat_w = np.maximum(lat_w, H.at_height(A, B.eye[2] + 0.046 * B.k, m_side) - 0.6 * ss(0.10, 0.17, np.abs(wrap(A - FRONT))))
     S = lambda lat: H.sample(B.scalp, A, lat)
     rows, uvs = [], []
     total = n_cap + n_hang
@@ -2255,7 +2387,17 @@ def _hair(p, B, strip, m_top=0.009, m_side=0.009, z_wide=None, length=None, flar
         t = i / n_cap
         lat = math.pi / 2 - (math.pi / 2 - lat_w) * t
         thick = ss(0.25, 0.85, S(lat))                              # thin at the hairline
+        if length is not None:                                      # (but not where it hangs on down over the ears)
+            thick = np.maximum(thick, ss(0.34, 0.27, np.abs(wrap(A - 0.25))))
         m = (m_top + (m_side - m_top) * ss(0.25, 0.75, t)) * (0.25 + 0.75 * thick) + 0.0015
+        if swept:                                                   # combed back: it lifts off the scalp gradually
+            m = m * (1.0 - swept) + swept * (0.0012 + m * np.sin(0.5 * math.pi * H.sample(B.into_hair, A, lat)))
+        if length is None and m_side > 0.002:                                            # (behind the ear, where the ear itself was left out of the skull, it lies in)
+            behind = 0.25 - np.abs(wrap(A - 0.25))                  # round from the ear toward the nape
+            m = m - 0.010 * gs(behind, 0.045, 0.040) * ss(B.ear_top + 0.004, B.ear_top - 0.022, H.pt(A, lat, 0.0)[:, 2])
+        if over_ears:
+            by_ear = np.minimum(np.abs(wrap(A)), np.abs(wrap(A - 0.5)))
+            m = m + over_ears * gs(by_ear, 0.0, 0.045) * ss(B.ear_top + 0.085, B.ear_top - 0.005, H.pt(A, lat, 0.0)[:, 2])
         if hat:                                                     # pressed flat where a hat sits
             press = ss(-0.022, -0.004, H.pt(A, lat, 0.0)[:, 2] - hat_line(B, A))
             m = m + (np.minimum(m, 0.0042) - m) * press
@@ -2276,6 +2418,8 @@ def _hair(p, B, strip, m_top=0.009, m_side=0.009, z_wide=None, length=None, flar
             q = rim.copy()
             q[:, 2] = rim[:, 2] - Lh * t
             out = (rim[:, :2] - c) * (1.0 + flare * t - 0.10 * ss(0.75, 1.0, t))[..., None]     # the ends turn in
+            if hat and over_ears:                                   # (pressed flat above, it still has the ears to clear)
+                out = out * (1.0 + 0.27 * gs(np.minimum(np.abs(wrap(A)), np.abs(wrap(A - 0.5))), 0.0, 0.055) * ss(0.0, 0.10, t))[..., None]
             q[:, :2] = c + out
             # keep clear of the neck, shoulders and whatever is worn on them
             zz = np.clip(q[:, 2], T.cs[0], T.cs[-1])
@@ -2288,6 +2432,14 @@ def _hair(p, B, strip, m_top=0.009, m_side=0.009, z_wide=None, length=None, flar
             q[:, :2] = tc + dxy * np.where(q[:, 2] < T.cs[-1], push, 1.0)[..., None]
             rows.append(q)
             uvs.append(strip.uv(Auv, np.full(n + 1, (n_cap + k) / total)))
+    if n_hang:                                                      # eased where it goes over the ears, so the curtain hangs on without a step
+        R = np.array(rows)
+        w = (ss(0.40, 0.60, np.arange(len(R)) / n_cap)[:, None] * ss(0.345, 0.30, np.abs(wrap(A - 0.25)))[None, :])[..., None]
+        w[-1] = 0.0
+        for _ in range(14):
+            near = (np.roll(R, 1, 1) + np.roll(R, -1, 1)) / 4 + (np.concatenate([R[:1], R[:-1]]) + np.concatenate([R[1:], R[-1:]])) / 4
+            R = R + (near - R) * w
+        rows = list(R)
     p.sheet(np.array(rows), np.array(uvs), hair_w(B) if n_hang else HEAD_W, loop=True, flip=True)
     return n_cap / total, lat_w
 
@@ -2311,6 +2463,7 @@ def _hairline(B, strip, t_cap, lat_w, covers=0.0, seed=3, ragged=0.03):
         behind = ss(0.5 - covers - 0.015, 0.5 - covers + 0.015, 0.5 - np.abs(wrap(A - 0.25)) * 1.0)
         behind = ss(covers + 0.02, covers - 0.02, np.abs(wrap(A - 0.25)))
         keep = np.maximum(keep, behind * np.ones_like(S))
+        S = np.maximum(S, behind)                          # (no hairline showing there)
         hang = (t > t_cap) * (1 - behind)
         keep = keep * (1 - hang)
     tips = ss(1.0, 1.0 - 0.10, t + wisp * 0.30 * (t_cap < 1.0))  # ragged ends
@@ -2319,8 +2472,9 @@ def _hairline(B, strip, t_cap, lat_w, covers=0.0, seed=3, ragged=0.03):
 
 
 def _hair_part(B, name, n=1024, hat=False):
-    t, fresh = texture("hair_" + name.lower(), n, HAIR_GREY)
-    return t, fresh, Part("Hair_" + name + ("_Hat" if hat else ""), B, material("angler_hair_%s_cut" % name.lower(), t, rough=0.6))
+    tex = "hair_" + name.lower() + ("_f" if B.sex == "f" else "")   # (a woman's hairline is her own, and it's cut into the texture)
+    t, fresh = texture(tex, n, HAIR_GREY)
+    return t, fresh, Part("Hair_" + name + ("_Hat" if hat else ""), B, material("angler_%s_cut" % tex, t, rough=0.6))
 
 
 def build_hair_short(B, hat=False):
@@ -2358,7 +2512,7 @@ def build_hair_medium(B, hat=False):
     cover = 0.335
     L = lambda A: (0.050 + 0.045 * ss(0.30, 0.0, np.abs(wrap(A - 0.25)))) * ss(cover + 0.03, cover - 0.03, np.abs(wrap(A - 0.25))) \
         * (1.0 + 0.10 * np.sin(A * TAU * 9.0))
-    tc, lw = _hair(p, B, s, m_top=0.012, m_side=0.020, z_wide=B.eye[2] + 0.010, length=L, flare=0.06, n_cap=26, n_hang=10, fringe=0.008, hat=hat)
+    tc, lw = _hair(p, B, s, m_top=0.012, m_side=0.020, z_wide=B.eye[2] + 0.010, length=L, flare=0.06, n_cap=26, n_hang=10, fringe=0.008, hat=hat, over_ears=0.012)
     strands(s, 8, 0.70, 1.18)
     s.shade(lambda A, C: 1.0 + 0.10 * gs(C, 0.22, 0.10))
     _hairline(B, s, tc, lw, covers=cover, seed=4, ragged=0.03)
@@ -2369,12 +2523,14 @@ def build_hair_long(B, hat=False):
     """Down past the shoulders at the back, tucked behind the ears."""
     t, fresh, p = _hair_part(B, "Long", hat=hat)
     s, = strips(t, fresh, dict(h=1024, c0=0.0, c1=1.0, girth=0.62))
-    cover = 0.325
-    L = lambda A: (0.115 + 0.150 * ss(0.26, 0.06, np.abs(wrap(A - 0.25)))) * ss(cover + 0.03, cover - 0.03, np.abs(wrap(A - 0.25))) \
+    cover = 0.355
+    L = lambda A: (0.115 + 0.110 * ss(0.26, 0.06, np.abs(wrap(A - 0.25)))) * ss(cover + 0.03, cover - 0.03, np.abs(wrap(A - 0.25))) \
         * (1.0 + 0.04 * np.sin(A * TAU * 11.0))
-    tc, lw = _hair(p, B, s, m_top=0.011, m_side=0.017, z_wide=B.eye[2] + 0.010, length=L, flare=0.10, n_cap=24, n_hang=18, fringe=0.004, hat=hat)
+    tc, lw = _hair(p, B, s, m_top=0.014, m_side=0.017, z_wide=B.eye[2] + 0.010, length=L, flare=0.10, n_cap=24, n_hang=18, hat=hat, swept=0.7, over_ears=0.014)
     strands(s, 9, 0.70, 1.18)
     s.shade(lambda A, C: 1.0 + 0.10 * gs(C, 0.14, 0.07))
+    part = gs(wrap(s.A - FRONT - 0.035), 0.0, 0.0035) if fresh else 0.0
+    s.shade(lambda A, C: 1.0 - 0.45 * part * ss(0.0, 0.02, C))
     _hairline(B, s, tc, lw, covers=cover, seed=5, ragged=0.02)
     return p
 
@@ -2389,7 +2545,7 @@ def _tail_anchor(B, lat=0.50, hat=False):
 def build_hair_ponytail(B, hat=False):
     t, fresh, p = _hair_part(B, "Ponytail", hat=hat)
     s, tail = strips(t, fresh, dict(h=640, c0=0.0, c1=1.0, girth=0.60), dict(h=384, c0=0.0, c1=1.0, girth=0.16))
-    tc, lw = _hair(p, B, s, m_top=0.007, m_side=0.006, z_wide=B.eye[2] - 0.095 * B.k, hat=hat)
+    tc, lw = _hair(p, B, s, m_top=0.016, m_side=0.005, z_wide=B.eye[2] - 0.095 * B.k, hat=hat, swept=1.0)
     a = _tail_anchor(B, 0.42, hat)
     path = [a + np.array(d) for d in ((0, -0.012, 0.004), (0, 0.016, 0.004), (0, 0.040, -0.014), (0, 0.054, -0.050), (0, 0.058, -0.100),
                                       (0, 0.054, -0.150), (0, 0.048, -0.185), (0, 0.044, -0.205))]
@@ -2397,16 +2553,16 @@ def build_hair_ponytail(B, hat=False):
     free_loft(p, path, ra, [r * 0.85 for r in ra], tail, hair_w(B), n=16)
     strands(s, 10)
     strands(tail, 12, 0.70, 1.18)
-    s.shade(lambda A, C: 1.0 + 0.10 * gs(C, 0.30, 0.12))
+    s.shade(lambda A, C: 0.90 + 0.24 * gs(C, 0.42, 0.10))
     tail.paint(tail.band(0.085, 0.135), col=DARK, fixed=True)                       # the tie
-    _hairline(B, s, tc, lw, seed=3)
+    _hairline(B, s, tc, lw, seed=3, ragged=0.05)
     return p
 
 
 def build_hair_bun(B, hat=False):
     t, fresh, p = _hair_part(B, "Bun", hat=hat)
     s, bun = strips(t, fresh, dict(h=640, c0=0.0, c1=1.0, girth=0.60), dict(h=384, c0=0.0, c1=1.0, girth=0.22))
-    tc, lw = _hair(p, B, s, m_top=0.007, m_side=0.006, z_wide=B.eye[2] - 0.095 * B.k, hat=hat)
+    tc, lw = _hair(p, B, s, m_top=0.015, m_side=0.005, z_wide=B.eye[2] - 0.095 * B.k, hat=hat, swept=1.0)
     a = _tail_anchor(B, 0.62, hat)
     r = 0.040
     out = (a - B.head_c) / np.linalg.norm(a - B.head_c)
@@ -2418,8 +2574,8 @@ def build_hair_bun(B, hat=False):
     strands(s, 11)
     strands(bun, 13, 0.70, 1.18)
     bun.shade(lambda A, C: 1.0 - 0.20 * gs(C, 0.08, 0.05))
-    s.shade(lambda A, C: 1.0 + 0.10 * gs(C, 0.30, 0.12))
-    _hairline(B, s, tc, lw, seed=3)
+    s.shade(lambda A, C: 0.90 + 0.24 * gs(C, 0.42, 0.10))
+    _hairline(B, s, tc, lw, seed=3, ragged=0.05)
     return p
 
 
@@ -2432,7 +2588,7 @@ def build_brows(B):
     s, = strips(t, fresh, dict(h=64, c0=0.0, c1=1.0, girth=1.0, loop=False, w=256, x0=0))
     p = Part("Body_Brows", B, material("angler_brows_%s_soft" % B.sex, t))
     H, k = B.head, B.k
-    x0, x1 = 0.006 * k, 0.060 * k
+    x0, x1 = 0.006 * k, (0.055 if f else 0.060) * k
     zb = B.eye[2] + (0.0260 if f else 0.0230) * k
     tilt = 0.013 if B.old else 0.005 if f else 0.009             # (level brows: with their inner ends up everyone looked worried)
     us, vs = np.linspace(0, 1, 13), np.linspace(0, 1, 5)
@@ -2454,8 +2610,8 @@ def build_brows(B):
         hairs = blur1(rng.random((64, 256)), 0.7, 0)
         hairs = 0.55 + 0.45 * np.roll(hairs, 3, axis=1)
         al = ss(1.0, 0.35, d) * ss(1.0, 0.90, U) * ss(0.0, 0.10, U) * hairs
-        t.m[s.sl] = np.clip(al * (0.72 if f else 0.80), 0, 1)
-        t.a[s.sl] *= (0.55 + 0.25 * rng.random((64, 256)))[..., None]
+        t.m[s.sl] = np.clip(al * (0.95 if f else 0.90), 0, 1)
+        t.a[s.sl] *= (0.42 + 0.28 * rng.random((64, 256)))[..., None]
     return p
 
 
@@ -2478,53 +2634,89 @@ def _beard(B, name, shape, thick, soft=False, seed=3):
     mw, my, mz = B.mouth
     cz = B.chin_z
 
-    def zones(Pt):
+    def burns(a, Z):
+        """The sideburns, in front of the ears: their front edge carries on down from the
+        hairline (HAIRLINE), so beard and hair are one, and widens into the cheek."""
+        d = np.abs(wrap(a - FRONT))
+        h = (Z - eye[2]) / k
+        fore = np.interp(h, [-0.075, -0.055, -0.035, -0.018, 0.0, 0.015], [0.118, 0.140, 0.158, 0.170, 0.172, 0.168])
+        return ss(fore - 0.004, fore + 0.004, d) * ss(0.216, 0.208, d) * ss(0.014, 0.008, h) * ss(cz - 0.004, cz + 0.004, Z)
+
+    def zones(Pt, a):
         """How much beard at each point (0..1, soft-edged) and its height."""
         X, Z = np.abs(Pt[..., 0]), Pt[..., 2]
         nz = tip[2] - 0.011 * k                                   # under the nose
         ear = B.ear_x - 0.016
         lips = ss(1.0, 0.78, np.hypot(X / (mw + 0.002), (Z - mz) / (0.0095 * k)))
         u = np.clip(X / ear, 0, 1)
-        cheek = mz + 0.014 * k + u ** 3.0 * (eye[2] - 0.030 * k - mz)          # the top edge of a full beard
+        cheek = mz + 0.014 * k + u ** 3.0 * (eye[2] - 0.046 * k - mz)          # the top edge of a full beard
         full = ss(0.004, -0.004, Z - cheek) * ss(-0.005, 0.005, Z - (cz - 0.035))
-        side = ss(ear - 0.018, ear - 0.008, X) * ss(eye[2] + 0.010, eye[2], Z) * ss(cz - 0.004, cz + 0.004, Z)   # sideburns
-        full = np.maximum(full, side) * (1.0 - ss(0.019 * k, 0.012 * k, X) * ss(nz - 0.001, nz + 0.003, Z))     # (not up the nose)
+        full = np.maximum(full * ss(0.216, 0.208, np.abs(wrap(a - FRONT))), burns(a, Z)) * (1.0 - ss(0.019 * k, 0.012 * k, X) * ss(nz - 0.001, nz + 0.003, Z))     # (not up the nose)
         um = X / (mw + 0.012)
         lo = mz + 0.006 * k
         zc = (lo + nz) / 2 - 0.014 * k * um ** 2                  # drooping to the corners of the mouth
-        stache = ss(1.0, 0.65, np.abs(Z - zc) / ((nz - lo) * 0.60 * (1.0 - 0.40 * um ** 2))) * ss(1.0, 0.85, um)
+        stache = ss(1.0, 0.65, np.abs(Z - zc) / ((nz - lo) * 0.76 * (1.0 - 0.34 * um ** 2))) * ss(1.0, 0.85, um)
         top, bot = mz - 0.010 * k, cz - 0.022
-        chin = ss(1.0, 0.75, np.hypot(X / (mw + 0.008), (Z - (top + bot) / 2) / ((top - bot) / 2)))
-        bars = ss(1.0, 0.6, np.abs(X - mw - 0.0045) / 0.0075) * ss(bot + 0.01, top - 0.004, Z) * ss(mz + 0.010 * k, mz + 0.002 * k, Z)
+        chin = ss(1.0, 0.75, np.hypot(X / (mw + 0.006), (Z - (top + bot) / 2) / ((top - bot) / 2)))
+        chin = chin * ss(0.100, 0.085, np.abs(wrap(a - FRONT)))      # (no tufts round along the jaw)
+        bars_in = 0.0 if B.old else 0.006 * ss(mz, cz, Z)
+        bars = ss(1.0, 0.6, np.abs(X - mw - 0.0045 + bars_in) / 0.0075) * ss(bot + 0.01, top - 0.004, Z) * ss(mz + 0.010 * k, mz + 0.002 * k, Z)
         # a horseshoe: a bushy moustache hanging over the upper lip, and a bar down each side to the jaw
         zb_ = (mz + nz) / 2 + 0.0012 * k - 0.006 * k * um ** 2
         bush = ss(1.0, 0.72, np.abs(Z - zb_) / ((nz - mz) * 0.62)) * ss(mw + 0.017, mw + 0.013, X)
-        legs = ss(1.0, 0.72, np.abs(X - mw - 0.0035 - 0.003 * ss(mz, cz, Z)) / 0.0092) * ss(cz - 0.008, cz + 0.002, Z) * ss(mz + 0.010 * k, mz + 0.002 * k, Z)
+        legs = ss(1.0, 0.72, np.abs(X - mw - 0.0035 - 0.003 * ss(mz, cz, Z) + bars_in) / 0.0092) * ss(cz - 0.008, cz + 0.002, Z) * ss(mz + 0.010 * k, mz + 0.002 * k, Z)
+        if shape == "full":                                       # its moustache fills in from the nose down over the upper lip
+            over = ss(mw + 0.016, mw + 0.010, X) * ss(0.0045 * k, 0.0015 * k, Z - nz + 0.012 * k * ss(0.5 * mw, mw + 0.012, X)) * ss(mz - 0.002 * k, mz + 0.001 * k, Z)
+            return np.maximum(full * (1.0 - lips), over) * (1.0 - lips * ss(mz + 0.0025 * k, mz - 0.0005 * k, Z)), Z
         if shape == "horseshoe":
             return np.maximum(bush, legs) * (1.0 - lips * ss(mz + 0.004 * k, mz, Z)), Z
         return {"full": full, "stubble": full, "moustache": stache,
                 "goatee": np.maximum(np.maximum(stache, chin), bars)}[shape] * (1.0 - lips), Z
 
     P0 = H.pt(AA, LL, 0.0)
-    cover, Zg = zones(P0)
+    cover, Zg = zones(P0, AA)
     cover = blur2(cover, 1.0)
     low = ss(mz + 0.012 * k, cz, Zg)                               # fuller toward the chin
     if shape == "horseshoe":
         low = np.full_like(low, 0.75)
     m = 0.0009 if soft else 0.0015 + thick * cover * (0.45 + 0.55 * low)
+    if shape == "full":                                            # thin at its edges, and at the top as close as the hair it goes in under
+        up = ss(eye[2] - 0.002 * k, eye[2] - 0.050 * k, Zg)
+        m = 0.0010 + (0.0008 + thick * blur2(cover, 2.2) ** 1.5 * (0.30 + 0.70 * low)) * up
+        lip = ss(mw + 0.018, mw + 0.006, np.abs(P0[..., 0])) * gs(Zg, mz + 0.006 * k, 0.007 * k)
+        m = np.maximum(m, 0.0075 * lip * ss(0.05, 0.45, cover))   # (the lip stands out: the moustache has to stand clear of it)
     p.sheet(H.pt(AA, LL, m), s.uv((AA - a0) / (a1 - a0), LL), HEAD_W)
+    if shape == "full":
+        # Seen from the middle of the head the nose hides the lip right under it, so the
+        # sheet has a gap there. This patch, laid on from the front, fills it. It is
+        # coloured with the solid hair of the chin below, and its sides go in under the sheet.
+        half, nz = 0.0150 * k, tip[2] - 0.011 * k
+        X, V = np.meshgrid(np.linspace(-half, half, 13), np.linspace(0.0, 1.0, 9))
+        Z = mz + 0.0022 * k + V * (nz + 0.0030 * k - mz - 0.0022 * k)
+        # how far out the lip stands in each column, as one smooth curve that clears all of it
+        # (sampled between the gap of the mouth and the underside of the nose)
+        out = np.array([min(H.front(x, mz + h * (nz - mz))[0][1] for h in (0.25, 0.35, 0.45, 0.55, 0.65)) for x in X[0]])
+        curve = np.polyval(np.polyfit(X[0], out, 2), X[0])
+        curve = curve - max(float((curve - out).max()), 0.0)
+        Y = curve[None, :] - (0.0020 + 0.0030 * ss(1.0, 0.45, np.abs(X) / half)) * k * ss(1.25, 0.55, V)
+        l0, l1 = (float(H.at_height(FRONT, z)) for z in (cz + 0.004 * k, mz - 0.016 * k))
+        a = FRONT + X / (TAU * 0.095 * k)
+        p.sheet(np.stack([X, Y, Z], axis=-1), s.uv((a - a0) / (a1 - a0), l0 + (l1 - l0) * V), HEAD_W)
     if fresh:
         Pt = H.pt(a0 + s.A * (a1 - a0), s.C, 0.0)
-        cov, _ = zones(Pt)
+        cov, Zt = zones(Pt, a0 + s.A * (a1 - a0))
         rng = np.random.default_rng(seed)
         if soft:
-            cov = blur2(cov, 5.0)
+            cov = blur2(cov, 5.0) * ss(eye[2] + 0.004 * k, eye[2] - 0.045 * k, Zt)     # (fading out up the sideburns)
             grain = rng.random(cov.shape)
             t.m[s.sl] = np.clip(cov * (0.05 + 0.34 * grain ** 2.2), 0.0, 1.0)
             t.a[s.sl] *= (0.50 + 0.20 * rng.random((n, n)))[..., None]
         else:
             wisp = blur2(rng.random((n, n)), 1.2) - 0.5           # hairs end raggedly
             edge = blur2(cov, 2.0) + wisp * 0.9
+            if shape == "full":                                    # clipped shorter toward the top: skin shows between the hairs
+                short = ss(eye[2] - 0.034 * k, eye[2] + 0.012 * k, Zt)
+                edge = edge - short * (0.10 + 0.9 * blur2(rng.random((n, n)), 0.8))
             t.m[s.sl] = ss(0.40, 0.50, edge) * FIXED
             strands(s, seed, 0.66, 1.16)
             s.shade(1.0 - 0.25 * ss(0.75, 0.45, blur2(cov, 6.0)))
@@ -2855,21 +3047,40 @@ def save_joints(key, B):
 
 
 def eye_texture(src, dst):
-    """MakeHuman's eye, repainted simply for the game's painted look."""
+    """The eye: a drawn iris (fibres, a lighter ring round the pupil, a dark rim, the lid's
+    shadow across the top) in a grey the game tints (alpha 0.6), in an off-white that
+    dulls and reddens toward the corners. Laid out as MakeHuman's own, two eyes to the sheet."""
     img = bpy.data.images.load(src, check_existing=False)
     w, h = img.size
-    px = np.empty(w * h * 4, dtype=np.float32)
-    img.pixels.foreach_get(px)
-    px = px.reshape(h, w, 4)
-    rgb = px[..., :3]
-    lum = rgb.mean(axis=2)
-    sat = rgb.max(axis=2) - rgb.min(axis=2)
-    iris = blur2(((lum < 0.45) | (sat > 0.30)).astype(np.float64), 3.0)[..., None]      # painted simply: a dark eye in a plain white
-    rgb[:] = np.array([0.17, 0.11, 0.08]) * iris + np.array([0.92, 0.86, 0.78]) * (1 - iris)
-    rgb[:h // 5, w * 4 // 5:] = (0.92, 0.86, 0.78)                       # (the corner patch the eye's rim uses)
-    px[..., 3] = 1.0
+    X, Y = np.meshgrid(np.arange(w) + 0.5, np.arange(h) + 0.5)
+    rgb, al = np.ones((h, w, 3)) * np.array([0.62, 0.52, 0.47]), np.ones((h, w))
+    rng = np.random.default_rng(8)
+    for cx, cy in ((722.0, h - 304.0), (297.0, h - 726.0)):
+        dx, dy = X - cx, Y - cy
+        r, an = np.hypot(dx, dy), (np.arctan2(dy, dx) / TAU) % 1.0
+        on = r < 292.0
+        white = np.array([0.84, 0.81, 0.77])[None, None] * (1.0 - 0.30 * ss(150.0, 285.0, r) - 0.16 * ss(20.0, 170.0, dy))[..., None]
+        white = white * (1 - 0.5 * ss(170.0, 285.0, r)[..., None]) + np.array([0.70, 0.42, 0.37]) * 0.5 * ss(170.0, 285.0, r)[..., None]
+        R = 138.0
+        u = r / R
+        fib = np.zeros_like(r)
+        for m, amp, inner in ((512, 0.55, 0.0), (190, 0.45, 0.3)):
+            line = blur1(rng.random((1, m)), 0.8, 1, loop=True)[0]
+            line = (line - line.mean()) / line.std()
+            fib += amp * np.interp((an * m + 3.0 * np.sin(u * 5.0) * inner) % m, np.arange(m + 1), np.append(line, line[0]))
+        iris = 0.62 + 0.13 * fib * ss(0.32, 0.55, u)
+        iris += 0.30 * gs(u, 0.47, 0.08)                                    # the ring round the pupil
+        iris *= 1.0 - 0.72 * ss(0.78, 0.98, u)                              # the dark rim
+        iris *= 1.0 - 0.42 * ss(-0.1, 0.75, dy / R) + 0.0                   # under the upper lid
+        iris *= 1.0 + 0.45 * gs(np.hypot(dx - 0.18 * R, dy + 0.52 * R) / R, 0.0, 0.34)      # light gathers low down
+        iris *= 1.0 - 0.97 * ss(0.37, 0.32, u)                              # the pupil
+        k = ss(1.02, 0.97, u)[..., None]
+        out = white * (1 - k) + np.clip(iris, 0.015, 1.0)[..., None] * k
+        rgb[on] = out[on]
+        al = np.where(on & (u < 1.0), 0.6, al)
     out = bpy.data.images.new("eyes", w, h, alpha=True)
-    out.pixels.foreach_set(px.ravel())
+    out.alpha_mode = "CHANNEL_PACKED"
+    out.pixels.foreach_set(np.concatenate([np.clip(rgb, 0, 1), al[..., None]], -1).astype(np.float32).ravel())
     out.filepath_raw = dst
     out.file_format = "PNG"
     out.save()

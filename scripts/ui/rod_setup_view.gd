@@ -249,9 +249,9 @@ func _hook() -> MeshInstance3D:
 	return mi
 
 
-## Deeper means more line under the bobber (0.5 .. 6 m, squeezed to fit).
+## Deeper means more line under the bobber (0.5 .. 6 m, squeezed to fit; deeper looks the same).
 func _bobber_y() -> float:
-	return LURE_Y + lerpf(0.055, 0.25, (GameState.bobber_depth_m - 0.5) / 5.5)
+	return LURE_Y + lerpf(0.055, 0.25, clampf((GameState.bobber_depth_m - 0.5) / 5.5, 0.0, 1.0))
 
 
 # ------------------------------------------------------------ every frame

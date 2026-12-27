@@ -41,6 +41,7 @@ var start_distance_m := 12.0
 ## Where the fish is landed (metres from the angler): the water's edge when fishing
 ## from the bank, 0 in a boat.
 var land_m := 0.0
+var under_ice := false         # no jumping
 var stamina := 1.0
 var tension_lb := 0.0
 var mode: Mode = Mode.PULL
@@ -281,7 +282,7 @@ func _pick_mode() -> String:
 		Mode.PULL: 0.8,
 		Mode.RUN: run_chance * (0.5 + stamina) * 1.2,
 		Mode.SHAKE: headshake * 0.8,
-		Mode.JUMP: jump_chance * stamina if distance_m - land_m > 2.0 else 0.0,
+		Mode.JUMP: jump_chance * stamina if distance_m - land_m > 2.0 and not under_ice else 0.0,
 		Mode.DIVE: dive * 0.9,
 		Mode.CHARGE: (run_chance + 0.2) * 0.45 * stamina if distance_m - land_m > 3.0 else 0.0,
 	}

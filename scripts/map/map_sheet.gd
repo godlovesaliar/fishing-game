@@ -114,6 +114,8 @@ func _land_color(c: String, rng: RandomNumberGenerator) -> Color:
 			col = Color(0.56, 0.57, 0.39)    # bog and shrub fen
 		"s", "@", "K":
 			col = Color(0.8, 0.72, 0.55)
+		"m":
+			col = Color(0.62, 0.55, 0.43)    # lakebed
 		"p":
 			col = Color(0.66, 0.6, 0.45)
 		"=", "Z", "R":

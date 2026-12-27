@@ -61,7 +61,27 @@ def _old(age=1.0, **more):
     return r
 
 
-HEAD = {"m": _head("m"), "f": _head("f")}
+def _young(sex, both={}, age=0.0, mix=(0.0, 0.0), **more):
+    """age: how far toward MakeHuman's old head (0 is about 25)."""
+    g = "male" if sex == "m" else "female"
+    r = _head(sex, *mix)
+    r["caucasian-%s-young" % g] -= age
+    if age:
+        r["caucasian-%s-old" % g] = age
+    r.update(_both(**both))
+    r.update({k.replace("_", "-"): x for k, x in more.items()})
+    return r
+
+
+HEAD = {
+    "m": _young("m", {"eye_bag_decr": 0.3}, chin_prominent_incr=0.2),
+    # Booker, 2026-12-26: gaunt and strange, then twice like a child, with too much cheekbone and
+    # chin. This one starts over from MakeHuman's own woman with little done to her: an oval
+    # face, soft cheekbones, a small chin, a few years on her.
+    "f": _young("f", {"cheek_bones_decr": 0.5, "eye_corner2_up": 0.3}, age=0.20, mix=(0.10, 0.05),
+                head_oval=0.5, head_scale_horiz_incr=-0.6, chin_prominent_decr=0.4, chin_width_decr=0.3, nose_hump_decr=0.5, nose_scale_horiz_decr=0.3,
+                mouth_lowerlip_volume_incr=0.4, mouth_upperlip_volume_incr=0.25, mouth_angles_up=0.6, eyebrows_trans_down=0.1),
+}
 # The bait shop owners, each with a face of their own (AnglerLook "face").
 OWNERS = {
     "bruce": _old(nose_scale_horiz_incr=0.5, nose_width3_incr=0.5, head_square=0.4, both_cheek_volume_incr=0.15, chin_width_incr=0.4),
@@ -141,8 +161,39 @@ class Base:
             self._targets[name] = d
         return self._targets[name]
 
-    def shaped(self, recipe, face=None):
-        """The mesh with a body's targets on it, and `face`'s on the head alone."""
+    def mirror(self):
+        """Each vertex's opposite number across the middle of the body. Where several lie on
+        one spot (the closed lips), the one whose neighbours are opposite this one's."""
+        if not hasattr(self, "_mirror"):
+            near = [set() for _ in self.v]
+            for f in self.f:
+                for i in range(len(f)):
+                    near[f[i]].add(f[i - 1])
+                    near[f[i - 1]].add(f[i])
+            cell = 5e-4
+            grid = {}
+            for i, p in enumerate(self.v):
+                grid.setdefault(tuple(np.floor(p / cell).astype(int)), []).append(i)
+            picks = []
+            for i, p in enumerate(self.v):
+                q = p * np.array([-1.0, 1.0, 1.0])
+                c = np.floor(q / cell).astype(int)
+                them = [j for dx in (-1, 0, 1) for dy in (-1, 0, 1) for dz in (-1, 0, 1) for j in grid.get((c[0] + dx, c[1] + dy, c[2] + dz), ())]
+                them = [j for j in them if len(near[j]) == len(near[i])] or them or [int(np.argmin(((self.v - q) ** 2).sum(1)))]
+                them.sort(key=lambda j: ((self.v[j] - q) ** 2).sum())
+                picks.append(them)
+            out = np.array([c[0] for c in picks])
+            loose = [i for i, c in enumerate(picks) if len(c) > 1]
+            for _ in range(12):
+                for i in loose:
+                    want = {int(out[n]) for n in near[i]}
+                    out[i] = max(picks[i], key=lambda j: len(want & near[j]))
+            self._mirror = out
+        return self._mirror
+
+    def shaped(self, recipe, face=None, even=False):
+        """The mesh with a body's targets on it, and `face`'s on the head alone. even: both
+        halves of the face alike (MakeHuman's come from scans, one eye lower than the other)."""
         v = self.v.copy()
         for name, k in recipe.items():
             v += self.target(name) * k
@@ -150,6 +201,8 @@ class Base:
             on = self.head_mask()[:, None]
             for name, k in face.items():
                 v += self.target(name) * k * on
+            if even:
+                v += (0.5 * (v + v[self.mirror()] * np.array([-1.0, 1.0, 1.0])) - v) * on
         return v
 
     def head_mask(self):
@@ -255,6 +308,7 @@ def fit(base, v, rest, sex="m"):
     arm = 0.5 * (J[P + "LeftArm"] + J[P + "RightArm"])
     s = (Y[P + "LeftArm"][2] - Y[P + "Hips"][2]) / (arm[2] - J[P + "Hips"][2])
     move = Y[P + "Hips"] - J[P + "Hips"] * s
+    move[0] = 0.0                                    # (the rig's hips sit off to one side: going by them put every face 4 mm off its own middle)
     v = v * s + move
     J = {b: h * s + move for b, h in J.items()}
     S, J2, Rb, To = {}, {}, {}, {}

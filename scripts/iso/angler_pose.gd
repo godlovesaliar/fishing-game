@@ -357,6 +357,8 @@ func _process_modification_with_delta(dt: float) -> void:
 			_net(sk)
 		elif chore in ["fist", "shoo", "what"]:
 			_gesture(sk)
+		elif chore == "crank":
+			_crank(sk)
 		else:
 			_pickup(sk)
 
@@ -567,6 +569,41 @@ func _net(sk: Skeleton3D) -> void:
 		var cur := sk.get_bone_global_pose(_bone(hand + "Hand"))
 		var sh := shl if hand == "Left" else shr
 		_reach(sk, hand + "Arm", hand + "ForeArm", hand + "Hand", cur.interpolate_with(target, w), sh + Vector3(0.4 * s, -0.5, -0.2))
+		_curl(sk, hand, w)
+
+
+## Cranking the hand auger (StoryProps.auger stands it at CRANK_AT and turns it with
+## `crank_angle`): the left hand leans on the knob on top, the right winds the crank round.
+const CRANK_AT := Vector3(0.0, 0.0, 0.50)   # where it stands, in skeleton space
+const CRANK_TALL := 1.2         # its height there (ItemView.auger_model is a unit tall)
+const CRANK_SINK := 0.26        # how far it goes down through the ice
+const CRANK_TURNS := 1.5        # a second
+
+func crank_angle() -> float:
+	return chore_t * TAU * CRANK_TURNS
+
+
+func crank_sink() -> float:
+	return CRANK_SINK * smoothstep(0.05, 0.95, chore_t / maxf(0.01, chore_len))
+
+
+func _crank(sk: Skeleton3D) -> void:
+	var w := _chore_w(0.25)
+	var a := crank_angle()
+	var sink := crank_sink()
+	_squat(sk, (0.25 + 0.5 * sink) * w)
+	for b in ["Spine", "Spine1", "Spine2"]:
+		_rot_global(sk, b, Vector3.RIGHT, (0.12 + 0.02 * sin(a)) * w)
+		_rot_global(sk, b, Vector3.UP, 0.05 * cos(a) * w)
+	_rot_global(sk, "Head", Vector3.RIGHT, 0.2 * w)
+	var top := CRANK_AT + Vector3(0, CRANK_TALL * 0.97 - sink, 0)
+	var knob := CRANK_AT + Vector3(cos(a) * 0.2 * CRANK_TALL, 0.79 * CRANK_TALL - sink, sin(a) * 0.2 * CRANK_TALL)
+	for hand in ["Left", "Right"]:
+		var s := 1.0 if hand == "Left" else -1.0
+		var target := _on_shaft(sk, hand, top if hand == "Left" else knob, Vector3.UP)
+		var cur := sk.get_bone_global_pose(_bone(hand + "Hand"))
+		var sh := sk.get_bone_global_pose(_bone(hand + "Arm")).origin
+		_reach(sk, hand + "Arm", hand + "ForeArm", hand + "Hand", cur.interpolate_with(target, w), sh + Vector3(0.5 * s, -0.4, -0.2))
 		_curl(sk, hand, w)
 
 

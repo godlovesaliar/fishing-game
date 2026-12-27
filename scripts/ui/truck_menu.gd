@@ -10,6 +10,7 @@ signal unload
 signal get_in
 
 const DRIVE_MIN := 35.0   # Turner to the 'Gwam, about 20 miles of Route 6
+const FAR_MIN := 180.0    # Turner to Onota, about 170 miles, most of it the Mass Pike
 
 ## Can the canoe come out here? (it's in the bed, and today's boat here isn't a rental)
 static func can_unload() -> bool:

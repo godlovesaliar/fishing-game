@@ -353,6 +353,61 @@ def weedless_spoon(p, S):
     tube(p, [(0.18, 0, 0.02), (0.0, 0, 0.12), (-0.2, 0, 0.19)], 0.005, steel, n=4)
 
 
+@item("lures", "casting_spoon")
+def casting_spoon(p, S):
+    """Red and white, the pike lure: a fat dished teardrop with a wavy stripe and a treble."""
+    bl = S.strip(0, 0, 32, 48)
+    v0 = len(p.v)
+    rings = []
+    for i in range(11):
+        t = i / 10.0
+        w = 0.135 * (math.sin(math.pi * t) ** 0.62) * (0.72 + 0.62 * (1 - t)) + 0.003
+        rings.append((-0.34 + 0.68 * t, w, 0.009, 0.050 * math.sin(math.pi * t)))
+    xl(p, rings, bl, n=10)
+    xform(p, v0, rot("X", 90))
+    bl.fill((0.80, 0.10, 0.09))
+    reg, A, C = grid(bl)
+    wave = np.abs(((A * 2.0) % 1.0) - 0.5 + 0.09 * np.sin(C * 16.0))
+    blend(reg, (0.95, 0.94, 0.90), (wave < 0.13).astype(float))          # the white stripe down each face
+    steel = S.cs(STEEL)
+    tube(p, [(0.34, 0, 0.0), (0.38, 0.025, 0.0), (0.42, 0, 0.0), (0.38, -0.025, 0.0), (0.34, 0, 0.0)], 0.007, steel, n=4, ref=Z)
+    tube(p, [(-0.34, 0, 0.0), (-0.37, 0.022, 0.0), (-0.40, 0, 0.0), (-0.37, -0.022, 0.0), (-0.34, 0, 0.0)], 0.007, steel, n=4, ref=Z)
+    treble(p, (-0.40, 0, 0), 0.13, steel)
+
+
+@item("lures", "bucktail_spinner")
+def bucktail_spinner(p, S):
+    """The inline spinner grown up: one big gold blade over a full skirt of dyed hair."""
+    steel, red = S.cs(STEEL), S.cs((0.80, 0.14, 0.10))
+    tube(p, [(0.48, 0, 0), (-0.40, 0, 0)], 0.008, steel, n=4)
+    tube(p, [(0.48, 0, 0), (0.505, 0, 0.025), (0.53, 0, 0), (0.505, 0, -0.025), (0.48, 0, 0)], 0.007, steel, n=4)
+    body = xl(p, [(0.10, 0.012, 0.012), (0.07, 0.035, 0.035), (-0.02, 0.04, 0.04), (-0.05, 0.02, 0.02)], S.strip(0, 0, 32, 24))
+    body.fill(BRASS)
+    ball(p, (0.13, 0, 0), 0.026, red)
+    bl = S.strip(32, 0, 32, 32)
+    v0 = blade(p, 0.32, 0.19, bl)
+    bl.fill(GOLD)
+    bl.shade(lambda A, C: 0.80 + 0.32 * np.cos(C * 50.0) ** 2)
+    xform(p, v0, rot("Y", -26), (0.24, 0, 0.10))
+    hair = S.strip(0, 24, 32, 32)
+    for r0, r1, end in ((0.030, 0.105, -0.56), (0.022, 0.070, -0.62)):     # two loose layers
+        xl(p, [(-0.03, r0, r0), (-0.14, r1 * 0.80, r1 * 0.75), (-0.34, r1, r1 * 0.90), (end, r1 * 0.55, r1 * 0.45)], hair, caps=(False, False))
+    hair.fill((0.10, 0.09, 0.09))
+    hair.fill((0.92, 0.66, 0.12), 0.0, 1.0, -0.56, -0.30)
+    streaks(hair, 0.4)
+    treble(p, (-0.40, 0, 0), 0.12, steel)
+
+
+@item("lures", "trout_dough")
+def trout_dough(p, S):
+    """A pinch of bright dough moulded round a small hook."""
+    st = xl(p, [(0.20, 0.02, 0.02), (0.15, 0.10, 0.09), (0.02, 0.15, 0.135), (-0.12, 0.13, 0.125), (-0.21, 0.05, 0.05)], S.strip(0, 0, 32, 32), n=9)
+    st.fill((0.95, 0.52, 0.18))
+    flakes(st, (0.98, 0.86, 0.30), 46)
+    flakes(st, (0.92, 0.94, 0.96), 18, 2)                                 # glitter
+    hook(p, (0.27, 0, 0.0), 0.30, S.cs(STEEL), roll=0)
+
+
 @item("lures", "spinnerbait")
 def spinnerbait(p, S):
     steel = S.cs(STEEL)
@@ -638,6 +693,18 @@ def depth_finder(p, S):
         p.box((0, s * 0.16, 0.10), (0.04, 0.015, 0.2), {}, uv=grey.uv(0.5, 0.5))
         ball(p, (0, s * 0.175, 0.19), 0.025, dark)
     p.box((0, 0, 0.05), (0.05, 0.32, 0.015), {}, uv=grey.uv(0.5, 0.5))
+
+
+@item("gear", "heavy_leader")
+def heavy_leader(p, S):
+    """A straight length of thick coated wire, a big swivel at one end and a snap at the other."""
+    wire, steel = S.cs((0.16, 0.15, 0.13)), S.cs(STEEL)
+    tube(p, [(-0.40, 0, 0), (-0.13, 0, 0.012), (0.13, 0, -0.012), (0.40, 0, 0)], 0.012, wire, n=5)
+    for x, d in ((-0.40, -1.0), (0.40, 1.0)):
+        tube(p, [(x - d * 0.05, 0, 0), (x + d * 0.02, 0, 0)], 0.022, S.cs(BRASS), n=6)              # crimped sleeve
+        tube(p, [(x + d * 0.02, 0, 0), (x + d * 0.04, 0, 0), (x + d * 0.09, 0, 0), (x + d * 0.11, 0, 0)], [0.012, 0.028, 0.028, 0.012], steel, n=7)
+        loop = [(x + d * (0.155 + 0.045 * math.cos(t)), 0, 0.032 * math.sin(t)) for t in np.linspace(math.pi, 3 * math.pi, 10)]
+        tube(p, loop, 0.008, steel, n=4)
 
 
 @item("gear", "wire_leader")

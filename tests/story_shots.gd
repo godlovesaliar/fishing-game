@@ -97,10 +97,10 @@ func _run() -> void:
 		shop._talk_input(ev)
 		await _wait(0.3)
 	check(gs.has_rod() and gs.equipped_rod == &"princess_rod", "the shopkeeper gives you the princess rod")
-	check(story.goal_done("bait_shop") and story.goal_open("first_fish") and story.goal_open("camp"), "goals move on")
+	check(story.goal_done("bait_shop") and story.goal_open("first_fish"), "goals move on")
 	await _wait(0.5)
 	await _shot("6_shop_choices")
-	shop._choice = 1
+	shop._open_sub(shop.ASK)
 	shop._talk_input(ev)
 	await _wait(0.4)
 	await _shot("6_shop_ask")

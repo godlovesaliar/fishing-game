@@ -9,10 +9,14 @@ const TILE_METERS := 2.5   # horizontal meters per tile, for the side view
 # Atlas column of each tile in assets/art/tiles.png (see gen_placeholder_art.py)
 enum Atlas { W1, W2, W3, W4, GRASS, SAND, PATH, DOCK, RAMP, TREE, WALL, ROOF, DOOR, FLOWERS, WEEDS, LILY, ROCKS, LOG }
 
-const DEPTH_M := {"1": 1.0, "h": 1.8, "2": 2.8, "3": 5.0, "4": 7.5}
-const DEPTH_ATLAS := {"1": Atlas.W1, "h": Atlas.W2, "2": Atlas.W2, "3": Atlas.W3, "4": Atlas.W4}
+const DEPTH_M := {"1": 1.0, "h": 1.8, "2": 2.8, "3": 5.0, "4": 7.5,
+		"5": 10.5, "6": 15.0, "7": 20.0}   # (Onota's basin: 30-40, 40-55 and 55-72 ft)
+## As deep as the overhead water, its bed and the paper map are drawn: below this it only
+## gets deeper in the side view.
+const DRAWN_M := 7.5
+const DEPTH_ATLAS := {"1": Atlas.W1, "h": Atlas.W2, "2": Atlas.W2, "3": Atlas.W3, "4": Atlas.W4, "5": Atlas.W4, "6": Atlas.W4, "7": Atlas.W4}
 const WATER_CHARS := {
-	"1": ["1", ""], "2": ["2", ""], "3": ["3", ""], "4": ["4", ""],
+	"1": ["1", ""], "2": ["2", ""], "3": ["3", ""], "4": ["4", ""], "5": ["5", ""], "6": ["6", ""], "7": ["7", ""],
 	"w": ["2", "weeds"], "l": ["1", "lily"], "r": ["2", "rock"], "k": ["3", "rock"],
 	"o": ["2", "wood"], "q": ["1", "wood"], "B": ["1", ""],
 	# shallow-pond extras (Turner Pond): 1.8 m flats, shallow weeds, stumps, the road culvert
@@ -24,14 +28,28 @@ const LAND_ATLAS := {
 	".": Atlas.GRASS, ",": Atlas.FLOWERS, "T": Atlas.TREE, "s": Atlas.SAND, "p": Atlas.PATH,
 	"R": Atlas.RAMP, "H": Atlas.ROOF, "W": Atlas.WALL, "O": Atlas.DOOR, "D": Atlas.DOCK, "@": Atlas.SAND,
 	"=": Atlas.RAMP, "C": Atlas.TREE, "M": Atlas.FLOWERS, "Z": Atlas.RAMP, "K": Atlas.SAND,
-	"^": Atlas.GRASS, "u": Atlas.GRASS, "X": Atlas.WALL,
+	"^": Atlas.GRASS, "u": Atlas.GRASS, "X": Atlas.WALL, "m": Atlas.SAND,
 }
 const COVER_ATLAS := {"weeds": Atlas.WEEDS, "lily": Atlas.LILY, "rock": Atlas.ROCKS, "wood": Atlas.LOG}
 const BLOCKING := "HWX"     # only buildings stop you on foot
 ## Walking speed through rough ground: woods, cedar swamp, bog.
-const WALK_MULT := {"T": 0.55, "C": 0.4, "M": 0.45}
+const WALK_MULT := {"T": 0.55, "C": 0.4, "M": 0.45, "m": 0.7}
+## The lake let down about 3 ft (Onota's drawdown, Story.lake_state): each tile's water a
+## step shallower. "m" is bare lakebed.
+const LOWERED := {"1": "m", "v": "m", "l": "m", "q": "m", "h": "1", "g": "v", "x": "q", "2": "h", "w": "g", "o": "x"}
+const LOWER_REACH := 4         # tiles from deeper water the shallows dry out (brooks keep running)
+const KEEP_WET := "RDBU"       # the water by a ramp, a dock or a culvert is left alone
+const NORTH_ROW := 118         # Onota's north basin ends at the old road
+const THINNED := {"v": "1", "g": "h", "w": "2"}
+const THIN_SHARE := 60         # percent of its weeds gone after a drawdown
+const OLD_ROAD := [[[113.0, 113.5], [120.0, 114.4], [128.0, 115.5], [138.0, 117.0]],
+		[[145.0, 117.0], [152.0, 117.0], [160.0, 117.6], [167.0, 118.4], [173.3, 119.5]]]
 const WALK_OVER_WATER := "UF"  # culvert road and plank footbridge: walkable, and boats pass under
 
+const ICE_H := 0.05            # how high the ice stands over the water, as drawn
+var frozen := false            # the whole lake's iced over: you walk on it (Story.lake_ice)
+var solid := {}                # tiles something stands on (Wayne's ice shack): Vector2i -> true
+var state := ""                # "" as drawn | "down" (let down 3 ft) | "thin" (full again, fewer weeds)
 var width := 0
 var height := 0
 var chars: Array[String] = []          # row strings
@@ -65,7 +83,9 @@ const BED_SCALE := 0.2       # as IsoWorld draws a metre of depth (only used bef
 const ON_ROAD := 100000       # path_at() on a road
 
 
-func load_from(path: String) -> void:
+func load_from(path: String, p_state := "", p_frozen := false) -> void:
+	state = p_state
+	frozen = p_frozen
 	var text := FileAccess.get_file_as_string(path)
 	for raw in text.split("\n"):
 		var row := raw.strip_edges(false, true)
@@ -93,6 +113,10 @@ func load_from(path: String) -> void:
 	height = chars.size()
 	for r in chars:
 		width = maxi(width, r.length())
+	if state == "down":
+		_let_down()
+	elif state == "thin":
+		_thin_weeds()
 	depth.resize(width * height)
 	cover.resize(width * height)
 	for y in height:
@@ -115,6 +139,59 @@ func load_from(path: String) -> void:
 			elif c == "O":
 				shop_door = Vector2i(x, y)
 	_index_paths()
+
+
+## The lake 3 ft down: everything a step shallower, the shallows bare, the old road out of
+## the water. The brooks and the water off the ramps and docks stay as they are.
+func _let_down() -> void:
+	var from := chars.duplicate()
+	var near := PackedInt32Array()   # tiles to water deeper than the shallows, up to LOWER_REACH
+	near.resize(width * height)
+	near.fill(LOWER_REACH + 1)
+	var edge: Array[Vector2i] = []
+	for y in height:
+		for x in width:
+			var c := char_at(Vector2i(x, y))
+			if WATER_CHARS.has(c) and String(WATER_CHARS[c][0]) != "1":
+				near[y * width + x] = 0
+				edge.append(Vector2i(x, y))
+	for step in range(1, LOWER_REACH + 1):
+		var next: Array[Vector2i] = []
+		for t in edge:
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var n: Vector2i = t + d
+				if in_bounds(n) and near[n.y * width + n.x] > step and is_water(n):
+					near[n.y * width + n.x] = step
+					next.append(n)
+		edge = next
+	for y in height:
+		var row: String = from[y]
+		for x in row.length():
+			if not LOWERED.has(row[x]) or near[y * width + x] > LOWER_REACH:
+				continue
+			var kept := false
+			if LOWERED[row[x]] == "m":
+				for dy in range(-2, 3):
+					for dx in range(-2, 3):
+						var ny := y + dy
+						if ny >= 0 and ny < height and x + dx >= 0 and x + dx < from[ny].length() and KEEP_WET.contains(from[ny][x + dx]):
+							kept = true
+			if not kept:
+				chars[y][x] = LOWERED[row[x]]
+	for side in OLD_ROAD:
+		var pts := PackedVector2Array()
+		for p in side:
+			pts.append(Vector2(p[0], p[1]))
+		lines.append({"kind": "dirt", "width": 1.6, "points": pts})
+
+
+## Full again after a drawdown: the cold and the dry have killed off most of the north
+## basin's weeds (the same ones every time).
+func _thin_weeds() -> void:
+	for y in mini(NORTH_ROW, height):
+		for x in chars[y].length():
+			if THINNED.has(chars[y][x]) and absi(hash(Vector2i(x / 2, y / 2))) % 100 < THIN_SHARE:
+				chars[y][x] = THINNED[chars[y][x]]
 
 
 func _parse_line(row: String) -> void:
@@ -209,6 +286,10 @@ func is_walkable(t: Vector2i) -> bool:
 	var c := char_at(t)
 	if WALK_OVER_WATER.contains(c):
 		return true
+	if solid.has(t):
+		return false
+	if frozen and WATER_CHARS.has(c):
+		return true
 	return not WATER_CHARS.has(c) and not BLOCKING.contains(c)
 
 
@@ -223,7 +304,7 @@ func is_walkable_at(p: Vector2) -> bool:
 func water_over(p: Vector2) -> float:
 	var t := to_tile(p)
 	var c := char_at(t)
-	if c == "D" or WALK_OVER_WATER.contains(c) or path_at(p / TILE) == ON_ROAD:
+	if frozen or c == "D" or WALK_OVER_WATER.contains(c) or path_at(p / TILE) == ON_ROAD:
 		return 0.0
 	if ground.is_valid():
 		return maxf(0.0, -float(ground.call(p.x / TILE, p.y / TILE)))
@@ -241,6 +322,11 @@ static func to_tile(p: Vector2) -> Vector2i:
 
 static func tile_center(t: Vector2i) -> Vector2:
 	return Vector2(t) * TILE + Vector2(TILE, TILE) * 0.5
+
+
+## Out on the ice at this point (map px)?
+func on_ice(p: Vector2) -> bool:
+	return frozen and is_water(to_tile(p)) and path_at(p / TILE) != ON_ROAD
 
 
 ## Smooth depth at a world point (bilinear between tile centers).

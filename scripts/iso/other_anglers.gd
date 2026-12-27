@@ -91,6 +91,14 @@ func build(world: IsoWorld) -> void:
 				shore.append([sp.pos, a[0] if a.size() > 0 else 0.0, "friendly" if _rng.randf() < 0.5 else "passive", false])
 	for s in shore:
 		_npc(s[2], s[0], s[1], false, s[3])
+	if w.map.frozen:   # (no boats: they walk out, and sit by a hole)
+		for i in boats:
+			var at := _launch + Vector2(-3.0 - 4.5 * i, 2.5 - 4.0 * (i % 2))
+			_npc(["passive", "friendly", "passive"][i % 3], at, _rng.randf() * TAU, false, false)
+		for n in npcs:
+			n.lure = _lure_spot(n)
+			n["ice"] = w.map.is_water(Vector2i((n.lure as Vector2).floor())) and w.map.on_ice(n.pos * LakeMap.TILE)
+		return
 	if boats > 0 and not holes.is_empty():
 		_build_paths()
 		var kinds := ["hostile", "passive", "friendly", "passive"]
@@ -321,6 +329,9 @@ func _fish(n: Dictionary, dt: float) -> void:
 					n.phase = "fight"
 					n.t = _rng.randf_range(FIGHT_RANGE.x, FIGHT_RANGE.y)
 					a.hookset()
+				elif w.map.frozen:   # (just a jig of the line)
+					a.twitch(Vector2.UP)
+					n.t = _rng.randf_range(WAIT_RANGE.x, WAIT_RANGE.y) * 0.5
 				else:
 					n.phase = "cast"
 					n.t = 0.0
@@ -340,7 +351,8 @@ func _fish(n: Dictionary, dt: float) -> void:
 				n.t = _rng.randf_range(WAIT_RANGE.x, WAIT_RANGE.y)
 		"fight":
 			# the fish comes in toward the boat, thrashing now and then
-			n.lure = (n.lure as Vector2).move_toward(n.pos, dt * 0.8)
+			if not w.map.frozen:
+				n.lure = (n.lure as Vector2).move_toward(n.pos, dt * 0.8)
 			a.fish_tick(dt, 0.8, 0.65, lure3, true, _rng.randf() < 0.3)
 			if n.t <= 0.0:
 				n.phase = "land"
@@ -352,7 +364,11 @@ func _fish(n: Dictionary, dt: float) -> void:
 					said.emit("%s: %s" % [n.name, _line(n.kind, "gloat")])
 					speak(n, "talk")
 		"land":
-			if n.t <= 0.0:
+			if n.t <= 0.0 and w.map.frozen:
+				n.phase = "wait"
+				n.t = _rng.randf_range(WAIT_RANGE.x, WAIT_RANGE.y)
+				a.set_fishing(true)
+			elif n.t <= 0.0:
 				n.phase = "cast"
 				n.t = 0.0
 				a.aim()
@@ -383,6 +399,8 @@ func _place(n: Dictionary, dt: float) -> void:
 
 ## Where a cast lands: out in front, on water.
 func _lure_spot(n: Dictionary) -> Vector2:
+	if w.map.frozen:
+		return n.pos + Vector2.from_angle(float(n.face)) * 0.7
 	for i in 8:
 		var ang := float(n.face) + (0.0 if i == 0 else _rng.randf_range(-1.0, 1.0))
 		var at: Vector2 = n.pos + Vector2.from_angle(ang) * _rng.randf_range(CAST_RANGE.x, CAST_RANGE.y)

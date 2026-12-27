@@ -19,7 +19,7 @@ var tint: CanvasModulate
 
 func setup(data: MapData) -> void:
 	map_data = data
-	map.load_from(data.layout_path)
+	map.load_from(data.layout_path, Story.lake_state(data.id), Story.lake_ice(data.id))
 	var ts := LakeMap.make_tileset(load("res://assets/art/tiles.png"))
 	base_layer = TileMapLayer.new()
 	cover_layer = TileMapLayer.new()

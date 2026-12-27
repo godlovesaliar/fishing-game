@@ -56,6 +56,7 @@ const RADIO_DIR := "res://assets/audio/music/radio/"
 const RADIO := {
 	&"turner_pond": "bruce",
 	&"agawam_mill_pond": "harry",
+	&"onota_lake": "wayne",
 	&"long_pond": "harry",   # stand-in: Ralph's own song isn't written yet
 }
 const RADIO_LEVEL := 0.4

@@ -27,7 +27,7 @@ func spawn() -> void:
 	if pop == null:
 		return
 	var to_px := LakeMap.TILE / LakeMap.TILE_METERS
-	var len_px: float = absf(view.far_x - view.angler_x) / view.hppm * to_px
+	var len_px: float = absf(view.far_x - view.start_x) / view.hppm * to_px
 	var near: Array = pop.prey_in_corridor(view._origin, view._line_dir, 1.0 * to_px, len_px, UnderwaterView.CORRIDOR_M * to_px)
 	var bug_k: float = pop.bug_activity()
 	for n in near:
@@ -35,7 +35,7 @@ func spawn() -> void:
 		var count := int(r.n)
 		if r.kind == "bugs":
 			count = int(round(count * bug_k))
-		var x: float = view.angler_x + view.dir * float(n.along) / to_px * view.hppm
+		var x: float = view.start_x + view.dir * float(n.along) / to_px * view.hppm
 		var lat: float = float(n.lateral) / to_px * view.dir
 		for i in count:
 			if items.size() >= MAX_ITEMS:
@@ -57,7 +57,7 @@ func spawn() -> void:
 				"id": _next_id, "kind": String(r.kind), "pos": p, "lat": lat + rng.randf_range(-0.4, 0.4),
 				"vel": Vector2.ZERO, "rec": r, "alive": true, "panic": 0.0,
 				"phase": rng.randf() * TAU, "anchor": p,
-				"herring": bool(r.get("herring", false)), "young": bool(r.get("young", false)),
+				"herring": bool(r.get("herring", false)), "young": bool(r.get("young", false)), "smelt": bool(r.get("smelt", false)),
 			})
 			_next_id += 1
 

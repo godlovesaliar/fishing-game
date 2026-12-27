@@ -140,7 +140,7 @@ func _run() -> void:
 			sell_i = i
 	check(sell_i >= 0, "Bruce: Sell old finds")
 	var cash0: int = gs.cash
-	shop._choice = sell_i
+	shop._choice = shop._rows().map(func(r): return r[0]).find(labels[sell_i])
 	shop._talk_input(ev)
 	shop._talk_input(ev)   # (Bruce pays as you read his line)
 	await _wait(0.4)
@@ -149,7 +149,7 @@ func _run() -> void:
 		if shop._lines.is_empty():
 			break
 		shop._talk_input(ev)
-	labels = shop._choices.map(func(ch): return ch[0])
+	labels = shop._rows().map(func(r): return r[0])
 	shop._choice = labels.find("Show the proof")
 	shop._talk_input(ev)
 	shop._talk_input(ev)

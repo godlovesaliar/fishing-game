@@ -42,7 +42,11 @@ func build() -> void:
 	if personal_best:
 		var pb := Paper.text(c, Vector2(160, 108), "PERSONAL BEST", 9, Paper.RED, true)
 		pb.rotation = -0.12
-	var value := GameState.fish_value(species, weight)
+	var extra := Bounty.extra_for(species)   # (the shop's wanted fish today)
+	var value := GameState.fish_value(species, weight) + extra
+	if extra > 0 and not _trophy():
+		var wanted := Paper.text(c, Vector2(160, 119 if personal_best else 112), "WANTED +$%d" % extra, 9, Paper.GREEN, true)
+		wanted.rotation = -0.12
 	var credit := int(round(species.release_credit))
 	var full := GameState.creel.size() >= GameState.CREEL_LIMIT
 	if _trophy():

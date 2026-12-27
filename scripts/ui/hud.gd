@@ -234,6 +234,11 @@ func set_prompts(pairs: Array) -> void:
 			_context.append(p)
 
 
+## Is a message up?
+func toasting() -> bool:
+	return _toast_t > 0.0
+
+
 func toast(text: String, secs: float = 3.5) -> void:
 	toast_label.text = text
 	_toast_t = secs

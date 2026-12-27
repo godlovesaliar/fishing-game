@@ -3,21 +3,21 @@ extends SceneTree
 ## one swung the arms out wide like a weightlifter, bounced and leaned. Here the elbows
 ## stay in, the arms swing less and mostly fore and aft, the hips bob about half as much,
 ## and the steps are a little longer and closer together, planted with two-bone IK.
+## It bakes stride.res too, the same walk stepping out for a full push of the stick: longer
+## steps and a bigger arm swing, so the legs don't have to whirr to keep up.
 ## Run again after changing the numbers here or the leg lengths in AnglerStyle:
 ##   godot --headless -s tools/bake_stroll.gd
 
 const P := "mixamorig_"
 const SRC := "res://assets/animations/_Basic Locomotion Pack/walking.fbx"
-const OUT := "res://assets/animations/stroll.res"
+## file -> [step (of the clip's; Angler counts on these), arm swing, bounce, degrees less lean]
+const WALKS := {"stroll": [1.2, 0.6, 0.55, 3.5], "stride": [1.5, 0.85, 0.7, 1.5]}
 const FRAMES := 32
-const BOB := 0.55          # of the clip's bounce
 const ARM_IN := 0.8        # how far the upper arms come in toward the sides (1: all the way)
-const SWING := 0.6         # of the clip's swing, fore and aft
-const STRIDE := 1.2        # of the clip's step (Angler.WALK_SPEED counts on it)
 const TRACK := 0.85        # how far apart the feet land
-const UPRIGHT := 3.5       # degrees less lean
 
 var sk: Skeleton3D
+var swing := 0.6
 
 
 func _initialize() -> void:
@@ -25,7 +25,6 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	var S = load("res://scripts/iso/angler_style.gd")
 	var a = load("res://scripts/iso/angler.gd").new()
 	root.add_child(a)
 	a.restyle(load("res://scripts/iso/angler_look.gd").complete({"body": "m", "build": "normal"}), {})
@@ -37,6 +36,16 @@ func _run() -> void:
 	a._pin_hips(src)
 	src.loop_mode = Animation.LOOP_LINEAR
 	a.anim.get_animation_library("a").add_animation("src", src)
+	for file in WALKS:
+		_bake(a, src, file)
+	quit()
+
+
+func _bake(a, src: Animation, file: String) -> void:
+	var step: float = WALKS[file][0]
+	var bob: float = WALKS[file][2]
+	var upright: float = WALKS[file][3]
+	swing = WALKS[file][1]
 	var out := Animation.new()
 	out.length = src.length
 	out.loop_mode = Animation.LOOP_LINEAR
@@ -57,20 +66,19 @@ func _run() -> void:
 		for s in ["Left", "Right"]:
 			feet[s] = sk.get_bone_global_pose(sk.find_bone(P + s + "Foot"))
 		var h := sk.get_bone_pose_position(hips)
-		h.y = mean + (h.y - mean) * BOB
+		h.y = mean + (h.y - mean) * bob - (step - 1.2) * 0.03     # (long steps ride lower)
 		sk.set_bone_pose_position(hips, h)
-		_turn("Spine", Quaternion(Vector3.RIGHT, deg_to_rad(-UPRIGHT)))
-		_turn("Head", Quaternion(Vector3.RIGHT, deg_to_rad(UPRIGHT * 0.6)))
+		_turn("Spine", Quaternion(Vector3.RIGHT, deg_to_rad(-upright)))
+		_turn("Head", Quaternion(Vector3.RIGHT, deg_to_rad(upright * 0.6)))
 		for s in ["Left", "Right"]:
 			_arm(s, 1.0 if s == "Left" else -1.0)
 			var g: Transform3D = feet[s]
-			_leg(s, g.origin * Vector3(TRACK, 1.0, STRIDE), g.basis.get_rotation_quaternion())
+			_leg(s, g.origin * Vector3(TRACK, 1.0, step), g.basis.get_rotation_quaternion())
 		var t := src.length * f / FRAMES
 		for i in tracks:
 			out.rotation_track_insert_key(tracks[i], t, sk.get_bone_pose_rotation(i))
 		out.position_track_insert_key(hip_track, t, sk.get_bone_pose_position(hips))
-	print("stroll: ", error_string(ResourceSaver.save(out, OUT)), ", leg ", S.LEG)
-	quit()
+	print(file, ": ", error_string(ResourceSaver.save(out, "res://assets/animations/%s.res" % file)))
 
 
 func _at(a, t: float) -> void:
@@ -94,7 +102,7 @@ func _turn(b: String, q: Quaternion) -> void:
 
 func _arm(s: String, out: float) -> void:
 	var u := (_pos(s + "ForeArm") - _pos(s + "Arm")).normalized()
-	var u2 := Vector3(lerpf(u.x, out * 0.10, ARM_IN), u.y, u.z * SWING).normalized()
+	var u2 := Vector3(lerpf(u.x, out * 0.10, ARM_IN), u.y, u.z * swing).normalized()
 	_turn(s + "Arm", Quaternion(u, u2))
 	var fore := (_pos(s + "Hand") - _pos(s + "ForeArm")).normalized()
 	var bend := 0.24 + 0.42 * smoothstep(-0.35, 0.45, u2.z)      # the elbow bends as the arm comes forward

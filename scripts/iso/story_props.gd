@@ -37,6 +37,13 @@ func refresh() -> void:
 			_plant_patches()
 		elif GameState.map_id == Story.LONG_POND and Story.active():
 			_rock_buoys()
+		elif GameState.map_id == Story.ONOTA:
+			if Story.ice_map:
+				_ice()
+			if Story.active():
+				_dam_gate()
+				if Story.lake_now == "down":
+					_looks()
 		return   # (Bruce's shop, the dam, the barrel: all Turner Pond)
 	_shop(Story.shop_level())
 	if not Story.active():
@@ -380,12 +387,35 @@ const BOTTLE_COLS := [Color(0.24, 0.45, 0.22), Color(0.45, 0.28, 0.12), Color(0.
 func _looks() -> void:
 	for id in Story.LOOKS:
 		var lk: Dictionary = Story.LOOKS[id]
-		if not lk.get("once", false) or id in Story.taken:
+		if not lk.get("once", false) or id in Story.taken or lk.get("map", GameState.HOME_MAP) != GameState.map_id:
 			continue
 		var n := Node3D.new()
 		w.rest(n, lk.pos, float(hash(id) % 628) / 100.0, Vector2(0.16, 0.12))
 		add_child(n)
+		if lk.has("lure"):   # (snagged and left: the lure itself, on a bit of old line)
+			var lm := ItemView.model_for(DB.lure(lk.lure))
+			var box := ItemView._bounds(lm)
+			lm.scale = Vector3.ONE * (0.26 / maxf(0.01, box.get_longest_axis_size()))
+			lm.position = -box.get_center() * lm.scale.x + Vector3(0, 0.05, 0)
+			n.add_child(lm)
+			_mesh(_cyl(0.004, 0.4, 4), Vector3(0.2, 0.03, 0.06), Vector3(0.0, 0.5, PI / 2), Color(0.85, 0.87, 0.85), n)
+			continue
 		match String(lk.get("sell", id)):
+			"ox_shoe":   # half an ox shoe: a flat iron comma with nail holes
+				for k in 7:
+					var a := -0.4 + k * 0.42
+					var seg := BoxMesh.new()
+					seg.size = Vector3(0.05, 0.018, 0.045 - k * 0.003)
+					_mesh(seg, Vector3(cos(a) * 0.1, 0.02, sin(a) * 0.1), Vector3(0, -a + PI / 2, 0), Color(0.36, 0.2, 0.12), n)
+			"ice_saw":   # a long toothed blade with a cross handle, rusted
+				var blade := BoxMesh.new()
+				blade.size = Vector3(0.62, 0.012, 0.09)
+				_mesh(blade, Vector3(0, 0.03, 0), Vector3(0.1, 0, 0), Color(0.42, 0.24, 0.14), n)
+				for k in 12:
+					var tooth := PrismMesh.new()
+					tooth.size = Vector3(0.045, 0.035, 0.01)
+					_mesh(tooth, Vector3(-0.28 + k * 0.05, 0.03, 0.06), Vector3(PI / 2, 0, 0), Color(0.36, 0.2, 0.12), n)
+				_mesh(_cyl(0.018, 0.26, 7), Vector3(-0.34, 0.045, 0), Vector3(PI / 2, 0, 0), BARK, n)
 			"plate":   # half sunk in the dirt, tipped
 				var d := _cyl(0.13, 0.02, 12)
 				_mesh(d, Vector3(0, 0.03, 0), Vector3(0.5, 0, 0.2), PLATE, n)
@@ -487,6 +517,122 @@ func _herring_ladder() -> void:
 func _pool_h(map_y: float) -> float:
 	var k := clampi(int(round((map_y - Story.LADDER_AT.y + 1.2) / 0.48)), 0, 5)
 	return 0.34 - k * 0.06 - 0.02
+
+
+## Out on the ice: the holes you've drilled, each with its ring of slush, and Wayne's shack.
+func _ice() -> void:
+	for h in Story.ice_holes:
+		ice_hole(self, h)
+	for n in w.anglers.npcs:
+		if n.get("ice", false):
+			ice_hole(self, n.lure)
+	var s := Node3D.new()
+	s.position = Vector3(Story.SHACK_AT.x, LakeMap.ICE_H, Story.SHACK_AT.y)
+	s.rotation.y = 0.18
+	add_child(s)
+	var box := func(size: Vector3, at: Vector3, c: Color, rot := Vector3.ZERO) -> void:
+		var b := BoxMesh.new()
+		b.size = size
+		_mesh(b, at, rot, c, s)
+	var wood := Color(0.42, 0.2, 0.15)
+	var trim := Color(0.78, 0.74, 0.66)
+	for sx in [-0.36, 0.36]:   # the runners it's towed out on
+		box.call(Vector3(0.08, 0.08, 1.35), Vector3(sx, 0.04, 0), Color(0.36, 0.28, 0.2))
+	box.call(Vector3(1.0, 0.92, 1.1), Vector3(0, 0.54, 0), wood)
+	for k in 6:   # board battens
+		box.call(Vector3(0.02, 0.92, 0.015), Vector3(-0.4 + k * 0.16, 0.54, 0.557), wood.darkened(0.25))
+		box.call(Vector3(0.015, 0.92, 0.02), Vector3(0.507, 0.54, -0.42 + k * 0.17), wood.darkened(0.25))
+	box.call(Vector3(0.4, 0.72, 0.03), Vector3(-0.16, 0.46, 0.565), trim.darkened(0.25))
+	box.call(Vector3(0.34, 0.66, 0.035), Vector3(-0.16, 0.46, 0.57), Color(0.3, 0.36, 0.33))
+	box.call(Vector3(0.03, 0.05, 0.03), Vector3(-0.03, 0.46, 0.6), Color(0.75, 0.68, 0.4))
+	box.call(Vector3(0.26, 0.24, 0.03), Vector3(0.27, 0.62, 0.565), trim)
+	box.call(Vector3(0.2, 0.18, 0.035), Vector3(0.27, 0.62, 0.57), Color(0.95, 0.76, 0.4))
+	for side in [-1.0, 1.0]:   # a low gable with snow on it
+		box.call(Vector3(0.66, 0.04, 1.26), Vector3(side * 0.29, 1.1, 0), Color(0.3, 0.3, 0.32), Vector3(0, 0, -side * 0.42))
+		box.call(Vector3(0.62, 0.05, 1.22), Vector3(side * 0.28, 1.14, 0), Color(0.93, 0.95, 0.98), Vector3(0, 0, -side * 0.42))
+	var gable := PrismMesh.new()
+	gable.size = Vector3(1.0, 0.24, 1.08)
+	_mesh(gable, Vector3(0, 1.1, 0), Vector3.ZERO, wood, s)
+	_mesh(_cyl(0.045, 0.5), Vector3(0.3, 1.3, -0.3), Vector3.ZERO, Color(0.16, 0.16, 0.17), s)
+	_mesh(_cyl(0.07, 0.03), Vector3(0.3, 1.57, -0.3), Vector3.ZERO, Color(0.16, 0.16, 0.17), s)
+
+
+## A hole in the ice at `h` (tiles).
+func ice_hole(parent: Node3D, h: Vector2) -> void:
+	var y := LakeMap.ICE_H
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector2i(h * 10.0))
+	_mesh(_cyl(0.2, 0.012, 14), Vector3(h.x, y + 0.004, h.y), Vector3.ZERO, Color(0.6, 0.7, 0.76), parent)
+	_mesh(_cyl(0.12, 0.012, 14), Vector3(h.x, y + 0.009, h.y), Vector3.ZERO, Color(0.05, 0.1, 0.13), parent)
+	for k in 13:
+		var a := TAU * k / 13.0 + rng.randf() * 0.3
+		var b := SphereMesh.new()
+		b.radius = rng.randf_range(0.025, 0.055)
+		b.height = b.radius * 1.3
+		b.radial_segments = 6
+		b.rings = 3
+		_mesh(b, Vector3(h.x + cos(a) * rng.randf_range(0.17, 0.25), y + 0.012, h.y + sin(a) * rng.randf_range(0.17, 0.25)), Vector3.ZERO, Color(0.88, 0.92, 0.96), parent)
+
+
+## The hand auger going down through the ice at `at` for `secs`, turned by the angler's hands
+## (AnglerPose._crank).
+func auger(at: Vector2, secs: float) -> void:
+	var who := w.player_model
+	var k := who.scale.x * Angler.HEIGHT / Angler.RIG_HEIGHT   # (skeleton units to the world's)
+	var a := ItemView.auger_model()
+	a.scale = Vector3.ONE * AnglerPose.CRANK_TALL * k
+	w.add_child(a)
+	LookMask.tag(a)
+	var turn := func(_t: float) -> void:
+		a.position = Vector3(at.x, LakeMap.ICE_H - who.pose.crank_sink() * k, at.y)
+		a.rotation.y = who.rotation.y - who.pose.crank_angle()
+	turn.call(0.0)
+	var tw := a.create_tween()
+	tw.tween_method(turn, 0.0, 1.0, secs)
+	tw.tween_callback(a.queue_free)
+
+
+## The gate in Onota's dam: a concrete stand on the crest with the gate's screw stem and
+## iron handwheel, the rack in front of it on the lake side, and what's caught on that.
+func _dam_gate() -> void:
+	var g := Story.GATE_AT
+	var y0 := maxf(w.ground_h(g.x, g.y), IsoWorld.H_PATH)
+	var conc := Color(0.66, 0.65, 0.6)
+	var iron := Color(0.44, 0.24, 0.14) if not Story.flag("gate_free") else Color(0.3, 0.3, 0.32)
+	var stand := BoxMesh.new()
+	stand.size = Vector3(0.44, 0.34, 0.44)
+	_mesh(stand, Vector3(g.x, y0 + 0.12, g.y), Vector3.ZERO, conc)
+	# (the stem stands higher out of the wheel while the gate's open)
+	var up := 0.22 if Story.gate_day >= 0 and WorldClock.day <= Story.gate_day + Story.DRAW_DAYS else 0.0
+	_mesh(_cyl(0.028, 0.5 + up), Vector3(g.x, y0 + 0.5 + up * 0.5, g.y), Vector3.ZERO, iron.lightened(0.1))
+	_mesh(_cyl(0.07, 0.16, 10), Vector3(g.x, y0 + 0.36, g.y), Vector3.ZERO, iron)
+	var rim := TorusMesh.new()
+	rim.inner_radius = 0.17
+	rim.outer_radius = 0.205
+	rim.rings = 20
+	rim.ring_segments = 6
+	_mesh(rim, Vector3(g.x, y0 + 0.52, g.y), Vector3.ZERO, iron)
+	for k in 3:
+		_mesh(_cyl(0.012, 0.37, 5), Vector3(g.x, y0 + 0.52, g.y), Vector3(PI / 2, k * PI / 3.0, 0), iron)
+	# the rack: upright bars in a frame, leaning on the crest
+	for k in 9:
+		_mesh(_cyl(0.012, 0.44, 5), Vector3(g.x - 0.5, 0.06, g.y - 0.48 + k * 0.12), Vector3(0, 0, -0.3), Color(0.3, 0.24, 0.2))
+	for h in [-0.1, 0.24]:
+		var bar := BoxMesh.new()
+		bar.size = Vector3(0.03, 0.03, 1.08)
+		_mesh(bar, Vector3(g.x - 0.5 + h * 0.3, 0.06 + h, g.y), Vector3.ZERO, Color(0.3, 0.24, 0.2))
+	for j in Story.GATE_JUNK:
+		if j[0] in Story.gate_junk:
+			continue
+		var n := Node3D.new()
+		n.position = _float(j[2], 0.03)
+		n.rotation.y = float(hash(j[0]) % 100) * 0.06
+		add_child(n)
+		if String(j[1]) == "branch":
+			_branch(n)
+			n.scale = Vector3.ONE * 1.7
+		else:
+			n.add_child(PondContent.junk_model(String(j[1])))
 
 
 ## A dead branch caught in a pool, a few twigs off it.

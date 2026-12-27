@@ -118,7 +118,12 @@ func set_weather(w: StringName) -> void:
 	weather_changed.emit(w)
 
 
-func water_temp_f() -> float:
+## Below about 25 ft the summer sun doesn't mix down: it's this cold all year.
+const DEEP_TEMP_F := 50.0
+
+
+## The water's temperature at the surface, or `depth_m` down.
+func water_temp_f(depth_m := 0.0) -> float:
 	var t := base_water_temp[season] if season < base_water_temp.size() else 65.0
 	# a little daily swing, warmest late afternoon
 	t += sin((hour() - 10.0) / 24.0 * TAU) * 2.0
@@ -126,6 +131,8 @@ func water_temp_f() -> float:
 		t -= 5.0
 	elif weather == &"sunny":
 		t += 1.0
+	if depth_m > 7.5 and t > DEEP_TEMP_F:
+		t = lerpf(t, DEEP_TEMP_F, smoothstep(7.5, 11.5, depth_m))
 	return t
 
 

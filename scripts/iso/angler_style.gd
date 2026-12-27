@@ -19,6 +19,13 @@ const BONES := {
 	"Spine2": Vector3(1.0, 0.92, 1.04), "UpLeg": Vector3(1.08, 0.84, 1.08), "Leg": Vector3(1.15, 0.84, 1.15),
 	"Foot": Vector3(1.25, 1.12, 1.25),
 }
+## A woman's build comes in from that: narrower arms, legs, hands and boots, and a head a little
+## less broad. Widths only, so reaches, grips and clips are the same for both.
+const SLIM := {
+	"Head": Vector3(0.95, 0.98, 0.96), "Neck": Vector3(0.86, 1.25, 0.88), "Arm": Vector3(0.90, 1.0, 0.90), "ForeArm": Vector3(0.86, 1.0, 0.86),
+	"Hand": Vector3(0.90, 0.95, 0.90), "Hips": Vector3(1.02, 1.0, 0.98), "Spine": Vector3(0.88, 1.0, 0.90), "Spine1": Vector3(0.89, 1.0, 0.94),
+	"Spine2": Vector3(0.95, 1.0, 0.98), "UpLeg": Vector3(0.93, 1.0, 0.93), "Leg": Vector3(0.89, 1.0, 0.89), "Foot": Vector3(0.88, 1.0, 0.92),
+}
 const HAND := 1.18 * SIZE       # grips and reaches measured on the hand grow with it
 const ARM := 0.89 * SIZE        # the arm's length against life
 const LEG := 0.84 * SIZE        # the leg's
@@ -26,7 +33,7 @@ const ANKLE := 0.10             # the ankle joint's height in the clips...
 const ANKLE_NOW := 0.127        # ...and in these boots
 
 
-static func of(bone: String) -> Vector3:
+static func of(bone: String, slim := false) -> Vector3:
 	var b := bone.trim_prefix("mixamorig_").trim_prefix("Left").trim_prefix("Right")
 	if b.begins_with("Hand"):
 		b = "Hand"
@@ -34,7 +41,7 @@ static func of(bone: String) -> Vector3:
 		b = "Foot"
 	elif b.begins_with("Head"):
 		b = "Head"
-	return (BONES.get(b, Vector3.ONE) as Vector3) * SIZE
+	return (BONES.get(b, Vector3.ONE) as Vector3) * SIZE * ((SLIM.get(b, Vector3.ONE) as Vector3) if slim else Vector3.ONE)
 
 
 ## A clip's hips height on these legs. (Lying down, the body just lies there.)

@@ -13,11 +13,14 @@ signal doze
 const FROM_NEW_BEDFORD := [450.0, 570.0, 840.0, 960.0]    # 7:30, 9:30, 2:00, 4:00
 const FROM_WAREHAM := [510.0, 630.0, 900.0, 1020.0]       # 8:30, 10:30, 3:00, 5:00
 const RIDE_MIN := 60.0
+const FAR_MIN := 240.0   # out to Pittsfield, changing in Springfield
 const STOPS := ["New Bedford", "Mattapoisett", "Marion", "Wareham"]
 ## The Long Pond bus (made up: nothing really runs up Route 18): same hours as the Wareham one.
 const STOPS_18 := ["New Bedford", "Acushnet", "Freetown", "Long Pond"]
+## Out to Onota: a bus up to Springfield and another over the hills (the times are made up).
+const STOPS_ONOTA := ["New Bedford", "Worcester", "Springfield", "Pittsfield"]
 ## Which end of the line each lake is at.
-const END_OF := {&"turner_pond": "New Bedford", &"agawam_mill_pond": "Wareham", &"long_pond": "Long Pond"}
+const END_OF := {&"turner_pond": "New Bedford", &"agawam_mill_pond": "Wareham", &"long_pond": "Long Pond", &"onota_lake": "Pittsfield"}
 
 
 func page_size() -> Vector2:
@@ -30,7 +33,17 @@ static func times_here() -> Array:
 
 ## The stops on the line between here and `dest` (or the line this stop is on).
 static func line_of(a: StringName, b: StringName = &"") -> Array:
+	if far(a, b):
+		return STOPS_ONOTA
 	return STOPS_18 if a == &"long_pond" or b == &"long_pond" else STOPS
+
+
+static func far(a: StringName, b: StringName = &"") -> bool:
+	return a == &"onota_lake" or b == &"onota_lake"
+
+
+static func ride_min(a: StringName, b: StringName) -> float:
+	return FAR_MIN if far(a, b) else RIDE_MIN
 
 
 ## The next departure from here today (minutes), or -1 when the last bus has gone.

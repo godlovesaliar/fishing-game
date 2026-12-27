@@ -1,0 +1,41 @@
+[gd_resource type="Resource" script_class="FishSpecies" format=3]
+
+[ext_resource type="Script" path="res://data/scripts/fish_species.gd" id="1_s"]
+[ext_resource type="Texture2D" path="res://assets/art/fish_channel_catfish.png" id="2_e"]
+
+[resource]
+script = ExtResource("1_s")
+id = &"channel_catfish"
+display_name = "Channel Catfish"
+scientific_name = "Ictalurus punctatus"
+log_notes = "[Booker: fish log note for the channel catfish]"
+sprite = ExtResource("2_e")
+min_weight_lb = 1.5
+max_weight_lb = 14.0
+size_skew = 2.8
+min_length_in = 15.0
+max_length_in = 32.0
+price_per_lb = 2.2
+release_credit = 5.0
+depth_min_m = 2.0
+depth_max_m = 7.5
+seasonal_depth_offset = PackedFloat32Array(0.0, 0.0, 0.0, 1.0)
+cover_prefs = {"weeds": 0.4, "lily": 0.1, "wood": 0.9, "rock": 0.8, "dock": 0.4, "open": 0.6}
+temp_min_f = 58.0
+temp_max_f = 86.0
+school_size = Vector2i(1, 1)
+hourly_activity = PackedFloat32Array(0.85, 0.8, 0.75, 0.7, 0.65, 0.55, 0.4, 0.3, 0.25, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.25, 0.3, 0.4, 0.6, 0.75, 0.85, 0.9, 0.9, 0.85)
+weather_mods = {"sunny": -0.05, "overcast": 0.08, "rain": 0.18, "cold_front": -0.2}
+wariness = 0.2
+sight_range = 55.0
+diet = {"baitfish": 0.8, "frog": 0.3, "worm": 1.0, "insect": 0.2, "crawfish": 0.9, "dough": 0.6}
+size_prefs = {"tiny": 0.3, "small": 0.9, "medium": 0.9, "large": 0.5}
+color_prefs = {"natural": 0.9, "bright": 0.4, "dark": 0.8, "metallic": 0.3}
+pull_lb = 7.0
+stamina = 1.8
+jump_chance = 0.0
+headshake = 0.45
+run_chance = 0.4
+dive = 0.95
+soft_mouth = false
+swim_speed = 28.0

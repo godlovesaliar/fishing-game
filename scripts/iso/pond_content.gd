@@ -350,7 +350,7 @@ func _clearing(c: Vector2, r: float) -> void:
 	for k in 16:
 		var q := c + Vector2(r * 0.85, 0).rotated(TAU * k / 16.0)
 		var t := Vector2i(floori(q.x), floori(q.y))
-		if map.is_walkable(t) and w._near_water(t, 1) and (best == Vector2.INF or _rng.randf() < 0.3):
+		if map.is_walkable(t) and not map.is_water(t) and w._near_water(t, 1) and (best == Vector2.INF or _rng.randf() < 0.3):
 			best = q
 	if best == Vector2.INF:
 		return
