@@ -60,6 +60,18 @@ func _run() -> void:
 	await _wait(3.5)
 	await _shot("3_deeds")
 	main.opening.next()
+	await _wait(1.0)
+	var ed = main.ui_root.get_node_or_null("AnglerEditor")
+	check(ed != null, "then you make your angler")
+	var back := InputEventAction.new()
+	back.action = "cancel"
+	back.pressed = true
+	Input.parse_input_event(back)
+	await _wait(0.5)
+	check(is_instance_valid(ed) and not ed._leaving, "and there's no backing out of it")
+	await _shot("3b_angler")
+	ed._close(true)
+	await _wait(0.3)
 	await _wait(2.6)
 	await _shot("4_arrival")
 	await _wait(3.0)

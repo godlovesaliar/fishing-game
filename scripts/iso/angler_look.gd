@@ -2,8 +2,8 @@ class_name AnglerLook
 extends RefCounted
 ## What your angler looks like: body, build, skin, hair, facial hair and clothes.
 ## Picked on the Create an Angler screen (scripts/ui/angler_editor.gd), worn by the
-## angler model (scripts/iso/angler_model.gd), and kept in user://angler.json, apart
-## from the career save, so a New game keeps the angler you made.
+## angler model (scripts/iso/angler_model.gd), and kept as angler.json with the save file
+## it belongs to (GameState.use_file), so every story has its own angler.
 ##
 ## A look is a plain Dictionary, e.g.
 ##   {"body": "m", "build": "normal", "skin": "Fair", "hair": "Short", "hair_color": "Brown",
@@ -12,7 +12,6 @@ extends RefCounted
 ##    "bottom": "Pants", "bottom_color": "Jeans"}
 ## Styles are the model's mesh variants (Hat_CapBack -> "CapBack"), "" for none.
 
-const SAVE_PATH := "user://angler.json"
 ## (tests use their own file so they never touch the player's angler)
 const TEST_PATH := "user://test_angler.json"
 
@@ -85,11 +84,13 @@ const DEFAULT := {"body": "m", "build": "normal", "skin": "Fair", "hair": "Short
 	"bottom": "Pants", "bottom_color": "Jeans"}
 
 static var _current := {}
+static var _path := TEST_PATH
 
 
-static func _path() -> String:
-	var args := OS.get_cmdline_args()
-	return TEST_PATH if args.has("-s") or args.has("--script") else SAVE_PATH
+## Reads and keeps the angler in this file from now on (another save file was picked).
+static func use(path: String) -> void:
+	_path = path
+	_current = {}
 
 
 ## The angler as saved (or the default one).
@@ -100,16 +101,16 @@ static func current() -> Dictionary:
 
 
 static func _read() -> Dictionary:
-	if not FileAccess.file_exists(_path()):
+	if not FileAccess.file_exists(_path):
 		return {}
-	var f := FileAccess.open(_path(), FileAccess.READ)
+	var f := FileAccess.open(_path, FileAccess.READ)
 	var d = JSON.parse_string(f.get_as_text()) if f else null
 	return d if d is Dictionary else {}
 
 
 static func save(look: Dictionary) -> void:
 	_current = complete(look)
-	var f := FileAccess.open(_path(), FileAccess.WRITE)
+	var f := FileAccess.open(_path, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(_current, "\t"))
 

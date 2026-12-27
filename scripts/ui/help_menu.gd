@@ -6,7 +6,7 @@ extends MenuBase
 ## Options to the settings (the main menu's, plus the look); Circle / Esc turns it back.
 ## On an option, Cross or Left / Right changes its value.
 
-signal request(what: String)   # "journal", "fish_log", "look", "menu", "quit"
+signal request(what: String)   # "journal", "fish_log", "look", "angler", "menu", "quit"
 
 const CARD := Vector2(26, 100)  # where the card sits (as the title screen's)
 const W := 176.0
@@ -91,6 +91,7 @@ func _rows() -> Array:
 		["Options", func(): _turn("options")],
 		["Controls", func(): _turn("controls")],
 		["Energy and hunger", func(): Camp.set_enabled(not Camp.enabled); _turn("main"), "on" if Camp.enabled else "off"],
+		["Change angler", func(): request.emit("angler")],
 		["Main menu", func(): request.emit("menu")],
 		["Save and quit", func(): request.emit("quit")],
 	]

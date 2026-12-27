@@ -4,13 +4,14 @@ extends Control
 ## taped down, with the choices written on it in Booker's hand. The camera pulls back
 ## and drifts slowly around the angler while it's up.
 ##
-## Pages (all on the same card): the main list, "I'm goin' fishin'" (Continue / New
-## game), Free Fish (pick a lake), Options, Extras and Credits. Cross / Enter picks,
+## Pages (all on the same card): the main list, "I'm goin' fishin'" (the save files; an
+## empty one starts a new story, a used one can be continued or erased), Free Fish (pick a lake), Options, Extras and Credits. Cross / Enter picks,
 ## Circle / Esc goes back a page, Left / Right changes an option's value.
 ##
 ## main.gd shows it at start-up and acts on `chosen`.
 
-## what: "continue", "new" (erase the save and start over), "free" (arg: map id), "quit"
+## what: "continue" (arg: save file), "new" (arg: the empty file to start in), "erased"
+## (the file the game has open is gone), "free" (arg: map id), "quit"
 signal chosen(what: String, arg: String)
 
 ## The logo (a draft: the Summer tackle decal; assets/art/logo_lake_blue.png is the
@@ -24,8 +25,7 @@ const STEP := Paper.STEP
 const CAM_ZOOM := 15.0       # pulled back while the menu's up
 const CAM_DRIFT := 0.035     # radians a second around the angler
 
-var has_save := false
-var save_summary := ""       # e.g. "Day 3 · $120", set by main
+var picked := 0              # the save file its page is about
 var lakes: Array = []        # [map id, display name] the player has unlocked
 
 var page := "main"
@@ -101,27 +101,35 @@ func show_page(p: String, remember := true) -> void:
 	match p:
 		"main":
 			rows = [
-				["I'm goin' fishin'", func(): _pick_fishin()],
+				["I'm goin' fishin'", func(): show_page("files")],
 				["Free Fish", func(): show_page("free")],
 				["Create a Spot", null],
-				["Create an Angler", func(): _open_angler()],
+				["Create an Angler", func(): _open_angler(), _file_name(GameState.file)],
 				["Options", func(): show_page("options")],
 				["Extras", func(): show_page("extras")],
 				["Exit", func(): _choose("quit")],
 			]
-		"fishin":
+		"files":
 			heading = "I'm goin' fishin'"
-			rows = [
-				["Continue", func(): _choose("continue"), save_summary],
-				["New game", func(): show_page("confirm_new")],
-				["Back", func(): back()],
-			]
-		"confirm_new":
-			heading = "Start over?"
+			for n in range(1, GameState.FILES + 1):
+				rows.append([_file_name(n), func(): _pick_file(n), _file_summary(n)])
+			rows.append(["Back", func(): back()])
+			if not _focus_memory.has(p):
+				_focus_memory[p] = maxi(0, GameState.file - 1)   # (the one you played last)
+		"file":
+			heading = _file_name(picked)
+			if not GameState.file_info(picked).has("damaged"):
+				rows.append(["Continue", func(): _choose("continue", str(picked)), _file_summary(picked)])
+			rows.append(["Erase", func(): show_page("confirm_erase")])
+			rows.append(["Back", func(): back()])
+			_focus_memory.erase(p)   # (always opens on Continue)
+		"confirm_erase":
+			heading = "Erase %s?" % _file_name(picked)
 			rows = [
 				["Keep save", func(): back()],
-				["Erase save", func(): _choose("new")],
+				["Erase save", func(): _erase()],
 			]
+			_focus_memory.erase(p)   # (and this one on Keep)
 		"free":
 			heading = "Free Fish"
 			rows.append(["Season", func(): _change("season", 1), WorldClock.SEASON_NAMES[GameState.free_season], "season"])
@@ -161,6 +169,9 @@ func show_page(p: String, remember := true) -> void:
 	_draw_card()
 	if heading != "":
 		_write(0, heading, 13, Paper.INK, true)
+	if p == "free" and GameState.file > 0:   # (whose gear, cash and angler it uses)
+		var whose := Paper.on_line(_card, _page(), 0, 0, _file_name(GameState.file), 8, Paper.INK_SOFT)
+		whose.position.x = CARD.size.x - 12 - whose.get_minimum_size().x
 	if p == "credits":
 		_credits()
 	elif p == "sound_credits":
@@ -202,11 +213,32 @@ func _open_angler() -> void:
 	get_parent().add_child(ed)
 
 
-func _pick_fishin() -> void:
-	if has_save:
-		show_page("fishin")
+func _file_name(n: int) -> String:
+	return "File %d" % n if n > 0 else ""
+
+
+func _file_summary(n: int) -> String:
+	var info := GameState.file_info(n)
+	if info.is_empty():
+		return "Empty"
+	return "Damaged" if info.has("damaged") else "Day %d  ·  $%d" % [info.day, info.cash]
+
+
+func _pick_file(n: int) -> void:
+	if GameState.file_info(n).is_empty():
+		_choose("new", str(n))
 	else:
-		_choose("new")
+		picked = n
+		show_page("file")
+
+
+func _erase() -> void:
+	GameState.erase_file(picked)
+	if picked == GameState.file:
+		_choose("erased")   # (the pond behind the menu is that file's: main opens another)
+	else:
+		_history = ["main"]
+		show_page("files", false)
 
 
 func _choose(what: String, arg := "") -> void:

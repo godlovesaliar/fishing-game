@@ -352,10 +352,8 @@ func _ready() -> void:
 		_show_title()
 	elif GameState.free_fish:
 		hud.toast("Free Fish: %s, %s" % [map_data.display_name, WorldClock.season_text()])
-	elif loaded:
-		hud.toast("Welcome back to %s." % map_data.display_name)
-		if GameState.inside:
-			_go_inside()
+	elif loaded and (Story.intro_seen or not Story.auto_intro):
+		_welcome_back()
 	elif Story.auto_intro and not Story.intro_seen:
 		play_opening()
 	else:
@@ -1175,6 +1173,8 @@ func _on_underwater_finished(r: Dictionary) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		if GameState.show_title or opening:
+			return   # (nothing's happened since the last save, or the story hasn't started)
 		GameState.save_game()
 		explore.save_state()
 
@@ -1225,6 +1225,10 @@ func _on_pause_request(what: String) -> void:
 			set_look(LOOK_ORDER[(LOOK_ORDER.find(look) + 1) % LOOK_ORDER.size()])
 			help.view_text = LOOK_NAMES[look].to_lower()
 			help.refresh()
+		"angler":
+			help.close()
+			await get_tree().process_frame
+			_change_angler()
 		"quit":
 			GameState.save_game()
 			explore.save_state()
@@ -1244,8 +1248,6 @@ func _on_pause_request(what: String) -> void:
 
 func _show_title() -> void:
 	title = TitleScreen.new()
-	title.has_save = _loaded
-	title.save_summary = "Day %d  ·  $%d" % [WorldClock.day, GameState.cash]
 	for id in GameState.unlocked_maps:
 		if DB.maps.has(id):
 			title.lakes.append([String(id), DB.maps[id].display_name])
@@ -1264,20 +1266,24 @@ func _on_title_chosen(what: String, arg: String) -> void:
 		"quit":
 			get_tree().quit()
 		"continue":
+			if int(arg) != GameState.file:
+				_open_file(int(arg))
+				return
 			_leave_title()
-			hud.toast("Welcome back to %s." % map_data.display_name)
-			if GameState.inside:
-				_go_inside()
-		"new":
-			GameState.show_title = false
-			GameState.inside = false
-			if _loaded:
-				# start over: the save is erased and everything goes back to day one
-				GameState.new_game()
-				GameState.reset_progress()
-				GameState.show_title = false
-				Loading.show_fade(get_tree().reload_current_scene)
+			if Story.auto_intro and not Story.intro_seen:
+				play_opening()
 			else:
+				_welcome_back()
+		"erased":
+			_open_file(GameState.last_file(), true)
+		"new":
+			GameState.erase_file(int(arg))   # (an angler left from a story that never got going)
+			if _loaded:
+				_open_file(int(arg))   # (the pond behind the menu is another story's)
+			else:
+				GameState.inside = false
+				GameState.use_file(int(arg))
+				get_tree().call_group("angler", "restyle")
 				_leave_title()
 				if Story.auto_intro and not Story.intro_seen:
 					play_opening()
@@ -1297,6 +1303,45 @@ func _on_title_chosen(what: String, arg: String) -> void:
 			else:
 				_leave_title()
 				hud.toast("Free Fish: %s, %s" % [map_data.display_name, WorldClock.season_text()])
+
+
+## Switches to another save file: everything goes back to day one in memory, and the reload
+## picks up what's in the file (nothing: a new story).
+func _open_file(n: int, to_title := false) -> void:
+	Loading.show_fade(func():
+		GameState.reset_progress()
+		GameState.use_file(n)
+		GameState.show_title = to_title
+		get_tree().reload_current_scene())
+
+
+func _welcome_back() -> void:
+	hud.toast("Welcome back to %s." % map_data.display_name)
+	if GameState.inside:
+		_go_inside()
+
+
+## Create an Angler from the pause menu: this story's angler, changed on the spot.
+func _change_angler() -> void:
+	if mode == Mode.MENU:
+		return
+	_menu_return = mode
+	mode = Mode.MENU
+	hud.visible = false
+	overworld.player.locked = true
+	WorldClock.paused = true
+	_edit_angler(func(): _on_menu_closed(null))
+
+
+func _edit_angler(then: Callable, must := false) -> void:
+	var ed := AnglerEditor.new()
+	ed.name = "AnglerEditor"
+	ed.must = must
+	ed.closed.connect(func():
+		_dress_anglers()   # (gear is fitted to the build)
+		then.call())
+	ui_root.add_child(ed)
+	ui_root.move_child(fade, -1)
 
 
 func _leave_title() -> void:
@@ -2594,7 +2639,8 @@ func _cart_logs_tick() -> void:
 
 
 ## The opening (a new story): the note on the kitchen table, the newspapers, the deeds
-## counter, then the walk in at the culvert and the camera up over the pond.
+## counter, then Create an Angler, then the walk in at the culvert and the camera up over
+## the pond.
 func play_opening() -> void:
 	opening = Opening.new()
 	ui_root.add_child(opening)
@@ -2603,6 +2649,7 @@ func play_opening() -> void:
 	hud.visible = false
 	overworld.player.locked = true
 	WorldClock.paused = true
+	opening.make_angler.connect(func(): _edit_angler(opening.resume, true))
 	opening.arrive.connect(_arrival)
 	opening.finished.connect(_opening_done)
 	opening.play()

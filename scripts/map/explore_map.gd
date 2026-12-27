@@ -6,7 +6,8 @@ extends RefCounted
 ## the real ground in around you, and only painted-in ground takes pins and pencil.
 ##
 ## Everything is in tile units (one tile = LakeMap.TILE overworld pixels), so the map
-## works the same at any zoom. Saved on its own, next to the main save, one file per map.
+## works the same at any zoom. Saved on its own, next to the save it belongs to, one file
+## per map.
 
 signal changed
 
@@ -234,8 +235,7 @@ func _touched() -> void:
 
 ## Tests write their own file, like GameState does, so they never touch the player's map.
 func save_path() -> String:
-	var test := GameState.save_path != GameState.SAVE_PATH
-	return "user://%smap_%s.json" % ["test_" if test else "", map_id]
+	return GameState.file_path(GameState.file, "map_%s.json" % map_id)
 
 
 func to_dict() -> Dictionary:

@@ -5,17 +5,20 @@ extends Control
 ##  2. The Default Times: one front page per beat of what happened to the North End.
 ##  3. City Hall deeds counter: the deed for Plot #13426 is stamped; $13.00 paid,
 ##     $7.00 change. The clerk's line.
+##     (then main.gd puts up Create an Angler, and calls resume() when it's done)
 ##  4. Arrival: the black lifts off the pond (main.gd flies the camera over it) and the
 ##     title card comes up.
 ## Every word the player reads is Booker's (Story.LINES), apart from short labels.
-## Cross moves on, Options / Esc skips the lot.
+## Cross moves on, Options / Esc skips the scenes (never Create an Angler).
 
+signal make_angler   # the scenes are done; waits for resume()
 signal arrive     # the scenes are done; the world is about to show
 signal finished
 
 const HOLD := [8.5, 2.6, 7.5, 5.0]   # seconds each part stays up before moving on
 const PAGE_HOLD := 2.6               # each newspaper
 const SCREEN := Vector2(480, 270)
+const BACKDROP := Color(0.27, 0.33, 0.31)   # behind the angler while they're being made
 
 var part := -1
 var _t := 0.0
@@ -32,6 +35,8 @@ var _caption: Label
 var _title: Label
 var _prompts: Control
 var _done := false
+var _waiting := false                # the angler's being made
+var _made := false
 
 
 func _ready() -> void:
@@ -72,6 +77,12 @@ func _go(p: int) -> void:
 	for ch in _layer.get_children():
 		ch.queue_free()
 	_table = null
+	if p == 3 and not _made:
+		_waiting = true
+		_prompts.visible = false
+		create_tween().tween_property(_bg, "color", BACKDROP, 0.6)
+		make_angler.emit()
+		return
 	match p:
 		0: _kitchen()
 		1: _papers()
@@ -80,8 +91,17 @@ func _go(p: int) -> void:
 		_: _finish()
 
 
+## The angler's made: on to the arrival.
+func resume() -> void:
+	_made = true
+	_waiting = false
+	_prompts.visible = true
+	_bg.color = Color(0.02, 0.02, 0.03)
+	_go(3)
+
+
 func _process(dt: float) -> void:
-	if _done:
+	if _done or _waiting:
 		return
 	_t += dt
 	match part:
@@ -93,7 +113,7 @@ func _process(dt: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _done or not visible:
+	if _done or _waiting or not visible:
 		return
 	if event.is_action_pressed("help") or event.is_action_pressed("ui_cancel"):
 		skip()
@@ -118,11 +138,7 @@ func next() -> void:
 
 
 func skip() -> void:
-	if part < 3:
-		_go(3)
-		_t = HOLD[3] - 1.2
-	else:
-		_go(4)
+	_go(3 if part < 3 else 4)
 
 
 # ------------------------------------------------------------ 1. the kitchen table

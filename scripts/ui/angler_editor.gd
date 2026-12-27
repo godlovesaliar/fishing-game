@@ -10,7 +10,8 @@ extends Control
 ## Esc; click a row to step it, click its swatch for the next colour, drag the angler
 ## to turn it, scroll over it to zoom.
 ##
-## Opened from the main menu (TitleScreen). Saves with AnglerLook.save() and tells
+## Opened from the main menu (TitleScreen), the pause menu, and in the middle of a new
+## story's opening, where there's no backing out of it (`must`). Saves with AnglerLook.save() and tells
 ## every angler in the game to restyle; emits `closed` when it's done.
 
 signal closed
@@ -23,6 +24,7 @@ const PREVIEW := Rect2(214, 0, 266, 252)
 const FACE_ROWS := ["skin", "hair", "beard", "hat"]
 const TURN_SPEED := 2.4          # radians a second with L1 / R1 or the stick
 
+var must := false                # a new story: only Done closes it
 var look := {}
 var _start := {}                 # the look when the editor opened (Cancel goes back to it)
 var _card: Control
@@ -241,6 +243,7 @@ func _build_card() -> void:
 	var cancel := Paper.journal_button(_card, _page(), AnglerLook.ROWS.size() + 1, 100, 70, "Cancel")
 	cancel.pressed.connect(func(): _close(false))
 	cancel.focus_entered.connect(func(): queue_redraw())
+	cancel.visible = not must
 	buttons.append(done)
 	_link(buttons, cancel)
 	_refresh()
@@ -266,6 +269,8 @@ func _link(buttons: Array, cancel: Button) -> void:
 		b.focus_previous = b.get_path_to(up)
 		b.focus_next = b.get_path_to(dn)
 	var done: Button = buttons[n - 1]
+	if must:
+		return
 	done.focus_neighbor_right = done.get_path_to(cancel)
 	cancel.focus_neighbor_left = cancel.get_path_to(done)
 	cancel.focus_neighbor_right = cancel.get_path()
@@ -362,7 +367,8 @@ func _input(event: InputEvent) -> void:
 	elif event.is_action_pressed("cycle_look"):
 		_zoom_override = 0.0 if _zoom > 0.5 else 1.0
 	elif event.is_action_pressed("cancel") or event.is_action_pressed("ui_cancel"):
-		_close(true)
+		if not must:
+			_close(true)
 	else:
 		handled = false
 	if handled:
@@ -375,4 +381,6 @@ func _draw() -> void:
 	var pad: bool = GameInput.using_pad
 	var pairs := [["cancel", "Done"], ["interact", "Color"], ["tackle", "Random"],
 		["L1 / R1" if pad else "Q / E", "Turn"], ["cycle_look", "Zoom"]]
+	if must:
+		pairs.remove_at(0)
 	Gauges.prompt_row(self, Vector2(CARD.position.x + 4, 258), pairs)

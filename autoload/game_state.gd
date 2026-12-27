@@ -7,9 +7,16 @@ signal equipment_changed
 signal creel_changed
 signal worn_changed
 
-const SAVE_PATH := "user://save.json"
-## Tests run with their own save so they never touch the player's.
-var save_path := "user://test_save.json" if OS.get_cmdline_args().has("-s") or OS.get_cmdline_args().has("--script") else SAVE_PATH
+## Story mode keeps this many save files. Each has a folder of its own under SAVES
+## (file_1, file_2 ...) with everything that belongs to it: the save, the paper maps and
+## the angler. Settings are shared by all of them.
+const FILES := 5
+const SAVES := "user://saves/"
+## The file being played: 1 to FILES, the one last saved when the game starts. Free Fish
+## plays on it too (gear, cash, lakes, angler). 0: no story yet, so Free Fish has a folder
+## of its own (and the tests theirs, so they never touch the player's).
+var file := 0
+var save_path := file_path(0, "save.json")
 ## Story mode starts with what's left of a $20 bill after buying the land for $13
 ## (Booker's story), a sandwich and one worm, and no rod: the shopkeeper at Bruce's
 ## Baits gives you his granddaughter's old princess rod on your first visit (Story).
@@ -123,7 +130,87 @@ func _ready() -> void:
 	if _is_test:
 		give_rod(START_ROD)   # (the tests fish from the start)
 	else:
-		_peek_story_map()
+		_adopt_single_save()
+		use_file(last_file())
+
+
+# ------------------------------------------------------------ save files
+
+## Where file `n` keeps something ("save.json", "angler.json", "map_<lake>.json").
+func file_path(n: int, what: String) -> String:
+	if _testing():
+		return "user://test_" + what if n == 0 else "user://test_saves/file_%d/%s" % [n, what]
+	return SAVES + ("free_fish/" if n == 0 else "file_%d/" % n) + what
+
+
+static func _testing() -> bool:
+	return OS.get_cmdline_args().has("-s") or OS.get_cmdline_args().has("--script")
+
+
+## Points the game at a save file (load_game() reads it).
+func use_file(n: int) -> void:
+	file = n
+	save_path = file_path(n, "save.json")
+	DirAccess.make_dir_recursive_absolute(save_path.get_base_dir())
+	AnglerLook.use(file_path(n, "angler.json"))
+	_peek_story_map()
+
+
+## The story file saved last, or 0 if there are none.
+func last_file() -> int:
+	var best := 0
+	var newest := -1
+	for n in range(1, FILES + 1):
+		var p := file_path(n, "save.json")
+		if FileAccess.file_exists(p) and int(FileAccess.get_modified_time(p)) > newest:
+			newest = int(FileAccess.get_modified_time(p))
+			best = n
+	return best
+
+
+## What the title screen says about a file: {} if it's empty, {"day", "cash"}, or
+## {"damaged": true} if there's a save that can't be read.
+func file_info(n: int) -> Dictionary:
+	var p := file_path(n, "save.json")
+	if not FileAccess.file_exists(p):
+		return {}
+	var data = JSON.parse_string(FileAccess.get_file_as_string(p))
+	if typeof(data) != TYPE_DICTIONARY:
+		return {"damaged": true}
+	return {"day": int(data.get("day", 1)), "cash": int(data.get("cash", 0))}
+
+
+## Erases a file: the save, its maps and its angler.
+func erase_file(n: int) -> void:
+	var dir := file_path(n, "save.json").get_base_dir()
+	if n < 1 or not DirAccess.dir_exists_absolute(dir):
+		return
+	for f in DirAccess.get_files_at(dir):
+		DirAccess.remove_absolute(dir.path_join(f))
+	DirAccess.remove_absolute(dir)
+
+
+## The game used to have one save, loose in user://. The first time this runs, a copy of it
+## (with its maps and angler) becomes File 1; the old files stay where they are as a backup.
+## Copied to one side first, so a copy that's cut short is just made again next time.
+func _adopt_single_save() -> void:
+	if DirAccess.dir_exists_absolute(SAVES):
+		return
+	var old: Array = Array(DirAccess.get_files_at("user://")).filter(func(f: String):
+		return f == "save.json" or f == "angler.json" or (f.begins_with("map_") and f.ends_with(".json")))
+	if old.is_empty():
+		return
+	var side := "user://saves_copying/"
+	var to := side + ("file_1/" if old.has("save.json") else "free_fish/")
+	DirAccess.make_dir_recursive_absolute(to)
+	for f in old:
+		var err := DirAccess.copy_absolute("user://" + f, to + f)
+		if err != OK:
+			push_error("Couldn't copy the old save's %s (error %d)" % [f, err])
+			return
+	var moved := DirAccess.rename_absolute(side.trim_suffix("/"), SAVES.trim_suffix("/"))
+	if moved != OK:
+		push_error("Couldn't put the old save in File 1 (error %d)" % moved)
 
 
 ## Turner Pond: home (the home base, the story's props, the canoe).
@@ -841,9 +928,10 @@ func new_game() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
 
 
-## Back to a fresh start in memory (after new_game() removes the file): every
-## script variable of these autoloads goes back to its starting value.
+## Back to a fresh start in memory: every script variable of these autoloads goes back
+## to its starting value. (The save file being played stays the same one.)
 func reset_progress() -> void:
+	var playing := file
 	for n in [self, Camp, HomeBase, FishLog, WorldClock, Story]:
 		var fresh: Object = n.get_script().new()
 		for p in n.get_script().get_script_property_list():
@@ -851,6 +939,8 @@ func reset_progress() -> void:
 				var v = fresh.get(p.name)
 				n.set(p.name, v.duplicate(true) if (v is Array or v is Dictionary) else v)
 		fresh.free()
+	file = playing
+	save_path = file_path(file, "save.json")
 
 
 func _keys_to_str(d: Dictionary) -> Dictionary:
