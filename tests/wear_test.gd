@@ -98,8 +98,8 @@ func _run() -> void:
 		await _f(3)
 	_expect(gs.equipped_rod == &"mh_baitcaster", "L2 swaps to the other rod")
 	# the menu
-	await _tap(JOY_BUTTON_LEFT_STICK)
-	await _tap(JOY_BUTTON_Y)
+	await _tap(JOY_BUTTON_B)
+	await _tap(JOY_BUTTON_RIGHT_SHOULDER)
 	var menu = main.pack_menu
 	menu._slot = 3
 	menu._update()

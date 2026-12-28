@@ -472,7 +472,7 @@ func use(p: Dictionary) -> void:
 
 func _use_label(p: Dictionary) -> String:
 	match String(HomeRoom.PIECES[p.kind].use):
-		"sleep": return "Sleep  ·  hold: rest"
+		"sleep": return "Sleep"
 		"sit": return "Sit"
 		"light": return "Put out" if HomeBase.room.light else "Light"
 		"store": return "Open"
@@ -509,7 +509,7 @@ func _sit(dt: float) -> void:
 		if Camp.enabled:
 			Camp.energy = minf(100.0, Camp.energy + mins / 60.0 * SIT_REST)
 		WorldClock.advance(mins)
-	elif Input.is_action_just_pressed("interact") or GameInput.raw_move_vector().length() > 0.5:
+	elif GameInput.raw_move_vector().length() > 0.5:
 		stand_up()
 
 
@@ -729,7 +729,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.is_action_pressed("interact"):
 			if not _picked.is_empty():
 				_put_away(_picked)
-		elif event.is_action_pressed("cancel") or event.is_action_pressed("drag_up"):
+		elif event.is_action_pressed("cancel"):
 			_done_arranging()
 		else:
 			return
@@ -956,11 +956,13 @@ func prompts() -> Array:
 			var out: Array = [["move", "Walk"]]
 			if not _near.is_empty():
 				out.append(["interact", _use_label(_near)])
+				if _near.kind == "cot":
+					out.append(["interact_hold", "Rest"])
 			elif _by_door():
-				out.append_array([["interact", "Go out"], ["drag_up", "Arrange"]])
+				out.append_array([["interact", "Outside"], ["drag_up", "Arrange", {"show": true}]])
 			return out
 		SITTING:
-			return [["reel", "Pass time"], ["interact", "Stand up"]]
+			return [["reel", "Pass time"]]
 		PICKING:
 			var out: Array = [["move", "Choose"]]
 			if not _picked.is_empty():

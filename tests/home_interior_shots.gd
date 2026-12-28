@@ -124,7 +124,7 @@ func _run() -> void:
 	p.position = (hb.home_at() + Vector2(sin(hb.home_yaw), cos(hb.home_yaw)) * 1.1) * 16.0
 	await _frames(3)
 	clock.minutes = 11.0 * 60.0
-	_check(main._fire_near(p.position / 16.0).get("kind", "") == "home_door", "Go in")
+	_check(main._fires_near(p.position / 16.0).any(func(t): return t.kind == "home_door"), "Inside")
 	main._enter_home()
 	await create_timer(0.8).timeout
 	_check(main.mode == main.Mode.INSIDE and gs.inside, "inside")

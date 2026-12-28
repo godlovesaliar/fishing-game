@@ -71,7 +71,7 @@ func _run() -> void:
 	var s: Dictionary = hb.log_seats(site)[0]
 	p.position = hb.ring_spot(site) * 16.0 - s.face * -0.0 + s.face * 14.0
 	await _frames(3)
-	check(String(p.world_action.call().get("label", "")) == "Cook", "far side of the fire: Cook")
+	check(String(p.world_action.call().get("label", "")) == "Fire", "far side of the fire: Fire")
 	p.position = (s.pos - s.face * 0.3) * 16.0
 	await _frames(3)
 	check(String(p.world_action.call().get("label", "")) == "Rest", "by the log: Rest")
@@ -106,16 +106,16 @@ func _run() -> void:
 			r._t = 16.9
 			await create_timer(0.3).timeout
 			await _shot("idle_mallow_eat")
-	# R3: this one, just sitting, the next one, just sitting...
+	# D-pad: this one, just sitting, the next one, just sitting...
 	r.start("line")
 	await create_timer(1.0).timeout
 	var seen := []
 	for i in 6:
-		await _press("horn")
+		await _press("pick_next")
 		await create_timer(0.8).timeout
 		seen.append(r.doing)
-	check(seen == ["", "mallow", "", "whittle", "", "line"], "R3 goes through them: %s" % [seen])
-	await _press("horn")
+	check(seen == ["", "mallow", "", "whittle", "", "line"], "the D-pad goes through them: %s" % [seen])
+	await _press("pick_next")
 	await create_timer(9.0).timeout
 	check(r.doing == "", "and just sits till asked")
 	# the zoom is yours while you sit
@@ -143,12 +143,12 @@ func _run() -> void:
 	check(not main.cook_menu.visible and p.resting, "still sitting after")
 	await _shot("after_cooking")
 	await _press("pack")
-	check(main.pack_menu.visible, "L3 is still the pack")
+	check(main.pack_menu.visible, "the pack still opens")
 	await _press("cancel")
 	await create_timer(0.6).timeout
 	check(p.resting, "still sitting after the pack")
-	await _press("cancel")
-	check(not p.resting and main.mode == main.Mode.OVERWORLD, "Circle gets up")
+	await _press("move_down", 0.3)
+	check(not p.resting and main.mode == main.Mode.OVERWORLD, "walking off gets up")
 	await create_timer(0.8).timeout
 	check(not r._stick.visible and not r._knife.visible and r.doing == "", "hands empty again")
 	await _shot("up")
@@ -167,14 +167,14 @@ func _bed(site: Vector2i, hb, camp) -> void:
 	var h = main.home_in
 	h._pos = h._free_near(h.place_of(hb.room.pieces[0]) * Vector3(0.7, 0, 0.1))
 	await _frames(4)
-	check(h.prompts().any(func(q): return "rest" in String(q[1])), "bed offers rest")
+	check(h.prompts().any(func(q): return String(q[1]) == "Rest"), "bed offers rest")
 	await _press("interact", 0.5)
 	check(h.doing == h.SITTING, "hold: sitting on the bed")
 	var e: float = camp.energy
 	await create_timer(2.0).timeout
 	check(camp.energy > e + 0.3, "energy comes back on the bed")
 	await _shot("bed")
-	await _press("interact")
+	await _press("move_down", 0.3)
 	check(h.doing == h.WALKING, "up again")
 	h._pos = h._free_near(h.place_of(hb.room.pieces[0]) * Vector3(0.7, 0, 0.1))
 	await _frames(4)

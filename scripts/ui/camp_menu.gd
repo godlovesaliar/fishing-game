@@ -17,6 +17,11 @@ var map: LakeMap
 var map_data: MapData
 var tile := Vector2i.ZERO
 var in_boat := false
+var in_truck := false
+
+
+func _init() -> void:
+	open_action = "camp"
 
 
 var _acts: Array = []    # [text, callable, enabled]
@@ -114,6 +119,10 @@ func _note(text: String, heading := false) -> void:
 
 
 func _gather() -> void:
+	if in_truck:
+		_note("Get out to make camp or gather bait.")
+		_pond_notes()
+		return
 	if in_boat:
 		_note("Step ashore to make camp or gather bait.")
 		_pond_notes()

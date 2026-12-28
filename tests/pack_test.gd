@@ -1,5 +1,5 @@
 extends SceneTree
-## The pack menu with a controller: L3 opens it, the D-pad goes from thing to thing and
+## The pack menu with a controller: Circle opens it, the D-pad goes from thing to thing and
 ## reaches all of them, Cross eats, Triangle flips to the gear side and back, Circle closes
 ## and the angler can walk again without casting or opening the fish log.
 ##   godot --headless -s tests/pack_test.gd
@@ -42,8 +42,8 @@ func _run() -> void:
 	gs.gear = {}
 	gs.creel = []
 	gs.finds = []
-	await _tap(JOY_BUTTON_LEFT_STICK)
-	_expect(menu.visible, "L3 opens the pack")
+	await _tap(JOY_BUTTON_B)
+	_expect(menu.visible, "Circle opens the pack")
 	_expect(main.overworld.player.locked, "the angler stands still meanwhile")
 	_expect(menu._entries.keys() == ["food:sandwich"], "only what you carry is laid out")
 	await _tap(JOY_BUTTON_A)
@@ -52,10 +52,10 @@ func _run() -> void:
 	_expect(not camp.food.has(&"sandwich") and menu._entries.is_empty() and menu._sel == "", "eating the last one clears it away")
 	await _tap(JOY_BUTTON_A)
 	await _tap(JOY_BUTTON_DPAD_LEFT)
-	await _tap(JOY_BUTTON_Y)
+	await _tap(JOY_BUTTON_RIGHT_SHOULDER)
 	_expect(menu.view.gear, "an empty pack still flips to the gear side")
-	await _tap(JOY_BUTTON_LEFT_STICK)
-	_expect(not menu.visible, "L3 closes it")
+	await _tap(JOY_BUTTON_B)
+	_expect(not menu.visible, "Circle closes it")
 	await create_timer(0.5).timeout
 	_expect(not menu.visible, "and it stays closed")
 	# a full pack
@@ -68,7 +68,7 @@ func _run() -> void:
 		gs.gear[g] = 1
 	gs.creel = [{"species": "largemouth", "weight": 3.0, "length": 17.0}]
 	gs.finds = ["antler"]
-	await _tap(JOY_BUTTON_LEFT_STICK)
+	await _tap(JOY_BUTTON_B)
 	_expect(menu._entries.size() == 20, "everything carried is laid out (%d things)" % menu._entries.size())
 	_expect(menu._entries.size() == menu.view.keys().size(), "each with its model")
 	# every thing can be reached with the D-pad from where it starts
@@ -84,15 +84,11 @@ func _run() -> void:
 				todo.append(menu._sel)
 	var missed: Array = menu._entries.keys().filter(func(k): return not seen.has(k))
 	_expect(missed.is_empty(), "the D-pad reaches everything %s" % ", ".join(missed))
-	menu._sel = "gear:headlamp"
-	var was: bool = gs.headlamp_on
-	await _tap(JOY_BUTTON_A)
-	_expect(gs.headlamp_on != was, "Cross switches the headlamp")
-	await _tap(JOY_BUTTON_Y)
+	await _tap(JOY_BUTTON_RIGHT_SHOULDER)
 	_expect(menu.view.gear, "Triangle goes to the gear side")
 	await _tap(JOY_BUTTON_DPAD_DOWN)
 	_expect(menu.view.slot == "waist", "the D-pad picks a slot")
-	await _tap(JOY_BUTTON_Y)
+	await _tap(JOY_BUTTON_RIGHT_SHOULDER)
 	_expect(not menu.view.gear, "Triangle comes back")
 	await _tap(JOY_BUTTON_B)
 	await create_timer(0.6).timeout

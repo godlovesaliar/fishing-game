@@ -6,7 +6,7 @@ extends MenuBase
 ## (fish, bait, a spot, a snag, a camp, a note) and scribble in pencil.
 ##
 ## Pad: left stick moves the cursor (the sheet slides when you push the edge), right
-## stick up / down or L1 / R1 zooms, Cross pins (or opens the pin under the cursor),
+## stick up / down zooms, Cross pins (or opens the pin under the cursor),
 ## hold Square to draw, hold Triangle to rub out, L3 finds you again, Circle or Create
 ## folds it away. Mouse: point, left click pins, hold right to draw, hold middle to rub
 ## out, wheel zooms, WASD slides the sheet, V finds you, Esc or M folds it.
@@ -235,11 +235,13 @@ func _process(dt: float) -> void:
 			center += slide / EDGE * CURSOR_SPEED * dt / zoom
 			_clamp_center()
 			_apply_view()
-	# zoom: right stick up / down, or the bumpers
+	# zoom: right stick up / down (Q / E on the keyboard)
 	var rs := GameInput.right_stick()
 	if absf(rs.y) > 0.3:
 		zoom_by(pow(1.8, -rs.y * dt * 2.0), cursor)
-	if Input.is_action_pressed("drag_up"):
+	if GameInput.using_pad:
+		pass
+	elif Input.is_action_pressed("drag_up"):
 		zoom_by(pow(1.8, dt * 2.0), cursor)
 	elif Input.is_action_pressed("drag_down"):
 		zoom_by(pow(1.8, -dt * 2.0), cursor)

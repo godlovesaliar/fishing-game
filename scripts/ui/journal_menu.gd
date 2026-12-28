@@ -1,6 +1,6 @@
 class_name JournalMenu
 extends MenuBase
-## The angler's notebook, opened with Circle on foot: in story mode Goals, Rumors, Tips
+## The angler's notebook, opened with L3: in story mode Goals, Rumors, Tips
 ## and Finds, and always the Fish log, as tabs of one 3D book. The right page lists the
 ## tab's entries (checked off in pencil when done); the left page is the picked entry,
 ## with its steps ticked one by one (or the picked fish, with its photo and notes).
@@ -89,7 +89,9 @@ func _input(event: InputEvent) -> void:
 		return
 	if event.is_action("ui_cancel") or event.is_action("cancel"):
 		return
-	if event.is_action_pressed("drag_up"):
+	if event.is_action_pressed("fish_log"):
+		close()
+	elif event.is_action_pressed("drag_up"):
 		turn(tab + 1)
 	elif event.is_action_pressed("drag_down"):
 		turn(tab - 1)

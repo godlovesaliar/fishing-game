@@ -132,13 +132,13 @@ func _run() -> void:
 			if id == "battery":
 				await _wait(0.8)
 				await _shot("2b_cart_" + id)
-				p._interact()   # set it down halfway
+				main._haul_do("cart_down")   # set it down halfway
 				check(story.cart_part == "" and story.part_pos(id) != story.TRUCK_PARTS[id][1], "set down off the cart, it stays there")
 				t = story.nearest(p.position / 16.0)
 				main._world_happen(t)
 			p.position = (story.TRUCK_WRECK_AT + Vector2(1.0, 1.2)) * 16.0
 			await _wait(0.3)
-			p._interact()
+			main._haul_do("cart_down")
 			check(p.carrying == "" and id in story.truck_parts, "wheeled to the truck: the %s goes in" % id)
 		else:
 			check(t.get("label") == "Pick up", "the %s goes in your pack" % id)
@@ -242,7 +242,7 @@ func _run() -> void:
 	p2.position = ramp + Vector2(-40, 0)
 	p2.facing = Vector2.RIGHT
 	await _wait(0.6)
-	p2._interact()
+	m2._haul_do("canoe_down")
 	check(p2.carrying == "" and not m2.overworld.boat.ashore, "canoe in at the ramp (no rental)")
 	m2.iso.zoom = 6.0
 	await _wait(1.2)

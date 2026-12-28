@@ -1602,10 +1602,17 @@ func _rest_tick(p: Player) -> void:
 		_rest.resting = p.resting
 
 
-## R3 on the log: the next thing to do with your hands (see RestPose.next).
-func next_idle() -> void:
+## D-pad left/right on the log: the next thing to do with your hands (see RestPose.next).
+func next_idle(step := 1) -> void:
 	if _rest and _rest.resting:
-		_rest.next()
+		_rest.next(step)
+
+
+## How bright the headlamp should be now, 0 to 1: after dark, with one that's switched on.
+static func lamp_wanted() -> float:
+	if not GameState.has_gear(&"headlamp") or not GameState.headlamp_on:
+		return 0.0
+	return clampf((0.35 - WorldClock.daylight()) / 0.25, 0.0, 1.0)
 
 
 func _place_camera(_dt: float) -> void:
@@ -1632,10 +1639,7 @@ func _place_camera(_dt: float) -> void:
 	camera.size = lerpf(camera.size, want, 0.15 if _rest_w <= 0.0 or _rest_own else 0.05)
 	# the headlamp comes on after dark, if you own one and haven't switched it off
 	# (fades in through dusk, and eases on and off when switched)
-	var lamp_want := 0.0
-	if GameState.has_gear(&"headlamp") and GameState.headlamp_on:
-		lamp_want = clampf((0.35 - WorldClock.daylight()) / 0.25, 0.0, 1.0)
-	lamp = move_toward(lamp, lamp_want, _dt * 3.0)
+	lamp = move_toward(lamp, lamp_wanted(), _dt * 3.0)
 	player_model.set_lamp(lamp)
 	camera.global_transform = Transform3D(Basis.IDENTITY, _cam_target + Basis(Vector3.UP, yaw) * CAM_OFFSET)
 	camera.look_at(_cam_target, Vector3.UP)

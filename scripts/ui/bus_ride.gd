@@ -4,7 +4,7 @@ extends Control
 ## line runs New Bedford - Mattapoisett - Marion - Wareham and a little bus (or the truck)
 ## rolls along it, out of the stop you got on at, as far as the other lake has loaded
 ## (Loading.progress): it pulls in at the far end when the lake is ready. main.gd hands
-## it to Loading and reloads right away. Cross (or Options) lets it catch up at once.
+## it to Loading and reloads right away. Cross lets it catch up at once.
 
 signal done
 
@@ -43,7 +43,7 @@ func _ready() -> void:
 func _process(dt: float) -> void:
 	_t += dt
 	queue_redraw()
-	if _t > 0.6 and (Input.is_action_just_pressed("confirm") or Input.is_action_just_pressed("help")):
+	if _t > 0.6 and Input.is_action_just_pressed("confirm"):
 		_t = maxf(_t, TIME)
 		_hurry = true
 	if follow_load:

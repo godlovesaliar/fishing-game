@@ -1075,6 +1075,8 @@ func _drive_angler(dt: float) -> void:
 		if _fight_mode in [FightLogic.Mode.RUN, FightLogic.Mode.DIVE]:
 			angler.yank(clampf(0.45 + uw.fight.stamina * 0.55, 0.0, 1.0))
 			kick_camera(Vector2(uw.dir, 0.5), KICK_RUN)
+	_lamp = move_toward(_lamp, 0.0 if uw.in_shack else IsoWorld.lamp_wanted(), dt * 3.0)
+	angler.set_lamp(_lamp)
 	angler.fight_hold = uw.fight.rod if fighting else Vector2.ZERO
 	_angler_phase = phase
 	var shaking: bool = fighting and uw.fight.mode == FightLogic.Mode.SHAKE
@@ -1103,6 +1105,8 @@ func _screen_px(at: Vector3) -> Vector2:
 
 ## The twitch as (toward the water, up): the way the right stick was flicked, or a
 ## snap of the tip downward for a button press.
+var _lamp := 0.0   # the headlamp, as IsoWorld.lamp
+
 func _twitch_dir() -> Vector2:
 	if GameInput.rod_flick_this_frame:
 		var st := GameInput.right_stick()

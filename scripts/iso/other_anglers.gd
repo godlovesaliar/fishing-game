@@ -552,7 +552,7 @@ func nearest(at: Vector2, in_boat: bool, by_shore := false) -> Dictionary:
 		var d: float = at.distance_to(n.pos)
 		if standoff(n) and (n.model as Angler).visible and d < (SHOUT_REACH if n.stealing else MAD_REACH) and d < bd:
 			bd = d
-			best = {"kind": "angler_wave", "label": "Wave off %s" % String(n.name).split(" ")[0], "pos": n.pos, "i": i}
+			best = {"kind": "angler_wave", "label": "Wave off", "pos": n.pos, "i": i}
 	if not best.is_empty():
 		return best
 	for i in npcs.size():
@@ -564,7 +564,7 @@ func nearest(at: Vector2, in_boat: bool, by_shore := false) -> Dictionary:
 		var d: float = at.distance_to(n.pos)
 		if d < (BOAT_TALK_REACH if in_boat or n.boat != null else TALK_REACH) and d < bd:
 			bd = d
-			best = {"kind": "angler", "label": "Talk to %s" % String(n.name).split(" ")[0], "pos": n.pos, "i": i}
+			best = {"kind": "angler", "label": "Talk", "pos": n.pos, "i": i}
 	return best
 
 

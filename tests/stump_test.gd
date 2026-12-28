@@ -95,7 +95,7 @@ func _run() -> void:
 	for i in 3:
 		await process_frame
 	var labels: Array = main.overworld.prompts().map(func(x): return x[1])
-	check(labels.has("Hold: Dig up stump"), "and the prompt shows (%s)" % [labels])
+	check(labels.has("Dig up"), "and the prompt shows (%s)" % [labels])
 	while p.busy_t > 0.0:   # (still putting the axe away)
 		await process_frame
 	await _press_square(p)

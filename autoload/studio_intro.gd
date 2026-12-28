@@ -8,6 +8,9 @@ extends CanvasLayer
 ## before the world is ready, Loading's black screen with its progress line takes over.
 ## The tree is paused while they run and any key, button or click skips to the next one.
 ##
+## At startup a card follows them, before the main menu: the game's built for a DualSense.
+## Any button moves on, or it does by itself after NOTICE_FOR seconds.
+##
 ## Credits can reuse them:  await StudioIntro.play_all()
 
 signal finished
@@ -18,6 +21,12 @@ const CLIPS := [
 	"res://assets/video/studio/studio_godot.ogv",
 ]
 
+## The DualSense card. The line is Booker's to write; "..." stands in until then.
+const NOTICE := {"head": "Built for DualSense", "line": "...", "no_pad": "No controller found"}
+const NOTICE_FOR := 6.0
+
+var _notice: Control
+var _notice_t := 0.0
 var _player: VideoStreamPlayer
 var _queue: Array = []
 var _running := false
@@ -93,13 +102,57 @@ func skip() -> void:
 
 func _next() -> void:
 	if _queue.is_empty():
-		_end()
+		if _boot and _notice == null:
+			_show_notice()
+		else:
+			_end()
 		return
 	_player.stream = load(_queue.pop_front())
 	_player.play()
 
 
+func _show_notice() -> void:
+	_player.stop()
+	_player.visible = false
+	_notice = Control.new()
+	_notice.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_notice.modulate.a = 0.0
+	add_child(_notice)
+	# (loaded here, not at the top: an autoload is compiled before the first frame)
+	var g: GDScript = load("res://scripts/ui/gauges.gd")
+	var theme_of: GDScript = load("res://scripts/ui/ui_theme.gd")
+	var ink := Color("ece4d0")
+	_notice.draw.connect(func():
+		# the four face buttons, as they sit on the pad
+		var c := Vector2(240, 92)
+		for b in [["Triangle", Vector2(0, -20)], ["Cross", Vector2(0, 20)], ["Square", Vector2(-20, 0)], ["Circle", Vector2(20, 0)]]:
+			_notice.draw_set_transform(c + b[1], 0.0, Vector2.ONE * 2.2)
+			g.glyph(_notice, Vector2(-4.5, 0), b[0])
+		_notice.draw_set_transform(Vector2.ZERO)
+		var row := func(y: float, text: String, size: int, col: Color, font: Font):
+			_notice.draw_string(font, Vector2(40, y), text, HORIZONTAL_ALIGNMENT_CENTER, 400, size, col)
+		row.call(152.0, NOTICE.head, 18, ink, theme_of.title_font())
+		row.call(174.0, NOTICE.line, 9, Color(ink, 0.8), theme_of.hud_font())
+		if Input.get_connected_joypads().is_empty():
+			row.call(200.0, NOTICE.no_pad, 9, Color("e07a5a"), theme_of.hud_font(true)))
+	create_tween().tween_property(_notice, "modulate:a", 1.0, 0.4)
+
+
+func _process(dt: float) -> void:
+	if _notice == null:
+		return
+	_notice_t += dt
+	_notice.queue_redraw()   # (a controller may turn up while it's showing)
+	if _notice_t > NOTICE_FOR:
+		_end()
+
+
 func _end() -> void:
+	if _notice:
+		_notice.queue_free()
+		_notice = null
+	_player.visible = true
 	_running = false
 	visible = false
 	_player.stop()

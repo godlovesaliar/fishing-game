@@ -78,16 +78,15 @@ func set_active(on: bool) -> void:
 	player.locked = not on
 
 
-## The hand cart's Square prompt while you push it (set by main: "Take log  ·  hold: park cart").
-var cart_hint: Callable
+## How many things the D-pad can switch between here (set by main).
+var choice_count: Callable
+## How high off the ground a thing's prompt sits (tiles).
+const PROMPT_UP := {"tent": 1.0, "home_door": 1.5, "truck": 1.1, "shop": 1.4, "bus": 1.6, "yard": 1.4, "tree": 1.0, "dam_tree": 1.0,
+	"angler": 1.35, "angler_wave": 1.35, "route_hitchhiker": 1.35}
 
 
-## Some things come before boarding the boat beside you (Player._story_first).
-func _first_label() -> String:
-	if not player.world_action.is_valid() or player.in_boat or player.carrying != "":
-		return ""
-	var t: Dictionary = player.world_action.call()
-	return String(t.label) if String(t.get("kind", "")) in Player.FIRST_KINDS else ""
+func _switch() -> bool:
+	return choice_count.is_valid() and int(choice_count.call()) > 1
 
 
 ## Context prompts for the HUD.
@@ -96,56 +95,52 @@ func prompts() -> Array:
 		return []
 	match player.state:
 		Player.State.AIM:
-			return [["aim", "Aim"], ["cast", "Release to cast"], ["cancel", "Cancel"]]
+			return [["aim", "Aim"], ["cast", "Release"], ["cancel", "Cancel"]]
 		Player.State.FLIGHT:
 			return []
 		Player.State.DRIVE:
-			return [["steer", "Steer"], ["throttle", "Gas / brake"], ["interact", "Get out"], ["horn", "Horn"], ["pack", "Pack"]]
+			return [["steer", "Steer"], ["throttle", "Gas / brake"], ["interact", "Get out"], ["horn", "Horn", {"quiet": true}], ["tackle", "Tackle"], ["pack", "Pack"]]
 		Player.State.BOAT:
 			var out: bool = player.rod_out()
 			var p := [["cast", "Cast"]] if out else [["steer", "Steer"], ["throttle", "Throttle" if boat.motor else "Paddle"]]
 			var act: String = player.boat_hold_label()
 			var rod := "" if not GameState.has_rod() else "Stow rod" if out else "Rod out"
 			if act != "":
-				p.append(["interact", "Hold: " + act.left(1).to_lower() + act.substr(1)])
+				p.append(["interact_hold", act, {"switch": _switch()}])
 			if rod != "":
-				p.append(["interact", rod])   # (shown only when the usual prompts are)
+				p.append(["interact", rod, {"quiet": true}])   # (shown only when the usual prompts are)
 			if player.can_swap_rod():
 				p.append(["swap_rod", "Swap rod"])
 			p.append(["tackle", "Tackle"])
 			p.append(["pack", "Pack"])
 			return p
 	if player.resting:
-		return [["interact", "Cook"], ["horn", "Next idle"], ["cancel", "Stand up"], ["tackle", "Tackle"], ["pack", "Pack"], ["camp", "Camp"]]
+		return [["interact", "Fire"], ["pick", "Idle"], ["tackle", "Tackle"], ["pack", "Pack"], ["camp", "Camp"]]
 	var p2 := [["move", "Walk"]]
 	if not (GameInput.using_pad and player.rod_out()):   # (R2 casts with the rod out)
 		p2.append(["jog", "Sprint"])
-	if GameState.has_rod() and player.carrying == "":
-		p2.append(["cast", "Cast"] if player.rod_out() or not GameInput.using_pad else ["swap_rod", "Rod out"])
-	if player.carrying == "canoe":
-		p2.append(["interact", "Put in" if player._launch_spot() != Vector2.INF else "Set down"])
-	elif player.pushing_cart():
-		p2.append(["interact", String(cart_hint.call()) if cart_hint.is_valid() else "Hold: park cart"])
-	elif _first_label() != "":
-		p2.append(["interact", _first_label()])
-	elif player.near_boat():
-		p2.append(["interact", "Hold: board"])
-	elif player.near_shop():
-		p2.append(["interact", "Bait shop"])
+	if GameState.has_rod() and player.carrying == "" and (player.rod_out() or not GameInput.using_pad):
+		p2.append(["cast", "Cast"])
+	var t: Dictionary = player.world_action.call() if player.world_action.is_valid() and player.carrying != "canoe" else {}
+	var kind := String(t.get("kind", ""))
+	if kind == "" or kind == "rod":   # (shown only when the D-pad chose it, or with the usual prompts)
+		if GameState.has_rod() and player.carrying == "":
+			p2.append(["interact", "Stow rod" if player.rod_out() else "Rod out", {"quiet": kind == "", "switch": kind == "rod"}])
 	else:
-		var t: Dictionary = player.world_action.call() if player.world_action.is_valid() else {}
-		if Player.HOLD_KINDS.has(String(t.get("kind", ""))):
-			p2.append(["interact", "Hold: %s" % String(t.label)])   # (a tap still stows the rod)
-		elif not t.is_empty():
-			p2.append(["interact", String(t.label)])
-		# (Square with nothing near still stows / takes out the rod: no prompt for it, Booker)
+		var o := {"at": [t.pos, PROMPT_UP.get(kind, 0.55)], "switch": _switch()}
+		if kind in Player.HOLD_KINDS:
+			p2.append(["interact_hold", String(t.label), o])
+		else:
+			p2.append(["interact", String(t.label), o])
+			if kind == "truck" and String(t.get("trailer", "")) != "":
+				p2.append(["interact_hold", String(t.trailer).capitalize(), o])
 	var haul: Dictionary = player.haul_target()
 	if not haul.is_empty():
-		p2.append(["haul", "Hold: %s" % String(haul.label)])
+		var same: bool = haul.has("pos") and t.has("pos") and (haul.pos as Vector2).distance_to(t.pos) < 0.3
+		p2.append(["haul", String(haul.label)] + ([{"at": p2[-1][2].at if same else [haul.pos, 0.55]}] if haul.has("pos") else []))
 	if player.can_swap_rod():
 		p2.append(["swap_rod", "Swap rod"])
 	p2.append(["tackle", "Tackle"])
 	p2.append(["pack", "Pack"])
-	if not (GameInput.using_pad and player.rod_out()):
-		p2.append(["camp", "Camp"])
+	p2.append(["camp", "Camp"])
 	return p2

@@ -7,28 +7,33 @@ signal device_changed(is_pad: bool)
 var using_pad: bool = false
 var _rod_stick_was_out := false
 var rod_flick_this_frame := false
+var _rod_stick_was_up := false
+var rod_lift_this_frame := false
 
 # action -> [keys], [mouse buttons], [joy buttons], [joy axis, sign]
+## Each thing has one input on the pad. The D-pad is for switching between things in reach
+## (and still moves the selection in menus, see nav_dir).
 const BINDINGS := {
-	"move_left": [[KEY_A, KEY_LEFT], [], [JOY_BUTTON_DPAD_LEFT], [JOY_AXIS_LEFT_X, -1.0]],
-	"move_right": [[KEY_D, KEY_RIGHT], [], [JOY_BUTTON_DPAD_RIGHT], [JOY_AXIS_LEFT_X, 1.0]],
-	"move_up": [[KEY_W, KEY_UP], [], [JOY_BUTTON_DPAD_UP], [JOY_AXIS_LEFT_Y, -1.0]],
-	"move_down": [[KEY_S, KEY_DOWN], [], [JOY_BUTTON_DPAD_DOWN], [JOY_AXIS_LEFT_Y, 1.0]],
+	"move_left": [[KEY_A, KEY_LEFT], [], [], [JOY_AXIS_LEFT_X, -1.0]],
+	"move_right": [[KEY_D, KEY_RIGHT], [], [], [JOY_AXIS_LEFT_X, 1.0]],
+	"move_up": [[KEY_W, KEY_UP], [], [], [JOY_AXIS_LEFT_Y, -1.0]],
+	"move_down": [[KEY_S, KEY_DOWN], [], [], [JOY_AXIS_LEFT_Y, 1.0]],
 	# Hold and release. On a pad it shares R2 with reeling and the throttle: with the rod
 	# out it casts, with it stowed it drives (see cast_pressed).
 	"cast": [[KEY_SPACE], [MOUSE_BUTTON_LEFT], [], [JOY_AXIS_TRIGGER_RIGHT, 1.0]],
 	# Yes / place it / next, outside the menus that use ui_accept.
 	"confirm": [[KEY_SPACE], [MOUSE_BUTTON_LEFT], [JOY_BUTTON_A], []],
 	"reel": [[KEY_SPACE], [MOUSE_BUTTON_LEFT], [], [JOY_AXIS_TRIGGER_RIGHT, 1.0]],
-	# Twitch while retrieving, set the hook on a bite, lower the rod on a jump.
-	"rod": [[KEY_SHIFT], [MOUSE_BUTTON_RIGHT], [JOY_BUTTON_A], []],
+	# Twitch while retrieving, set the hook on a bite, lower the rod on a jump. On a pad
+	# that's the right stick alone (rod_pressed, hook_pressed, rod_hold).
+	"rod": [[KEY_SHIFT], [MOUSE_BUTTON_RIGHT], [], []],
 	"drag_down": [[KEY_Q], [], [JOY_BUTTON_LEFT_SHOULDER], []],
 	"drag_up": [[KEY_E], [], [JOY_BUTTON_RIGHT_SHOULDER], []],
 	"interact": [[KEY_F], [], [JOY_BUTTON_X], []],
 	"tackle": [[KEY_TAB], [], [JOY_BUTTON_Y], []],
-	"pack": [[KEY_I], [], [JOY_BUTTON_LEFT_STICK], []],   # what you carry and wear
-	"fish_log": [[KEY_L], [], [], []],   # (on a pad: Circle on foot, see main.gd)
-	# The paper map (Create / Select on a pad; held, it opens the camp menu, see main.gd). Inside it, the map reads the stick and buttons itself.
+	"pack": [[KEY_I], [], [JOY_BUTTON_B], []],   # what you carry and wear
+	"fish_log": [[KEY_L], [], [JOY_BUTTON_LEFT_STICK], []],   # the journal
+	# The paper map (Create on a pad). Inside it, the map reads the stick and buttons itself.
 	"map": [[KEY_M], [], [JOY_BUTTON_BACK], []],
 	"cancel": [[KEY_ESCAPE], [], [JOY_BUTTON_B], []],
 	"help": [[KEY_F1, KEY_H], [], [JOY_BUTTON_START], []],
@@ -36,16 +41,13 @@ const BINDINGS := {
 	# Prototype comparison keys: the 3D look, and skipping ahead in time.
 	"cycle_look": [[KEY_C], [], [], []],   # (not on the pad: R3 went off by accident mid-fight)
 	"time_skip": [[KEY_T], [], [], []],
-	# On foot: takes the rod out wherever you are (Square may have something else to do
-	# there). With it out: your next rod if you wear a quiver, else back on your back.
-	# In a boat only the swap: stowed, the same trigger is reverse.
+	# With the rod out and a quiver on: your next rod. (Taking it out and stowing it is Square.)
 	"swap_rod": [[KEY_R], [], [], [JOY_AXIS_TRIGGER_LEFT, 1.0]],
 	# Boat reverse on L2 (R2 is the throttle, shared with reeling).
 	"reverse": [[], [], [], [JOY_AXIS_TRIGGER_LEFT, 1.0]],
 	# Camp and bait: make camp, sleep, cook, dig, seine and trap.
-	# (Pads with no touchpad hold Select instead, see main.gd.)
 	"camp": [[KEY_K], [], [JOY_BUTTON_TOUCHPAD], []],
-	# The truck's horn (R3: it does nothing else there).
+	# The truck's horn, and the next idle by the fire.
 	"horn": [[KEY_G], [], [JOY_BUTTON_RIGHT_STICK], []],
 	# Turn the 3D camera (right stick left / right on a pad).
 	"cam_left": [[KEY_Z], [], [], []],
@@ -53,24 +55,33 @@ const BINDINGS := {
 	# Sprint on foot; on a pad that's R2 with the rod stowed (Player._sprinting).
 	"jog": [[KEY_SHIFT], [], [], []],
 	# Held on foot: moves the heavy things (the canoe, the boat on or off its trailer, the
-	# cart and barrel in or out of the truck). (Cross is also "rod", but only while a line is in the water.)
+	# canoe set down again, the cart taken and parked, it and the barrel in or out of the truck).
 	"haul": [[KEY_E], [], [JOY_BUTTON_A], []],
+	# Switch between the things in reach (main._cycle).
+	"pick_prev": [[KEY_BRACKETLEFT], [], [JOY_BUTTON_DPAD_LEFT], []],
+	# The headlamp on and off, once you own one (main._lamp_button). Not at the wheel (the
+	# horn), by the fire (the next idle) or with a fish on (R3 gets pressed by accident).
+	"lamp": [[KEY_J], [], [JOY_BUTTON_RIGHT_STICK], []],
+	"pick_next": [[KEY_BRACKETRIGHT], [], [JOY_BUTTON_DPAD_RIGHT], []],
 }
 
 # PlayStation names. Godot reads buttons by position, so Cross is JOY_BUTTON_A,
 # Circle is B, Square is X, Triangle is Y, Create is BACK and Options is START.
 const PAD_NAMES := {
 	"cast": "R2", "confirm": "Cross", "reel": "R2", "rod": "R-Stick", "rod_hold": "R-Stick", "drag_down": "L1", "drag_up": "R1",
-	"interact": "Square", "interact_hold": "hold Square", "tackle": "Triangle", "pack": "L3", "swap_rod": "L2", "fish_log": "Circle", "map": "Create / Select", "cancel": "Circle", "help": "Options",
-	"move": "L-Stick", "aim": "L-Stick", "hookset": "Cross / R-Stick", "accept": "Cross",
-	"horn": "R3", "cycle_look": "C", "time_skip": "T", "camp": "Touchpad / hold Select", "throttle": "R2", "reverse": "L2", "steer": "L-Stick", "jog": "R2", "haul": "Cross", "cam_left": "R-Stick",
+	"interact": "Square", "interact_hold": "Square", "cast_hold": "R2", "tackle": "Triangle", "pack": "Circle", "swap_rod": "L2", "fish_log": "L3", "map": "Create", "cancel": "Circle", "help": "Options",
+	"move": "L-Stick", "aim": "L-Stick", "hookset": "R-Stick up", "rod_low": "R-Stick down", "pick": "D-Pad", "lamp": "R3", "accept": "Cross",
+	"horn": "R3", "cycle_look": "C", "time_skip": "T", "camp": "Touchpad", "throttle": "R2", "reverse": "L2", "steer": "L-Stick", "jog": "R2", "haul": "Cross", "cam_left": "R-Stick",
 }
 const KBM_NAMES := {
-	"cast": "Hold LMB", "confirm": "LMB", "reel": "LMB", "rod": "RMB", "rod_hold": "Arrows", "drag_down": "Q", "drag_up": "E",
-	"interact": "F", "interact_hold": "hold F", "tackle": "Tab", "pack": "I", "swap_rod": "R", "fish_log": "L", "map": "M", "cancel": "Esc", "help": "F1",
-	"move": "WASD", "aim": "Mouse", "hookset": "RMB", "accept": "Enter",
+	"cast": "LMB", "confirm": "LMB", "reel": "LMB", "rod": "RMB", "rod_hold": "Arrows", "drag_down": "Q", "drag_up": "E",
+	"interact": "F", "interact_hold": "F", "cast_hold": "LMB", "pick": "[ ]", "lamp": "J", "tackle": "Tab", "pack": "I", "swap_rod": "R", "fish_log": "L", "map": "M", "cancel": "Esc", "help": "F1",
+	"move": "WASD", "aim": "Mouse", "hookset": "RMB", "rod_low": "RMB", "accept": "Enter",
 	"horn": "G", "cycle_look": "C", "time_skip": "T", "camp": "K", "throttle": "W / S", "reverse": "S", "steer": "A / D", "jog": "Shift", "haul": "E", "cam_left": "Wheel, Z / X",
 }
+
+## Prompts for something you hold: their button is drawn filled in (Gauges.glyph).
+const HELD := ["interact_hold", "cast_hold", "haul"]
 
 
 func _enter_tree() -> void:
@@ -182,6 +193,10 @@ func _process(_delta: float) -> void:
 	var out := rs.length() > 0.65
 	rod_flick_this_frame = out and not _rod_stick_was_out
 	_rod_stick_was_out = rs.length() > 0.35 if _rod_stick_was_out else out
+	# pulled up, whichever way it was held before (the hookset)
+	var up := rs.y < (-0.35 if _rod_stick_was_up else -0.6)
+	rod_lift_this_frame = up and not _rod_stick_was_up
+	_rod_stick_was_up = up
 
 
 func right_stick() -> Vector2:
@@ -232,9 +247,14 @@ func move_vector() -> Vector2:
 	return Input.get_vector("move_left", "move_right", "move_up", "move_down").rotated(move_rotation)
 
 
-## True on the frame the player twitches the rod / sets the hook.
+## True on the frame the player twitches the rod.
 func rod_pressed() -> bool:
 	return Input.is_action_just_pressed("rod") or rod_flick_this_frame
+
+
+## True on the frame the player pulls up on the rod to set the hook.
+func hook_pressed() -> bool:
+	return Input.is_action_just_pressed("rod") or rod_lift_this_frame
 
 
 ## Where the player holds the rod in a fight, in screen terms (x + right, y + up),
@@ -258,9 +278,14 @@ func name_of(action: String) -> String:
 	return (PAD_NAMES if using_pad else KBM_NAMES).get(action, action)
 
 
+## The button in words, for text with no glyphs ("hold Square").
+func words_for(action: String) -> String:
+	return ("hold " if action in HELD else "") + name_of(action)
+
+
 ## Builds a prompt line like "[A] Cast   [Y] Tackle".
 func prompt(pairs: Array) -> String:
 	var parts: PackedStringArray = []
 	for p in pairs:
-		parts.append("[%s] %s" % [name_of(p[0]), p[1]])
+		parts.append("[%s] %s" % [words_for(p[0]), p[1]])
 	return "   ".join(parts)

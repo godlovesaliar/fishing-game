@@ -97,7 +97,9 @@ func _run() -> void:
 	await _square(0.8, "haul")
 	check(p.carrying == "canoe", "holding Cross picks it up")
 	await _square(0.1)
-	check(p.carrying == "", "a tap puts it down")
+	check(p.carrying == "canoe", "Square leaves it on your shoulders")
+	await _square(0.8, "haul")
+	check(p.carrying == "", "holding Cross again puts it down")
 	# into the canoe and out again, both held
 	var c = main.overworld.boat
 	c.ashore = false

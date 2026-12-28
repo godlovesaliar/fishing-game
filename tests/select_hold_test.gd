@@ -1,6 +1,6 @@
 extends SceneTree
-## Select (Create) on a pad: a tap opens the map, a hold opens the camp menu, for pads
-## with no touchpad. The touchpad and the keyboard's M and K still work as before.
+## Create (Select) on a pad opens and closes the map, tapped or held; the touchpad is camp.
+## The keyboard's M and K work the same.
 ##   godot -s tests/select_hold_test.gd
 ##   add "-- shots" (with a window) to save the prompts and controls card
 
@@ -64,23 +64,12 @@ func _run() -> void:
 	await _wait(0.5)
 
 	await _press(_pad, JOY_BUTTON_BACK, 0.8)
-	_expect(main.camp_menu.visible and not main.map_menu.visible, "holding Select opens the camp menu, and letting go adds no map")
-	var labels: Array = main.camp_menu._buttons().map(func(b): return String(b.get_meta("label", b.text)))
-	print("  camp menu: ", labels)
-	await _close(main.camp_menu)
+	_expect(main.map_menu.visible and not main.camp_menu.visible, "held, it's still the map")
+	await _close(main.map_menu)
 
 	await _press(_pad, JOY_BUTTON_TOUCHPAD, 0.1)
 	_expect(main.camp_menu.visible, "the touchpad still opens the camp menu")
 	await _close(main.camp_menu)
-
-	_send(_pad(JOY_BUTTON_BACK), true)
-	await _wait(0.1)
-	await _press(_pad, JOY_BUTTON_START, 0.1)
-	_expect(main.help.visible, "another menu can open while Select is down")
-	await _close(main.help)
-	_send(_pad(JOY_BUTTON_BACK), false)
-	await _wait(0.3)
-	_expect(not main.map_menu.visible and not main.camp_menu.visible, "and Select is forgotten after it")
 
 	if "shots" in OS.get_cmdline_user_args():
 		main.hud._idle = 1000.0

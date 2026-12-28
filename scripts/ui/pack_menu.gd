@@ -5,13 +5,12 @@ extends MenuBase
 ## Pack: your bag (the Big Pack once you wear it, a canvas tote before) stands open on a groundsheet with what's in it laid out around it:
 ## stones, sticks and logs in piles as big as what you have, the axe, the junk you're
 ## hauling, your kept fish, food and gear. The thing picked out gets a pencil ring and
-## lifts up; a taped note says what it is and how many. Cross eats a meal or switches
-## the headlamp.
+## lifts up; a taped note says what it is and how many. Cross eats a meal.
 ##
-## Gear: Triangle lifts the camera to your angler. Up / Down goes through the places you
+## Gear: L1 / R1 lifts the camera to your angler. Up / Down goes through the places you
 ## can wear something (back, torso, waist, legs) and the angler turns to show it; Left /
-## Right (or Cross) goes through the gear you own for it (Wear) and they put it on. L1 / R1
-## turns them by hand.
+## Right (or Cross) goes through the gear you own for it (Wear) and they put it on. The
+## right stick turns them by hand.
 
 ## Lines with voice are Booker's to write; these stand in until then.
 const TEXT := {
@@ -171,7 +170,7 @@ func _lay_out() -> void:
 		var g: GearData = DB.gear.get(id)
 		if g == null:
 			continue
-		_add("gear:" + String(id), g.display_name, Camp.traps_loose() if id == &"minnow_trap" else int(GameState.gear[id]), 0, g.description, "Switch" if id == &"headlamp" else "")
+		_add("gear:" + String(id), g.display_name, Camp.traps_loose() if id == &"minnow_trap" else int(GameState.gear[id]), 0, g.description, "")
 		if BIG.has(id):
 			view.lay("gear:" + String(id), _big_model(id, g), BIG[id][0], BIG[id][2])
 		else:
@@ -276,7 +275,7 @@ func _process(dt: float) -> void:
 	if not visible or view == null:
 		return
 	if _gear:
-		var t := Input.get_axis("drag_down", "drag_up")
+		var t := 0.0
 		var rs := GameInput.right_stick()
 		if absf(rs.x) > 0.25:
 			t += rs.x
@@ -294,7 +293,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	var dir := GameInput.nav_dir(event)
 	if dir != Vector2i.ZERO:
 		_move(dir)
-	elif event.is_action_pressed("tackle"):
+	elif event.is_action_pressed("drag_down") or event.is_action_pressed("drag_up"):
 		flip()
 	elif event.is_action_pressed("ui_accept"):
 		_press()
@@ -379,9 +378,6 @@ func _press() -> void:
 				view.replace(_sel, null)
 				_entries.erase(_sel)
 				_sel = _nearest(at)
-		"Switch":
-			GameState.headlamp_on = not GameState.headlamp_on
-			Sfx.play("ui_select_01", 0.35)
 	_update()
 
 
@@ -442,7 +438,7 @@ func _build_note() -> void:
 			Paper.text(col, Vector2.ZERO, "x%d" % e.n, 9, soft, true)
 		if e.act == "Eat":
 			Paper.text(col, Vector2.ZERO, "Meals %d / %d" % [Camp.food_count(), Camp.food_capacity()], 8, soft)
-		elif e.act == "Switch":
+		elif _sel == "gear:headlamp":   # (R3 switches it)
 			Paper.text(col, Vector2.ZERO, "On" if GameState.headlamp_on else "Off", 9, soft, true)
 		if _sel == "gear:seine":
 			Paper.text(col, Vector2.ZERO, "Condition %d%%" % roundi((1.0 - float(GameState.gear_wear.get(&"seine", 0.0))) * 100.0), 8, soft)
@@ -503,13 +499,13 @@ func _draw_marks() -> void:
 		pairs = [["move", "pick"]]
 		if _choices().size() > 1 and not _stuck():
 			pairs.append(["accept", "change"])
-		pairs.append_array([["drag_down", ""], ["drag_up", "turn"], ["tackle", "pack"]])
+		pairs.append_array([["cam_left", "turn"], ["drag_down", ""], ["drag_up", "pack"]])
 	else:
 		pairs = [["move", "pick"]]
 		var act: String = _entries[_sel].act if _entries.has(_sel) else ""
 		if act != "":
-			pairs.append(["accept", "eat" if act == "Eat" else "switch"])
-		pairs.append(["tackle", "gear"])
+			pairs.append(["accept", "eat"])
+		pairs.append_array([["drag_down", ""], ["drag_up", "gear"]])
 	pairs.append(["cancel", "close"])
 	var w := Gauges.prompt_row_width(pairs)
 	Gauges.prompt_row(_marks, Vector2(240.0 - w * 0.5, 261.0), pairs)
