@@ -2,14 +2,13 @@ extends Node3D
 ## The detailed underwater half of the fishing view (IsoSlice): the bottom, what lies and
 ## grows on it, the water's light, and what can be made out behind the cast line.
 ##
-## A test spot for now: only casts from TEST_SPOTS look like this (`here`), so Booker can
-## judge it beside the plain version everywhere else. The background is the real lake: the
+## Only the lakes in MAPS look like this so far (`here`), and not under ice; the rest keep
+## the plain version. The background is the real lake: the
 ## depths and cover on the map behind the cast, so it can be read like the rest of the slice.
 ##
 ## Everything that repeats is batched, and moves in its shader. Frame: IsoSlice's.
 
-## map id -> [[tile, radius in tiles], ...]
-const TEST_SPOTS := {&"turner_pond": [[Vector2(62.5, 149.5), 9.0]]}   # the shore by the bait shop
+const MAPS := [&"turner_pond"]
 const M := 0.6                 # slice units per meter for logs, stumps and rocks
 const BACK := -4.9             # the open water at the very back
 const ROWS := [0.69, 0.35, -0.05, -0.5, -1.0, -1.6, -2.3]   # z of the near bottom's rows
@@ -31,6 +30,7 @@ var _weed_mat: ShaderMaterial
 var _wood_mats := {}            # haze -> material
 var _rock_mats := {}
 var _ridges: Array[Node3D] = []
+var _sheets: Array = []         # [x, depth slot] of every plant on the near bottom
 var _batches := {}              # [mesh name, ridge] -> [[Transform3D], [Color], [Color custom]]
 var _silt: CPUParticles3D
 var _lure_down := false
@@ -39,12 +39,7 @@ static var on := true           # (tests turn it off to compare with the plain v
 
 
 static func here(uw_: UnderwaterView) -> bool:
-	if uw_.ice or not on:
-		return false
-	for s in TEST_SPOTS.get(GameState.map_id, []):
-		if (uw_._origin / LakeMap.TILE).distance_to(s[0]) <= float(s[1]):
-			return true
-	return false
+	return on and not uw_.ice and GameState.map_id in MAPS
 
 
 func build(slice: IsoSlice) -> void:
@@ -314,7 +309,7 @@ func _dress_line() -> void:
 		match kind:
 			"weeds":
 				for k in 2:
-					var z := _rng.randf_range(-1.7, 0.5)
+					var z := _sheet(x * S)
 					var y := _bed_y(x, z)
 					_weed(-1, Vector3((x + _rng.randf_range(-4, 4)) * S, y - 0.02, z), -y - _rng.randf_range(0.1, 0.45), 1.0, 0.0)
 			"lily":
@@ -362,10 +357,35 @@ func _litter() -> void:
 				var z := _rng.randf_range(-1.6, 0.3)
 				_wood(self, "stick", Vector3(x * S, _bed_y(x, z) + 0.02, z), _rng.randf() * TAU, _rng.randf_range(0.6, 1.1), 0.0)
 			if _rng.randf() < 0.035 and uw.cover_at_x(x) == "":   # a lone plant out on the flat
-				var z := _rng.randf_range(-1.8, 0.2)
+				var z := _sheet(x * S)
 				var y := _bed_y(x, z)
 				_weed(-1, Vector3(x * S, y - 0.02, z), minf(-y - 0.3, _rng.randf_range(0.5, 1.2)), 1.0, 0.0)
 		x += 6.0
+
+
+## A depth for a plant that none of its neighbours stand at, so they sway and get shoved
+## past each other without touching. Never the cast line's own depth, where the fish swim.
+func _sheet(x: float) -> float:
+	var order := range(12)
+	for i in 12:
+		var j := _rng.randi_range(i, 11)
+		var o = order[i]
+		order[i] = order[j]
+		order[j] = o
+	var best: int = order[0]
+	var best_d := -1.0
+	for s: int in order:
+		var d := 9.0
+		for q in _sheets:
+			if q[1] == s:
+				d = minf(d, absf(float(q[0]) - x))
+		if d > best_d:
+			best_d = d
+			best = s
+		if d >= 0.9:
+			break
+	_sheets.append([x, best])
+	return 0.24 + best * 0.15 if best < 2 else -0.22 - (best - 2) * 0.16
 
 
 const WEED_COLORS := {
@@ -540,6 +560,13 @@ func _build_silt() -> void:
 	_silt.color_ramp = fade
 	var q := QuadMesh.new()
 	q.size = Vector2(0.24, 0.24)
+	q.material = silt_mat()
+	_silt.mesh = q
+	_silt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_silt)
+
+
+static func silt_mat() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -556,10 +583,7 @@ func _build_silt() -> void:
 	g.width = 32
 	g.height = 32
 	m.albedo_texture = g
-	q.material = m
-	_silt.mesh = q
-	_silt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_silt)
+	return m
 
 
 ## Each frame: the hour's light, fish brushing through the weeds, a puff where the lure lands.
@@ -600,7 +624,7 @@ const NAMES := ["coon1", "coon2", "coon3", "ribbon1", "ribbon2", "ribbon3", "lea
 
 ## Called as the world loads, so the first cast doesn't pay for them.
 static func warm() -> void:
-	if TEST_SPOTS.has(GameState.map_id):
+	if GameState.map_id in MAPS:
 		for n: String in NAMES:
 			_mesh(n)
 

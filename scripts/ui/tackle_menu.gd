@@ -5,7 +5,7 @@ extends MenuBase
 ## the bottom. Moving down into the lower trays or the well lifts the trays further out
 ## to get at them. The chosen compartment gets a pencil ring and its lure lifts out.
 ## Beside the box is the rod in your hand as it's rigged (RodSetupView), with a card of its
-## parts: rod, reel, line, wire leader, bobber depth and knot. Triangle goes between the box
+## parts: rod, reel, line, wire leader, bobber depth and knot. L1 / R1 goes between the box
 ## and the rod. On the rod, up / down picks a part and left / right flips through what you
 ## could have there; line only goes on with Cross, since the old line is lost.
 
@@ -40,6 +40,7 @@ var _marks: Control
 
 
 func _init() -> void:
+	open_action = "tackle"
 	open_sound = "ui_tackle_open"
 	close_sound = "ui_tackle_close"
 
@@ -132,13 +133,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_press()
 		get_viewport().set_input_as_handled()
 		return
-	if event.is_action_pressed("tackle"):
-		_switch_side()
-		get_viewport().set_input_as_handled()
-		return
 	if event.is_action_pressed("drag_down") or event.is_action_pressed("drag_up"):
-		GameState.set_drag(GameState.drag + (0.1 if event.is_action_pressed("drag_up") else -0.1))
-		_update()
+		_switch_side()
 		get_viewport().set_input_as_handled()
 		return
 	super._unhandled_input(event)
@@ -454,8 +450,8 @@ func _draw_marks() -> void:
 			if GameState.knot() < 0.995:
 				pairs.append(["accept", "retie"])
 	if GameState.has_rod() and not _spots.is_empty():
-		pairs.append(["tackle", "rod" if _cur.has("spot") else "box"])
-	pairs.append_array([["drag_down", "Drag -"], ["drag_up", "Drag +"], ["cancel", "close"]])
+		pairs.append_array([["drag_down", ""], ["drag_up", "rod" if _cur.has("spot") else "box"]])
+	pairs.append(["cancel", "close"])
 	var w := Gauges.prompt_row_width(pairs)
 	Gauges.prompt_row(_marks, Vector2(240.0 - w * 0.5, 261.0), pairs)
 

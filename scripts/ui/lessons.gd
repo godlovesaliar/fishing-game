@@ -19,7 +19,7 @@ const NEAR_WATER := 5       # tiles from the water that casting is worth teachin
 const ESSENTIAL := ["walk", "map", "rod", "cast", "reel"]
 ## In the order they come up; the first one that fits the moment is shown.
 const ORDER := ["walk", "sprint", "camera", "map", "fight_reel", "fight_drag", "reel", "twitch", "reel_in",
-	"boat", "boat_rod", "rod", "cast", "journal", "tackle", "stow", "camp", "pack"]
+	"boat", "boat_rod", "pick", "rod", "cast", "journal", "tackle", "stow", "camp", "pack"]
 
 var main: Node          # main.gd, for the player, the views and the menus
 
@@ -135,6 +135,8 @@ func _fits(id: String) -> bool:
 		return false
 	if main.mode != main.Mode.OVERWORLD or main._placing != "" or p.resting or p.carrying != "" or p.busy_t > 0.0:
 		return false
+	if id == "pick":   # (more than one thing in reach)
+		return main._choices().size() > 1 and learned("walk")
 	if id == "cast":
 		return p.state == Player.State.AIM or (p.state in [Player.State.WALK, Player.State.BOAT] and p.rod_out() and (p.in_boat or _by_water(p)))
 	if p.state == Player.State.BOAT:
@@ -149,13 +151,17 @@ func _fits(id: String) -> bool:
 		"sprint": return learned("walk") and not (GameInput.using_pad and p.rod_out())
 		"camera": return learned("walk")
 		"map": return learned("walk")
-		"rod": return GameState.has_rod() and p.rod_stowed
+		"rod": return GameState.has_rod() and p.rod_stowed and _square_is_rod()
 		"journal": return GameState.has_rod()
 		"tackle": return learned("cast")
-		"stow": return learned("cast") and p.rod_out()
-		"camp": return learned("cast") and Story.goal_open("camp") and not Camp.has_camp() and not (GameInput.using_pad and p.rod_out())
+		"stow": return learned("cast") and p.rod_out() and _square_is_rod()
+		"camp": return learned("cast") and Story.goal_open("camp") and not Camp.has_camp()
 		"pack": return learned("cast") and learned("camp")
 	return false
+
+
+func _square_is_rod() -> bool:
+	return String(main._pick().get("kind", "rod")) == "rod"
 
 
 ## The buttons on a card, and what they do.
@@ -165,11 +171,11 @@ func pairs_for(id: String) -> Array:
 		"sprint": return [["jog", "Sprint"]]
 		"camera": return [["cam_left", "Turn, zoom"]]
 		"map": return [["map", "Map"]]
-		"rod": return [["swap_rod", "Rod out"]]
+		"rod": return [["interact", "Rod out"]]
 		"cast":
 			if main.overworld.player.state == Player.State.AIM:
-				return [["aim", "Aim"], ["cast", "Release to cast"]]
-			return [["cast", "Hold to cast" if GameInput.using_pad else "Cast"]]
+				return [["aim", "Aim"], ["cast", "Release"]]
+			return [["cast_hold", "Cast"]]
 		"reel", "fight_reel": return [["reel", "Reel"]]
 		"twitch": return [["rod", "Twitch"]]
 		"reel_in": return [["cancel", "Reel in"]]
@@ -177,10 +183,11 @@ func pairs_for(id: String) -> Array:
 		"journal": return [["fish_log", "Journal"]]
 		"tackle": return [["tackle", "Tackle"]]
 		"stow": return [["interact", "Stow rod"]]
+		"pick": return [["pick", "Switch"]]
 		"camp": return [["camp", "Camp"]]
 		"pack": return [["pack", "Pack"]]
 		"boat": return [["steer", "Steer"], ["throttle", "Throttle" if main.overworld.boat.motor else "Paddle"]]
-		"boat_rod": return [["interact", "Rod out"], ["interact_hold", "Step ashore"]]
+		"boat_rod": return [["interact", "Rod out"], ["interact_hold", "Ashore"]]
 	return []
 
 

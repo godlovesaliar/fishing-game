@@ -789,11 +789,16 @@ func _process(dt: float) -> void:
 	overlay.queue_redraw()
 
 
+var _drag_shown := 0.0   # seconds the drag setting stays up after you change it
+
 func _retrieve(dt: float) -> void:
 	var reel := GameInput.reel_strength() * Camp.reel_mult()
 	if Input.is_action_just_pressed("cancel"):
 		_end({"result": "empty", "message": "Reeled in."})
 		return
+	_drag_shown = maxf(0.0, _drag_shown - dt)
+	if not ice:   # (L1 lets line down the hole)
+		_drag_buttons()
 	if GameInput.rod_pressed():
 		_rod_action_retrieve()
 	if ice:
@@ -1093,7 +1098,7 @@ func _bite(dt: float) -> void:
 		_drag_bobber(dt)
 	else:
 		lure_pos += away
-	var set_hook := GameInput.rod_pressed()
+	var set_hook := GameInput.hook_pressed()   # (pulled up on the rod)
 	if lure.hook == "circle" and GameInput.reel_strength() > 0.3:
 		set_hook = true   # circle hooks set themselves when you reel
 	if set_hook:
@@ -1197,11 +1202,16 @@ func _move_sound() -> void:
 			Sfx.play("fight_run_splash_01", 0.8 if _fight_y < SURF_Y + 30.0 else 0.3)
 
 
+## L1 / R1, only in this view.
+func _drag_buttons() -> void:
+	var by := float(Input.is_action_just_pressed("drag_up")) - float(Input.is_action_just_pressed("drag_down"))
+	if by != 0.0:
+		GameState.set_drag(GameState.drag + 0.1 * by)
+		_drag_shown = 2.0
+
+
 func _fight(dt: float) -> void:
-	if Input.is_action_just_pressed("drag_up"):
-		GameState.set_drag(GameState.drag + 0.1)
-	elif Input.is_action_just_pressed("drag_down"):
-		GameState.set_drag(GameState.drag - 0.1)
+	_drag_buttons()
 	fight.drag_frac = GameState.drag
 	# The rod is held where the stick points (screen terms -> the fish's terms:
 	# x + swept back away from the fish, y + up). The button still bows to a jump.
@@ -1505,13 +1515,18 @@ func prompts() -> Array:
 			return p
 		Phase.BITE:
 			if lure.hook == "circle":
-				return [["reel", "Reel to set the hook!"]]
-			return [["hookset", "Set the hook!"]]
+				return [["reel", "Set hook"]]
+			return [["hookset", "Set hook"]]
 		Phase.SNAGGED:
-			return [["rod", "Pop it free"], ["cancel", "Cut line"]]
+			return [["rod", "Pop free"], ["cancel", "Cut line"]]
 		Phase.FIGHT:
 			return [["reel", "Reel"], ["drag_down", "Drag -"], ["drag_up", "Drag +"], ["rod_hold", "Hold rod"]]
 	return []
+
+
+## Show every prompt, not just the ones you don't know yet?
+func prompts_all() -> bool:
+	return ice and phase == Phase.RETRIEVE or phase in [Phase.BITE, Phase.SNAGGED]
 
 
 ## Line off the reel: out to the fish while fighting, else out to the lure.
@@ -1874,13 +1889,15 @@ func _draw_overlay() -> void:
 		Gauges.tension_ring(overlay, rc, 40.0, snag_tension, 1.0, 1.0)
 	if phase == Phase.FIGHT and fight:
 		Gauges.tension_ring(overlay, rc, 40.0, fight.tension_frac(), clampf(fight.drag_frac, 0.0, 1.0), 0.85)
+	if (phase == Phase.FIGHT and fight) or (phase == Phase.RETRIEVE and _drag_shown > 0.0):
 		var dcol := Gauges.INK if GameState.drag <= 1.0 else Color("e07a5a")
 		Gauges.ink(overlay, rc + Vector2(-40, 47), "Drag %d%%" % int(round(GameState.drag * 100.0)), 8, dcol, true, HORIZONTAL_ALIGNMENT_CENTER, 80)
+	if phase == Phase.FIGHT and fight:
 		if fight.slipping:
 			Gauges.ink(overlay, rc + Vector2(-110, -36), "zzz drag slipping", 8, Color("e9dfb0"), false, HORIZONTAL_ALIGNMENT_RIGHT, 60)
 		_draw_rod_dial(Vector2(W - 128, H - 30))
 		if fight.is_jumping() and fight.jump_window > 0.0 and not fight.jump_saved:
-			var txt := "LOWER THE ROD!  [%s]" % GameInput.name_of("rod")
+			var txt := "LOWER THE ROD!  [%s]" % GameInput.name_of("rod_low")
 			Gauges.ink(overlay, Vector2(140, 104), txt, 12, Color("f0d98a"), true, HORIZONTAL_ALIGNMENT_CENTER, 200)
 	if phase == Phase.BITE:
 		var pulse := 0.6 + 0.4 * sin(_t * 20.0)

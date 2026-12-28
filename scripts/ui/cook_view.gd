@@ -26,10 +26,9 @@ const T_COOK := 1.5
 const T_OFF := 0.6
 const T_EAT := 0.6
 const T_SANDWICH := 0.8
-const BROWN := Color(0.35, 0.2, 0.08)
-const BROWN_A := 0.55
 ## Where a sandwich is put together, by the loaf.
 const BREAD_AT := Vector3(-0.16, 0.0, 0.56)
+const SLICE := 0.27          # the loaf's slices, scaled to the scene
 ## The coffee pot (its mug in front of it) and the bag of grounds (x, z).
 const COFFEE_AT := Vector2(0.05, 0.50)
 const GROUNDS_AT := Vector2(0.215, 0.53)
@@ -236,61 +235,11 @@ static func fish_model(sp: FishSpecies, long: float) -> Node3D:
 	return PackView.fitted(side, Vector3(long, 0.06, long * 0.5))
 
 
-## A cooked fish: the fish, browned (the same brown it ends on over the fire).
+## A cooked fish: the same fish with its cooked skin, on its side.
 static func cooked_model(sp: FishSpecies, long: float) -> Node3D:
-	if sp == null:
-		return PackView.fitted(ItemView.model_for(DB.food[&"cooked_fish"]), Vector3(long, 0.05, long * 0.45))
-	var m := fish_model(sp, long)
-	_brown(m, BROWN_A)
-	grill_marks(m)
+	var m := fish_model(sp if sp else DB.species[CookedFish.ANY_FISH], long)
+	CookedFish.cook(m)
 	return m
-
-
-## Dark grill bars burnt across the top of something cooked (laid flat, its bottom at y 0).
-static func grill_marks(m: Node3D, n := 3) -> void:
-	var b := ItemView._bounds(m)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.16, 0.09, 0.05, 0.85)
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	for k in n:
-		var bar := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(b.size.x * 0.045, b.size.y * 0.12, b.size.z * 0.62)
-		bar.mesh = bm
-		bar.material_override = mat
-		bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var x := b.get_center().x + (k - (n - 1) * 0.5) * b.size.x * 0.22
-		bar.position = Vector3(x, b.end.y - b.size.y * 0.08, b.get_center().z)
-		bar.rotation.y = 0.35
-		m.add_child(bar)
-
-
-## The cooked fish in your pack, stacked (up to four), the biggest at the bottom.
-static func cooked_stack() -> Node3D:
-	var root := Node3D.new()
-	var list: Array = Camp.cooked.duplicate()
-	list.sort_custom(func(a, b): return float(a.get("weight", 0.0)) > float(b.get("weight", 0.0)))
-	var y := 0.0
-	for i in mini(list.size(), 4):
-		var sp: FishSpecies = DB.species.get(StringName(list[i].get("species", "")))
-		var long := clampf(0.22 + float(list[i].get("weight", 0.6)) * 0.05, 0.22, 0.32) * (1.0 - i * 0.06)
-		var f := cooked_model(sp, long)
-		f.position = Vector3(0.01 * sin(i * 2.3), y, 0.008 * cos(i * 1.7))
-		f.rotation.y = 0.25 * sin(i * 2.9)
-		root.add_child(f)
-		y += ItemView._bounds(f).size.y * 0.8
-	return root
-
-
-
-static func _brown(n: Node, a: float) -> StandardMaterial3D:
-	var brown := StandardMaterial3D.new()
-	brown.albedo_color = Color(BROWN.r, BROWN.g, BROWN.b, a)
-	brown.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	for mi in n.find_children("*", "MeshInstance3D", true, false):
-		(mi as MeshInstance3D).material_overlay = brown
-	return brown
 
 
 func logs(n: int) -> Node3D:
@@ -315,16 +264,6 @@ func sticks(n: int) -> Node3D:
 	return root
 
 
-## A slice of bread (for the sandwich).
-func _slice(col: Color) -> MeshInstance3D:
-	var b := BoxMesh.new()
-	b.size = Vector3(0.11, 0.014, 0.1)
-	var mi := MeshInstance3D.new()
-	mi.mesh = b
-	mi.material_override = _mat(col)
-	return mi
-
-
 # ------------------------------------------------------------ cooking
 
 func busy() -> bool:
@@ -338,7 +277,6 @@ func cook(key: String, back: Vector2, done: Callable) -> void:
 		return
 	var node: Node3D = _things[key].base
 	_things.erase(key)
-	var brown := _brown(node, 0.0)
 	var from := node.position
 	var on := Vector3(0, gy(0, 0) + GRATE_Y + 0.012, 0)
 	var to := Vector3(back.x, rock_top(), back.y)
@@ -346,7 +284,7 @@ func cook(key: String, back: Vector2, done: Callable) -> void:
 		node.position = from.lerp(on, k) + Vector3(0, 0.18 * sin(k * PI), 0)
 	var sizzle := func(k: float) -> void:
 		node.position = on
-		brown.albedo_color = Color(BROWN.r, BROWN.g, BROWN.b, BROWN_A * k)
+		CookedFish.cook(node, k)
 		node.rotation.z = 0.02 * sin(k * 45.0)
 	var off := func(k: float) -> void:
 		node.rotation.z = 0.0
@@ -368,28 +306,36 @@ func eat(key: String, done: Callable) -> void:
 	_start(node, [[T_EAT, lift]], done)
 
 
-## A cooked fish (by key) goes between two slices of bread by the loaf.
+## A cooked fish (by key) goes over to the loaf, and its fillet between two slices of bread.
 func sandwich(key: String, done: Callable) -> void:
 	if not _things.has(key) or busy():
 		return
 	var node: Node3D = _things[key].base
 	_things.erase(key)
 	var at := BREAD_AT + Vector3(0, gy(BREAD_AT.x, BREAD_AT.z) + 0.007, 0)
-	var bot := _slice(Color(0.93, 0.86, 0.66))
-	var top := _slice(Color(0.85, 0.66, 0.38))
+	var bot := CookedFish.slice()
+	var top := CookedFish.slice()
+	var fillet := CookedFish.fillet()
+	bot.scale = Vector3.ONE * SLICE
+	top.scale = bot.scale
+	fillet.scale = Vector3(0.60, 0.62, 0.72) * SLICE
 	bot.position = at
 	top.position = at + Vector3(0, 0.25, 0)
 	top.visible = false
-	stage.add_child(bot)
-	stage.add_child(top)
+	fillet.visible = false
+	for n in [bot, top, fillet]:
+		stage.add_child(n)
 	var from := node.position
 	var into := func(k: float) -> void:
 		var j := clampf(k * 1.6, 0.0, 1.0)
 		node.position = from.lerp(at + Vector3(0, 0.02, 0), j) + Vector3(0, 0.2 * sin(j * PI), 0)
-		node.scale = Vector3.ONE * lerpf(1.0, 0.8, j)
+		node.scale = Vector3.ONE * lerpf(1.0, 0.7, j)
+		node.visible = j < 0.85
+		fillet.visible = not node.visible
+		fillet.position = at + Vector3(0, lerpf(0.10, 0.048 * SLICE, clampf((j - 0.85) / 0.15, 0.0, 1.0)), 0)
 		top.visible = k > 0.6
-		top.position = at + Vector3(0, lerpf(0.25, 0.045, PackView._ease(clampf((k - 0.6) / 0.4, 0.0, 1.0))), 0)
-	_start(node, [[T_SANDWICH, into]], done, [bot, top])
+		top.position = at + Vector3(0, lerpf(0.25, 0.118 * SLICE, PackView._ease(clampf((k - 0.6) / 0.4, 0.0, 1.0))), 0)
+	_start(node, [[T_SANDWICH, into]], done, [bot, top, fillet])
 
 
 ## The pot with its mug by it.

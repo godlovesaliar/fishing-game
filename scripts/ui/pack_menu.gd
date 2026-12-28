@@ -5,13 +5,14 @@ extends MenuBase
 ## Pack: your bag (the Big Pack once you wear it, a canvas tote before) stands open on a groundsheet with what's in it laid out around it:
 ## stones, sticks and logs in piles as big as what you have, the axe, the junk you're
 ## hauling, your kept fish, food and gear. The thing picked out gets a pencil ring and
-## lifts up; a taped note says what it is and how many. Cross eats a meal or switches
-## the headlamp.
+## lifts up; a taped note says what it is and how many. Cross takes a meal or a drink in
+## hand and closes the pack (Camp.hold; EatPose has the bites). Your watch is in the
+## corner, with what the food picked out would do to it.
 ##
-## Gear: Triangle lifts the camera to your angler. Up / Down goes through the places you
+## Gear: L1 / R1 lifts the camera to your angler. Up / Down goes through the places you
 ## can wear something (back, torso, waist, legs) and the angler turns to show it; Left /
-## Right (or Cross) goes through the gear you own for it (Wear) and they put it on. L1 / R1
-## turns them by hand.
+## Right (or Cross) goes through the gear you own for it (Wear) and they put it on. The
+## right stick turns them by hand.
 
 ## Lines with voice are Booker's to write; these stand in until then.
 const TEXT := {
@@ -46,12 +47,16 @@ const BIG := {
 const FRONT := [&"seine", &"cooler", &"minnow_trap"]
 ## The piles and long things down the two sides, and which side each would rather be on.
 const LEFT := ["logs", "sticks", "axe"]
-const RIGHT := ["stones", "junk", "fish"]
+const COOKED := "food:cooked_fish"
+const RIGHT := ["stones", "junk", "fish", COOKED]
 const SIDE_X := 0.46
 const SIDE_Z := [-0.285, 0.02, 0.33]
 const SIDE_Z_LOW := [0.125, 0.365]       # (with gear beside the bag)
 const WIDE_SIDE_X := 0.61
 const WIDE_SIDE_Z := [0.125, 0.38, 0.625]
+## All seven piles: four down the right, on the sheet opened out further.
+const FULL := 1.42
+const FULL_SIDE_Z := [0.10, 0.35, 0.58, 0.80]
 ## (these are built with their faces to the side: turned to look at you)
 const FACE_FRONT := ["food:trail_mix", "gear:depth_finder"]
 ## Gear kept in the pack, in the order it's laid out.
@@ -162,16 +167,18 @@ func _lay_out() -> void:
 	for id in DB.food:
 		if int(Camp.food.get(id, 0)) > 0:
 			var f: FoodData = DB.food[id]
-			_add("food:" + String(id), f.display_name, int(Camp.food[id]), 0, f.description, "Eat")
-			# cooked fish: one slot, the real fish stacked (CookView.cooked_stack)
-			cell = _lay_small("food:" + String(id), CookView.cooked_stack() if id == &"cooked_fish" else ItemView.model_for(f), cell)
+			_add("food:" + String(id), f.display_name, int(Camp.food[id]), 0, f.description, "Drink" if f.drink else "Eat")
+			if id == &"cooked_fish":   # (a pile like the kept fish, not one of the small things)
+				view.lay(COOKED, _cooked(), _side_at[COOKED], Vector2(0.2, 0.12))
+			else:
+				cell = _lay_small("food:" + String(id), ItemView.model_for(f), cell)
 	for id in GEAR_ORDER:
 		if not _carrying(id):
 			continue
 		var g: GearData = DB.gear.get(id)
 		if g == null:
 			continue
-		_add("gear:" + String(id), g.display_name, Camp.traps_loose() if id == &"minnow_trap" else int(GameState.gear[id]), 0, g.description, "Switch" if id == &"headlamp" else "")
+		_add("gear:" + String(id), g.display_name, Camp.traps_loose() if id == &"minnow_trap" else int(GameState.gear[id]), 0, g.description, "")
 		if BIG.has(id):
 			view.lay("gear:" + String(id), _big_model(id, g), BIG[id][0], BIG[id][2])
 		else:
@@ -199,21 +206,23 @@ func _plan_sides() -> void:
 	var have := {
 		"logs": int(HomeBase.pack.logs) > 0, "sticks": int(HomeBase.pack.sticks) > 0, "axe": HomeBase.has_axe,
 		"stones": int(HomeBase.pack.stones) > 0, "junk": not HomeBase.haul.is_empty(), "fish": not GameState.creel.is_empty(),
+		COOKED: int(Camp.food.get(&"cooked_fish", 0)) > 0,
 	}
 	var left := LEFT.filter(func(k): return have[k])
 	var right := RIGHT.filter(func(k): return have[k])
 	var left_z: Array = SIDE_Z_LOW if _carrying(&"tent") or _carrying(&"cook_kit") else SIDE_Z
 	var right_z: Array = SIDE_Z_LOW if _carrying(&"sleeping_bag") or _carrying(&"headlamp") else SIDE_Z
 	_wide = left.size() + right.size() > left_z.size() + right_z.size() or FRONT.any(_carrying)
+	var full := left.size() + right.size() > 6
 	if _wide:
 		left_z = WIDE_SIDE_Z
-		right_z = WIDE_SIDE_Z
+		right_z = FULL_SIDE_Z if full else WIDE_SIDE_Z
 	# one side too full: its last things go across
 	while left.size() > left_z.size():
 		right.append(left.pop_back())
 	while right.size() > right_z.size():
 		left.append(right.pop_back())
-	view.widen(WIDE if _wide else 1.0)
+	view.widen(FULL if full else WIDE if _wide else 1.0)
 	var x := WIDE_SIDE_X if _wide else SIDE_X
 	_side_at.clear()
 	for i in left.size():
@@ -242,7 +251,7 @@ func _lay_small(key: String, model: Node3D, cell: int) -> int:
 	if cell >= xs.size() * zs.size():
 		_entries.erase(key)
 		return cell
-	var f := PackView.fitted(model, (WIDE_CELL if _wide else CELL) * ({"antler": 1.3, "gear:coffee_pot": 1.4}.get(key, 1.0) as float))
+	var f := PackView.fitted(model, (WIDE_CELL if _wide else CELL) * ({"antler": 1.3, "gear:coffee_pot": 1.4, "food:fish_sandwich": 1.25}.get(key, 1.0) as float))
 	f.rotation.y = 0.2 * sin(cell * 2.1) + (-PI / 2.0 if key in FACE_FRONT else 0.0)
 	view.lay(key, f, Vector2(xs[cell % xs.size()], zs[cell / xs.size()]), Vector2.ONE * (0.08 if _wide else 0.066))
 	return cell + 1
@@ -250,19 +259,29 @@ func _lay_small(key: String, model: Node3D, cell: int) -> int:
 
 ## Up to four of the fish you kept, side by side, longest catch first.
 func _fish() -> Node3D:
+	return _pile(GameState.creel.map(func(c): return [DB.species.get(StringName(c.species)), float(c.length)]), false)
+
+
+## The fish you've cooked, laid out just as the kept fish are.
+func _cooked() -> Node3D:
+	Camp._sync_cooked()
+	return _pile(Camp.cooked.map(func(e): return [CookedFish.species(e), CookedFish.length(e)]), true)
+
+
+## `fish`: [species, length] of each.
+func _pile(fish: Array, cooked: bool) -> Node3D:
 	var root := Node3D.new()
-	var kept: Array = GameState.creel.duplicate()
-	kept.sort_custom(func(a, b): return float(a.length) > float(b.length))
-	var shown := mini(kept.size(), 4)
+	fish.sort_custom(func(a, b): return a[1] > b[1])
+	var shown := mini(fish.size(), 4)
 	for i in shown:
-		var sp: FishSpecies = DB.species.get(StringName(kept[i].species))
+		var sp: FishSpecies = fish[i][0]
 		if sp == null:
 			continue
-		var m := ItemView.model_for(sp)
+		var m := CookedFish.whole(sp) if cooked else ItemView.model_for(sp)
 		var side := Node3D.new()       # laid on its side
 		side.add_child(m)
 		m.rotation.x = -PI / 2.0
-		var long := clampf(0.34 * float(kept[i].length) / maxf(float(kept[0].length), 1.0), 0.14, 0.34)
+		var long := clampf(0.34 * float(fish[i][1]) / maxf(float(fish[0][1]), 1.0), 0.14, 0.34)
 		var f := PackView.fitted(side, Vector3(long, 0.1, 0.2))
 		f.position = Vector3(0.012 * sin(i * 2.0), 0.004 * i, (i - (shown - 1) * 0.5) * 0.052)
 		f.rotation.y = 0.08 * sin(i * 3.1)
@@ -276,7 +295,7 @@ func _process(dt: float) -> void:
 	if not visible or view == null:
 		return
 	if _gear:
-		var t := Input.get_axis("drag_down", "drag_up")
+		var t := 0.0
 		var rs := GameInput.right_stick()
 		if absf(rs.x) > 0.25:
 			t += rs.x
@@ -294,7 +313,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	var dir := GameInput.nav_dir(event)
 	if dir != Vector2i.ZERO:
 		_move(dir)
-	elif event.is_action_pressed("tackle"):
+	elif event.is_action_pressed("drag_down") or event.is_action_pressed("drag_up"):
 		flip()
 	elif event.is_action_pressed("ui_accept"):
 		_press()
@@ -370,27 +389,11 @@ func _press() -> void:
 		return
 	var e: Dictionary = _entries[_sel]
 	match e.act:
-		"Eat":
-			var id := StringName(_sel.trim_prefix("food:"))
-			Camp.eat(id)
-			e.n = int(Camp.food.get(id, 0))
-			if e.n <= 0:
-				var at := view.place_of(_sel)
-				view.replace(_sel, null)
-				_entries.erase(_sel)
-				_sel = _nearest(at)
-		"Switch":
-			GameState.headlamp_on = not GameState.headlamp_on
-			Sfx.play("ui_select_01", 0.35)
+		"Eat", "Drink":
+			if Camp.hold(StringName(_sel.trim_prefix("food:"))):
+				close()
+				return
 	_update()
-
-
-func _nearest(at: Vector2) -> String:
-	var best := ""
-	for key in view.keys():
-		if best == "" or view.place_of(key).distance_to(at) < view.place_of(best).distance_to(at):
-			best = key
-	return best
 
 
 # ------------------------------------------------------------ the note
@@ -440,9 +443,11 @@ func _build_note() -> void:
 			Paper.text(col, Vector2.ZERO, "%d / %d" % [e.n, e.cap], 9, soft, true)
 		elif e.n > 1:
 			Paper.text(col, Vector2.ZERO, "x%d" % e.n, 9, soft, true)
-		if e.act == "Eat":
+		if _sel == "fish":
+			Paper.text(col, Vector2.ZERO, "Worth $%d" % GameState.creel_value(), 9, soft, true)
+		if e.act in ["Eat", "Drink"]:
 			Paper.text(col, Vector2.ZERO, "Meals %d / %d" % [Camp.food_count(), Camp.food_capacity()], 8, soft)
-		elif e.act == "Switch":
+		elif _sel == "gear:headlamp":   # (R3 switches it)
 			Paper.text(col, Vector2.ZERO, "On" if GameState.headlamp_on else "Off", 9, soft, true)
 		if _sel == "gear:seine":
 			Paper.text(col, Vector2.ZERO, "Condition %d%%" % roundi((1.0 - float(GameState.gear_wear.get(&"seine", 0.0))) * 100.0), 8, soft)
@@ -497,19 +502,43 @@ func _label(key: String, value: String) -> String:
 	return value
 
 
+## Your watch, bottom left as on the HUD but bigger. With a food picked out, a paler
+## stretch of each ring shows what it would put back (or, for coffee, take off).
+const WATCH_AT := Vector2(40, 218)
+const WATCH_SIZE := 1.7
+
+func _draw_watch() -> void:
+	_marks.draw_set_transform(WATCH_AT, 0.0, Vector2.ONE * WATCH_SIZE)
+	Hud.draw_watch(_marks, Vector2.ZERO)
+	if Camp.enabled and _sel.begins_with("food:"):
+		var w := Camp.worth(StringName(_sel.trim_prefix("food:")))
+		var pulse := 0.65 + 0.25 * sin(Time.get_ticks_msec() * 0.004)
+		for up in [[Camp.energy, float(w.energy), 1.0], [Camp.fullness, float(w.fullness), -1.0]]:
+			var to: float = clampf(up[0] + up[1], 0.0, 100.0)
+			var bottom := deg_to_rad(180.0 + 10.0 * up[2])
+			var span: float = deg_to_rad(160.0) * up[2]
+			var a := bottom + span * minf(up[0], to) / 100.0
+			var b := bottom + span * maxf(up[0], to) / 100.0
+			var gain: bool = up[1] > 0.0
+			Gauges.arc(_marks, Vector2.ZERO, 16.5, minf(a, b), maxf(a, b), Color(Gauges.INK if gain else Gauges.DARK, pulse), 2.0)
+	_marks.draw_set_transform(Vector2.ZERO)
+
+
 func _draw_marks() -> void:
+	if not _gear:
+		_draw_watch()
 	var pairs := []
 	if _gear:
 		pairs = [["move", "pick"]]
 		if _choices().size() > 1 and not _stuck():
 			pairs.append(["accept", "change"])
-		pairs.append_array([["drag_down", ""], ["drag_up", "turn"], ["tackle", "pack"]])
+		pairs.append_array([["cam_left", "turn"], ["drag_down", ""], ["drag_up", "pack"]])
 	else:
 		pairs = [["move", "pick"]]
 		var act: String = _entries[_sel].act if _entries.has(_sel) else ""
 		if act != "":
-			pairs.append(["accept", "eat" if act == "Eat" else "switch"])
-		pairs.append(["tackle", "gear"])
+			pairs.append(["accept", act.to_lower()])
+		pairs.append_array([["drag_down", ""], ["drag_up", "gear"]])
 	pairs.append(["cancel", "close"])
 	var w := Gauges.prompt_row_width(pairs)
 	Gauges.prompt_row(_marks, Vector2(240.0 - w * 0.5, 261.0), pairs)

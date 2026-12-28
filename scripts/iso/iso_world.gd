@@ -53,6 +53,7 @@ var zoom := 12.0
 ## and the camera easing in (until you zoom yourself).
 var _rest_w := 0.0
 var _rest: RestPose
+var _eat: EatPose           # something to eat or drink in hand (Camp.held)
 var _rest_zoom := -1.0
 var _rest_own := false   # you zoomed while sitting: the camera is yours till you get up
 const REST_ZOOM := 6.5
@@ -1471,6 +1472,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(dt: float) -> void:
 	if not visible:
+		if _eat:
+			_eat.free = false
 		return
 	_t += dt
 	_update_lighting()
@@ -1535,6 +1538,7 @@ func _process(dt: float) -> void:
 	# in the canoe he stays on the seat, facing the bow, and turns at the waist to cast
 	player_model.seated = (p.in_boat and _paddle != null) or p.resting
 	_rest_tick(p)
+	_eat_tick(p)
 	player_model.portage = b.carried and is_canoe()
 	player_model.rod_stowed = p.rod_stowed   # (Square; casting takes it out)
 	var twist := 0.0
@@ -1600,12 +1604,31 @@ func _rest_tick(p: Player) -> void:
 		_rest_own = false
 	if _rest:
 		_rest.resting = p.resting
+		_rest.busy = Camp.is_holding()   # (you're eating: no whittling)
 
 
-## R3 on the log: the next thing to do with your hands (see RestPose.next).
-func next_idle() -> void:
+## Food or a drink in the left hand, walking or by the fire: whether that hand's free for it.
+func _eat_tick(p: Player) -> void:
+	if _eat == null:
+		if not Camp.is_holding():
+			return
+		_eat = EatPose.on(player_model)
+	_eat.free = p.state == Player.State.WALK and not p.in_boat and not p.driving and not p.placing and p.carrying == "" \
+		and p.busy_t <= 0.0 and not player_model.busy() and not player_model.fishing and not player_model.rest_line \
+		and player_model.state in ["idle", "walk", "stride", "jog"]
+
+
+## D-pad left/right on the log: the next thing to do with your hands (see RestPose.next).
+func next_idle(step := 1) -> void:
 	if _rest and _rest.resting:
-		_rest.next()
+		_rest.next(step)
+
+
+## How bright the headlamp should be now, 0 to 1: after dark, with one that's switched on.
+static func lamp_wanted() -> float:
+	if not GameState.has_gear(&"headlamp") or not GameState.headlamp_on:
+		return 0.0
+	return clampf((0.35 - WorldClock.daylight()) / 0.25, 0.0, 1.0)
 
 
 func _place_camera(_dt: float) -> void:
@@ -1632,10 +1655,7 @@ func _place_camera(_dt: float) -> void:
 	camera.size = lerpf(camera.size, want, 0.15 if _rest_w <= 0.0 or _rest_own else 0.05)
 	# the headlamp comes on after dark, if you own one and haven't switched it off
 	# (fades in through dusk, and eases on and off when switched)
-	var lamp_want := 0.0
-	if GameState.has_gear(&"headlamp") and GameState.headlamp_on:
-		lamp_want = clampf((0.35 - WorldClock.daylight()) / 0.25, 0.0, 1.0)
-	lamp = move_toward(lamp, lamp_want, _dt * 3.0)
+	lamp = move_toward(lamp, lamp_wanted(), _dt * 3.0)
 	player_model.set_lamp(lamp)
 	camera.global_transform = Transform3D(Basis.IDENTITY, _cam_target + Basis(Vector3.UP, yaw) * CAM_OFFSET)
 	camera.look_at(_cam_target, Vector3.UP)

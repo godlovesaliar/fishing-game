@@ -87,7 +87,12 @@ func _run() -> void:
 	check(p.jogging and p.state == p.State.WALK and p.rod_stowed, "rod stowed: R2 sprints, and leaves the rod alone")
 	_axis(JOY_AXIS_LEFT_X, 0.0)
 	await _tap_axis(JOY_AXIS_TRIGGER_LEFT)
-	check(p.rod_out() and p.state == p.State.WALK, "L2 takes the rod out, R2 still down: no cast")
+	check(p.rod_stowed, "L2 leaves the rod stowed")
+	_button(JOY_BUTTON_X, true)
+	await _ticks(3)
+	_button(JOY_BUTTON_X, false)
+	await _ticks(3)
+	check(p.rod_out() and p.state == p.State.WALK, "Square takes the rod out, R2 still down: no cast")
 	_axis(JOY_AXIS_LEFT_X, 1.0)
 	await _ticks(4)
 	check(not p.jogging, "rod out: R2 doesn't sprint")
@@ -185,7 +190,7 @@ func _run() -> void:
 	b.speed = 0.0
 	p.position = spot
 	await _ticks(5)
-	check(p.boat_hold_label() == "Step ashore", "by the bank")
+	check(p.boat_hold_label() == "Ashore", "by the bank")
 	for out in [false, true]:
 		_button(JOY_BUTTON_X, true)
 		await _ticks(3)
@@ -204,7 +209,7 @@ func _run() -> void:
 	# --- driving: the map and pack open in the boat and the truck, R3 is the horn there
 	p._board()
 	await create_timer(0.3).timeout
-	for k in [[JOY_BUTTON_LEFT_STICK, main.pack_menu, "the pack opens in the boat"], [JOY_BUTTON_BACK, main.map_menu, "so does the map"]]:
+	for k in [[JOY_BUTTON_B, main.pack_menu, "the pack opens in the boat"], [JOY_BUTTON_LEFT_STICK, main.journal, "and the journal"], [JOY_BUTTON_Y, main.tackle, "and the tackle box"], [JOY_BUTTON_TOUCHPAD, main.camp_menu, "and camp"], [JOY_BUTTON_BACK, main.map_menu, "so does the map"]]:
 		await _tap(k[0])
 		check(k[1].visible and main.mode == main.Mode.MENU, k[2])
 		k[1].close()
@@ -219,7 +224,7 @@ func _run() -> void:
 	await create_timer(0.3).timeout
 	await _tap(JOY_BUTTON_RIGHT_STICK)
 	check(main.mode == main.Mode.OVERWORLD and p.driving, "R3 in the truck only sounds the horn")
-	for k in [[JOY_BUTTON_LEFT_STICK, main.pack_menu, "L3 opens the pack in the truck"], [JOY_BUTTON_BACK, main.map_menu, "the map opens in the truck"]]:
+	for k in [[JOY_BUTTON_B, main.pack_menu, "Circle opens the pack in the truck"], [JOY_BUTTON_LEFT_STICK, main.journal, "L3 the journal"], [JOY_BUTTON_Y, main.tackle, "Triangle the tackle box"], [JOY_BUTTON_TOUCHPAD, main.camp_menu, "the touchpad camp"], [JOY_BUTTON_BACK, main.map_menu, "the map opens in the truck"]]:
 		await _tap(k[0])
 		check(k[1].visible and main.mode == main.Mode.MENU, k[2])
 		k[1].close()

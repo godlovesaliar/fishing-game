@@ -697,7 +697,7 @@ func fish_tick(dt: float, reel: float, tension: float, line_to: Vector3, fight: 
 
 
 ## A twitch of the rod tip: `dir` is (toward the water, up). Flicking the right stick
-## twitches that way; RMB / Cross snaps the tip down.
+## twitches that way; RMB snaps the tip down.
 func twitch(dir: Vector2) -> void:
 	if dir.length() < 0.2:
 		dir = Vector2(0.0, -1.0)

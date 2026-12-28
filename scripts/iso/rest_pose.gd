@@ -3,7 +3,7 @@ extends SkeletonModifier3D
 ## Resting on the log by the fire: runs after AnglerPose (which seats the angler, hands on
 ## the thighs) and gives the hands something to do now and then: winding fresh line onto
 ## the reel, toasting a marshmallow (only over a lit fire), whittling a stick. Between
-## them the angler just sits and looks into the fire. R3 (main) goes through them by hand:
+## them the angler just sits and looks into the fire. The D-pad (main) goes through them by hand:
 ## the one going now, just sitting, the next one, just sitting...
 ##
 ## IsoWorld sets `resting`, `fire_at` and `lit` every frame. Space: the skeleton's own
@@ -22,6 +22,7 @@ const PEELED := Color(0.88, 0.76, 0.56)
 
 var resting := false
 var lit := false
+var busy := false            # something to eat in hand: just sit
 var fire_at := Vector3(0, 0, 0.95)
 var pose: AnglerPose
 var angler: Angler
@@ -66,9 +67,11 @@ func start(kind: String) -> void:
 		_mallow.visible = true
 
 
-## R3: leaves what the hands are doing and just sits (till R3 again), or from just
+## D-pad left/right: leaves what the hands are doing and just sits (till the next press), or from just
 ## sitting starts the next one along.
-func next() -> void:
+func next(step := 1) -> void:
+	if busy:
+		return
 	if doing != "" and _cut < 0.0:
 		_break_off()
 		_wait = INF
@@ -76,7 +79,7 @@ func next() -> void:
 	var can := _can()
 	var i := ORDER.find(_last)
 	for k in ORDER.size():
-		var kind: String = ORDER[(i + 1 + k) % ORDER.size()]
+		var kind: String = ORDER[posmod(i + step * (1 + k), ORDER.size())]
 		if kind in can:
 			if doing != "":
 				_then = kind
@@ -116,6 +119,10 @@ func _process(dt: float) -> void:
 		_break_off()   # (up you get)
 		_then = ""
 		_wait = SIT_FIRST
+	elif busy:
+		_break_off()
+		_then = ""
+		_wait = maxf(_wait, SIT_FIRST)
 	if doing == "":
 		if resting:
 			_wait -= dt

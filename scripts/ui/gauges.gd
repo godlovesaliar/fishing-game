@@ -136,13 +136,15 @@ static func glyph_width(label: String, size := 7) -> float:
 
 
 ## A button glyph with its left edge at `pos.x`, centred on `pos.y`; returns its width.
-static func glyph(ci: CanvasItem, pos: Vector2, label: String, alpha := 1.0, size := 7) -> float:
-	var col := Color(INK, alpha)
-	var fill := Color(0.17, 0.15, 0.12, 0.6 * alpha)
+## `held`: a button you hold, filled in light with a dark sign (a press is the outline).
+static func glyph(ci: CanvasItem, pos: Vector2, label: String, alpha := 1.0, size := 7, held := false) -> float:
+	var edge := Color(INK, alpha)
+	var col := Color(DARK, alpha) if held else edge
+	var fill := edge if held else Color(0.17, 0.15, 0.12, 0.6 * alpha)
 	if label in ["Cross", "Circle", "Square", "Triangle"]:
 		var c := pos + Vector2(4.5, 0)
 		ci.draw_circle(c, 4.5, fill, true, -1.0, true)
-		ci.draw_arc(c, 4.5, 0, TAU, 20, col, 0.6, true)
+		ci.draw_arc(c, 4.5, 0, TAU, 20, edge, 0.6, true)
 		match label:
 			"Cross":
 				ci.draw_line(c + Vector2(-1.8, -1.8), c + Vector2(1.8, 1.8), col, 0.8, true)
@@ -157,7 +159,7 @@ static func glyph(ci: CanvasItem, pos: Vector2, label: String, alpha := 1.0, siz
 	var w := glyph_width(label, size)
 	var box := StyleBoxFlat.new()
 	box.bg_color = fill
-	box.border_color = col
+	box.border_color = edge
 	box.set_border_width_all(1)
 	box.set_corner_radius_all(3)
 	box.anti_aliasing = true
@@ -166,7 +168,8 @@ static func glyph(ci: CanvasItem, pos: Vector2, label: String, alpha := 1.0, siz
 	return w
 
 
-## A row of prompts: glyph then label, `gap` between pairs. Returns the row's width.
+## A row of prompts: glyph then label ([action, label], anything after that is the HUD's).
+## Returns the row's width.
 static func prompt_row_width(pairs: Array, size := 8) -> float:
 	var w := 0.0
 	for p in pairs:
@@ -177,6 +180,13 @@ static func prompt_row_width(pairs: Array, size := 8) -> float:
 static func prompt_row(ci: CanvasItem, pos: Vector2, pairs: Array, alpha := 1.0, size := 8) -> void:
 	var x := pos.x
 	for p in pairs:
-		x += glyph(ci, Vector2(x, pos.y), GameInput.name_of(p[0]), alpha) + 3.0
+		x += glyph(ci, Vector2(x, pos.y), GameInput.name_of(p[0]), alpha, 7, p[0] in GameInput.HELD) + 3.0
 		ink(ci, Vector2(x, pos.y + 2.8), p[1], size, Color(INK, alpha))
 		x += UiTheme.hud_font().get_string_size(p[1], HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + 10.0
+
+
+## How far along a hold is (0..1), closing round a round button's glyph drawn at `pos`.
+static func hold_ring(ci: CanvasItem, pos: Vector2, frac: float) -> void:
+	var c := pos + Vector2(4.5, 0)
+	ci.draw_arc(c, 6.4, 0, TAU, 28, SHADOW, 2.0, true)
+	arc(ci, c, 6.4, 0.0, TAU * clampf(frac, 0.0, 1.0), INK, 1.4)

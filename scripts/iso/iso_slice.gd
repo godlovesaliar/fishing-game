@@ -124,6 +124,63 @@ func build(world: IsoWorld) -> void:
 			ResourceLoader.load_threaded_request(ItemView.MODEL_DIR + "species/" + f)
 
 
+## Draws a scrap of everything the fishing view is made of, one a frame, into a tiny picture
+## nobody sees. The graphics driver has to compile each shader the first time it is drawn
+## (once per version of the game, up to a second each), and without this it did them all
+## on the first cast. Under the load screen.
+static var _compiled := false
+
+func precompile() -> void:
+	if _compiled:
+		return
+	_compiled = true
+	var at := HOME + Vector3(0, -300, 0)
+	var vp := SubViewport.new()
+	vp.size = Vector2i(64, 36)
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	get_parent().add_child(vp)
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = 2.0
+	vp.add_child(cam)
+	cam.position = at + Vector3(0, 0, 3)
+	cam.current = true
+	var quad := QuadMesh.new()
+	# [shader or material, drawn in batches]
+	for s in [["slice_sky", false], ["slice_water", false], ["slice_cut", false], ["ground", false], ["slice_plants", true], ["tree", true],
+			["slice_column", false], ["slice_front", false], ["slice_bed", false], ["slice_weed", true], ["slice_cover", false],
+			["slice_bubbles", true], ["slice_school", true], ["fish", false], ["worm", false],
+			[SliceDeep.silt_mat(), true], [_water_mat(0.5, true), false], [_water_mat(0.5), false]]:
+		var mat: Material = s[0] if s[0] is Material else null
+		if mat == null:
+			mat = ShaderMaterial.new()
+			(mat as ShaderMaterial).shader = load("res://assets/shaders/%s.gdshader" % s[0])
+		var gi: GeometryInstance3D
+		if s[1]:
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_colors = true
+			mm.use_custom_data = true
+			mm.mesh = quad
+			mm.instance_count = 1
+			mm.set_instance_transform(0, Transform3D.IDENTITY)
+			mm.set_instance_color(0, Color.WHITE)
+			mm.set_instance_custom_data(0, Color(0.5, 1, 1, 0))
+			gi = MultiMeshInstance3D.new()
+			(gi as MultiMeshInstance3D).multimesh = mm
+		else:
+			gi = MeshInstance3D.new()
+			(gi as MeshInstance3D).mesh = quad
+		gi.material_override = mat
+		gi.extra_cull_margin = 5.0
+		get_parent().add_child(gi)
+		gi.position = at
+		await get_tree().process_frame
+		await get_tree().process_frame
+		gi.queue_free()
+	vp.queue_free()
+
+
 ## Px in the underwater view -> local 3D point (surface at y = 0).
 static func px(p: Vector2, z: float = 0.0) -> Vector3:
 	return Vector3(p.x * S, -(p.y - UnderwaterView.SURF_Y) * S, z)
@@ -500,16 +557,11 @@ func _place_angler() -> void:
 	boat.visible = uw.in_boat
 	angler.seated = uw.in_boat and iso.is_canoe()
 	if uw.in_boat:
-		boat.position = px(base) + Vector3(0, -0.07, 0)
+		# aboard at the same spot as in the world: the canoe's stern seat, the jon boat's
+		# floor between the benches, the bass boat's casting deck
+		var spot := iso.boat_stand() * IsoWorld.BOAT_SCALE * PEOPLE_SCALE
+		boat.position = px(base) + Vector3(-signf(uw.dir) * spot.x, -0.07, 0)
 		boat.rotation.y = 0.0 if uw.dir > 0.0 else PI
-		if iso.is_canoe():
-			# the angler fishes from the stern seat
-			boat.position.x -= signf(uw.dir) * CanoePaddle.SEAT.x * IsoWorld.BOAT_SCALE * PEOPLE_SCALE
-		if iso.is_bass():   # (up on the bow's casting deck)
-			boat.position.x -= signf(uw.dir) * IsoWorld.BassBoat.STAND.x * IsoWorld.BOAT_SCALE * PEOPLE_SCALE
-			base.y -= (IsoWorld.BassBoat.STAND.y * IsoWorld.BOAT_SCALE * PEOPLE_SCALE - 0.07) / S
-		else:
-			base.y -= 8.0
 	elif uw.on_dock:
 		_box(scene, Vector3(60.0 * S, 0.06, 1.0), px(Vector2(base.x, UnderwaterView.SURF_Y - 4.0), -0.25), IsoWorld.C_PLANK)
 		for dx in [-24.0, 20.0]:
@@ -522,6 +574,8 @@ func _place_angler() -> void:
 	else:
 		base.y = UnderwaterView.SURF_Y - bank.near_y(uw.angler_x, 0.15) / S
 	angler.position = px(base, 0.15)
+	if uw.in_boat:
+		angler.position = boat.transform * (iso.boat_stand() * IsoWorld.BOAT_SCALE)
 	angler.rotation.y = PI / 2.0 if uw.dir > 0.0 else -PI / 2.0   # Mixamo rig faces +Z
 	angler.set_fishing(true)   # rod aimed, hands on grip and reel (angler.gd, angler_pose.gd)
 
@@ -1075,6 +1129,8 @@ func _drive_angler(dt: float) -> void:
 		if _fight_mode in [FightLogic.Mode.RUN, FightLogic.Mode.DIVE]:
 			angler.yank(clampf(0.45 + uw.fight.stamina * 0.55, 0.0, 1.0))
 			kick_camera(Vector2(uw.dir, 0.5), KICK_RUN)
+	_lamp = move_toward(_lamp, 0.0 if uw.in_shack else IsoWorld.lamp_wanted(), dt * 3.0)
+	angler.set_lamp(_lamp)
 	angler.fight_hold = uw.fight.rod if fighting else Vector2.ZERO
 	_angler_phase = phase
 	var shaking: bool = fighting and uw.fight.mode == FightLogic.Mode.SHAKE
@@ -1103,6 +1159,8 @@ func _screen_px(at: Vector3) -> Vector2:
 
 ## The twitch as (toward the water, up): the way the right stick was flicked, or a
 ## snap of the tip downward for a button press.
+var _lamp := 0.0   # the headlamp, as IsoWorld.lamp
+
 func _twitch_dir() -> Vector2:
 	if GameInput.rod_flick_this_frame:
 		var st := GameInput.right_stick()

@@ -9,7 +9,7 @@ extends Control
 ##  4. Arrival: the black lifts off the pond (main.gd flies the camera over it) and the
 ##     title card comes up.
 ## Every word the player reads is Booker's (Story.LINES), apart from short labels.
-## Cross moves on, Options / Esc skips the scenes (never Create an Angler).
+## Cross moves on, Circle / Esc skips the scenes (never Create an Angler).
 
 signal make_angler   # the scenes are done; waits for resume()
 signal arrive     # the scenes are done; the world is about to show
@@ -60,7 +60,7 @@ func _ready() -> void:
 	_prompts.size = SCREEN
 	_prompts.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_prompts.draw.connect(func():
-		var pairs := [["confirm", "next"], ["help", "skip"]]
+		var pairs := [["confirm", "next"], ["cancel", "skip"]]
 		var w := Gauges.prompt_row_width(pairs)
 		Gauges.prompt_row(_prompts, Vector2(470.0 - w, 262.0), pairs, 0.7))
 	add_child(_prompts)
@@ -115,7 +115,7 @@ func _process(dt: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if _done or _waiting or not visible:
 		return
-	if event.is_action_pressed("help") or event.is_action_pressed("ui_cancel"):
+	if event.is_action_pressed("cancel") or event.is_action_pressed("ui_cancel"):
 		skip()
 	elif event.is_action_pressed("confirm") or event.is_action_pressed("ui_accept"):
 		next()

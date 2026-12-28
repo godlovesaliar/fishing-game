@@ -662,7 +662,7 @@ func nearest(at: Vector2) -> Dictionary:
 		if tp != Vector2.INF and at.distance_to(tp) <= at.distance_to(stump):
 			return {"kind": "tree", "id": "", "label": "Chop tree", "pos": tp}
 	if stump != Vector2.INF:
-		return {"kind": "stump", "id": "", "label": "Dig up stump", "pos": stump}
+		return {"kind": "stump", "id": "", "label": "Dig up", "pos": stump}
 	return {}
 
 

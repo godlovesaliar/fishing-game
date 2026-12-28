@@ -100,21 +100,21 @@ func _lay_out() -> void:
 	var sand_ok := Camp.can_make_sandwich()
 	for i in mini(Camp.cooked.size(), 3):
 		var e: Dictionary = Camp.cooked[i]
-		var sp: FishSpecies = DB.species.get(StringName(e.get("species", "")))
+		var sp := CookedFish.species(e)
 		var w := float(e.get("weight", 0.6))
-		var long := clampf(0.14 + w * 0.06, 0.16, 0.3)
+		var long := clampf(0.12 + CookedFish.length(e) * 0.013, 0.16, 0.3)   # (as big as it was raw)
 		var key := "cooked:%d" % i
 		view.lay_on_rock(key, CookView.cooked_model(sp, long), _slot(i, 2), Vector2(long * 0.6, 0.08))
 		var nm: String = (DB.food[&"cooked_fish"] as FoodData).display_name
-		_entries[key] = {"name": nm, "sub": (sp.display_name + "  " if sp else "") + "%.1f lb" % w, "act": "eat", "alt": "sandwich",
+		_entries[key] = {"name": nm, "sub": (sp.display_name + "  " if e.get("species", "") != "" else "") + "%.1f lb" % w, "act": "eat", "alt": "sandwich",
 			"ok": true, "alt_ok": sand_ok, "why": "" if sand_ok else "Sandwich: %d bread" % Camp.SANDWICH_BREAD}
 	var fs_n := int(Camp.food.get(&"fish_sandwich", 0))
 	if fs_n > 0:
 		var f: FoodData = DB.food[&"fish_sandwich"]
 		var stack := Node3D.new()
 		for k in mini(fs_n, 3):
-			var one := PackView.fitted(ItemView.model_for(f), Vector3(0.11, 0.05, 0.1))
-			one.position = Vector3(0.01 * sin(k * 2.0), k * 0.05, 0.01 * cos(k * 2.0))
+			var one := PackView.fitted(ItemView.model_for(f), Vector3(0.14, 0.06, 0.13))
+			one.position = Vector3(0.01 * sin(k * 2.0), k * 0.047, 0.01 * cos(k * 2.0))
 			one.rotation.y = k * 0.5
 			stack.add_child(one)
 		view.lay("sandwich", stack, Vector2(CookView.BREAD_AT.x, CookView.BREAD_AT.z), Vector2(0.09, 0.08))
@@ -262,13 +262,13 @@ func _do(alt: bool) -> void:
 		"eat":
 			if _sel == "sandwich":
 				view.eat(_sel, func():
-					_say(Camp.eat(&"fish_sandwich"))
-					_relay())
+					if Camp.hold(&"fish_sandwich"):
+						close())
 			else:
 				var i := int(_sel.trim_prefix("cooked:"))
 				view.eat(_sel, func():
-					_say(Camp.eat_cooked(i))
-					_relay())
+					if Camp.hold_cooked(i):
+						close())   # (eaten from the hand, sitting or walking: EatPose)
 			_update()
 		"sandwich":
 			Sfx.play("ui_select_01", 0.35)
@@ -280,8 +280,8 @@ func _do(alt: bool) -> void:
 		"coffee":
 			Sfx.play("ui_select_01", 0.35)
 			view.brew("coffee", func():
-				_say(Camp.make_coffee())
-				_relay())
+				if Camp.make_coffee():
+					close())
 			_update()
 		"log":
 			if (HomeBase.add_log(tile) if _fire() else HomeBase.light_with(tile, "logs")):
@@ -352,7 +352,7 @@ func _build_note() -> void:
 		var e: Dictionary = _entries[_sel]
 		Paper.text(col, Vector2.ZERO, e.name, 11, ink, true, w - 16)
 		if e.sub != "":
-			Paper.text(col, Vector2.ZERO, e.sub, 9, soft, true)
+			Paper.text(col, Vector2.ZERO, e.sub, 9, soft, true, w - 16)
 		if e.why != "":
 			Paper.text(col, Vector2.ZERO, e.why, 8, Paper.RED if not e.ok else soft, false, w - 16)
 		if _sel.begins_with("cooked:"):

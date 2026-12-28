@@ -20,6 +20,7 @@ var _focus_memory := {}
 
 func _init() -> void:
 	own_clicks = true
+	open_action = "help"
 
 
 func title() -> String:
@@ -58,23 +59,25 @@ func _rows() -> Array:
 			["Cast, reel (rod out)", ["cast"]],
 			["Drive (rod stowed)", ["throttle"]],
 			["Set the hook", ["hookset"]],
-			["Hold rod (fish on)", ["rod_hold"]],
-			["Drag - / +", ["drag_down", "drag_up"]],
-			["Truck, shop, stow rod", ["interact"]],
+			["Hold the rod (fish on)", ["rod_hold"]],
+			["Drag - / + (fishing)", ["drag_down", "drag_up"]],
+			["Use, rod out, stow rod", ["interact"]],
 			["In / out of a boat", ["interact_hold"]],
-			["Canoe, trailer (hold)", ["haul"]],
+			["Move heavy things", ["haul"]],
+			["Switch between things", ["pick"]],
 			["Tackle box", ["tackle"]],
 			["Pack", ["pack"]],
-			["Rod out, swap rod", ["swap_rod"]],
-			["Journal", ["cancel"]],
+			["Swap rod", ["swap_rod"]],
+			["Journal", ["fish_log"]],
 			["Map", ["map"]],
 			["Camp", ["camp"]],
+			["Headlamp", ["lamp"]],
 			["Truck horn", ["horn"]],
 		]
 		for r in rows:
 			var names: PackedStringArray = []
 			for a in r[1]:
-				names.append(GameInput.name_of(a))
+				names.append(GameInput.words_for(a))
 			out.append([r[0], null, " / ".join(names)])
 		out.append(["Back", func(): _turn("main")])
 		return out

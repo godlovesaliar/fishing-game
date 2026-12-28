@@ -24,7 +24,8 @@ How a fish is made
 
     A second picture, a normal map made from the same painting, raises each scale,
     fin ray and gill plate so they catch the light; a third says how wet or dull each
-    part is (matte back, slick belly, glassy eye). The eyes are small domes. The
+    part is (matte back, slick belly, glassy eye). The eyes are small domes that lie
+    along the curve of the head, painted in their own cell of the strip. The
     mouth is real: the lower jaw is its own piece, dropped open, dark inside.
 
     Two materials share the texture: "<id>_body" is solid, "<id>_fins" is cut out.
@@ -43,6 +44,7 @@ EXPORT = globals().get("EXPORT", True)
 DEBUG_DIR = globals().get("DEBUG_DIR", None)
 SS = 2            # the texture is painted this many times larger, then averaged down
 RING = 16         # points round the body
+EYE_TILT = 28     # the most an eye may face upward, degrees
 BUMP = 7.0        # how deep the normal map cuts (scales, fin rays, gill plates)
 XL, XR = -0.012, 1.012
 
@@ -302,23 +304,40 @@ def paint_head(c):
 	nx = ex * 0.5
 	nz = min(ez + er * 0.4, float(c.topc(nx)) - 0.008)
 	c.mul(0.4, sm(1.0, 0.55, c.disk(nx, nz, 0.0036)))
-	# eye: a dark socket, a streaked iris with a bright ring round the pupil
-	d = c.disk(ex, ez, er)
-	sock = sm(1.38, 1.06, d) * (d >= 1.0)
+	# the eye's socket: a shadow on the skin round it (the eye itself is its own piece)
+	x0, y0, z0 = sp["eye_at"]
+	d = np.sqrt((X - x0) ** 2 + (c.skin_y - y0) ** 2 + (Z - z0) ** 2) / er
+	sock = sm(1.42, 1.05, d)
 	c.mul(0.42, sock)
 	c.h -= 0.6 * sock
-	iris = col(sp.get("iris", (0.8, 0.66, 0.25)))
-	ang = np.arctan2(Z - ez, X - ex)
+
+
+EYE_CELL = 1.22       # how far the eye's picture reaches, in eye radii (past 1 is the dark rim)
+
+
+def paint_eye(img, hmap, rect, iris):
+	"""The eye in its own cell of the strip, nose side at the left: a streaked iris with a
+	bright ring round the pupil, a glint, and a dark rim that runs under the skin."""
+	x0, y0, w, h = rect
+	U, V = np.meshgrid((2 * (np.arange(w) + 0.5) / w - 1) * EYE_CELL, (1 - 2 * (np.arange(h) + 0.5) / h) * EYE_CELL)
+	d = np.hypot(U, V)
+	iris = col(iris)
+	ang = np.arctan2(V, U)
 	streak = 0.84 + 0.32 * vnoise(np.cos(ang) * 3.0 + 9.0, np.sin(ang) * 3.0 + 9.0, 0.35, 5)
-	shade = 0.70 + 0.30 * sm(0.5, -0.6, (Z - ez) / er)
+	shade = 0.70 + 0.30 * sm(0.5, -0.6, V)
 	eye = iris[None, None, :] * (shade * streak)[..., None]
 	eye = eye + (np.minimum(iris * 1.35, 1.0) - eye) * (sm(0.74, 0.62, d) * 0.7)[..., None]
-	eye *= (1 - 0.45 * sm(0.84, 1.0, d))[..., None]
-	inside = d < 1.0
-	c.rgb[inside] = eye[inside]
-	c.h[inside] = 0.5
-	c.blend((0.02, 0.02, 0.02), sm(0.58, 0.50, np.hypot((X - ex - er * 0.04) * 0.94, Z - ez) / er))
-	c.blend((0.97, 0.98, 0.96), sm(0.19, 0.11, c.disk(ex - er * 0.2, ez + er * 0.26, er)))
+	eye *= (1 - 0.45 * sm(0.80, 0.96, d))[..., None]
+
+	def over(c_, M):
+		eye[:] = eye * (1 - M[..., None]) + col(c_) * M[..., None]
+
+	over((0.05, 0.05, 0.04), sm(0.93, 1.02, d))
+	over((0.02, 0.02, 0.02), sm(0.58, 0.50, np.hypot((U - 0.04) * 0.94, V)))
+	over((0.97, 0.98, 0.96), sm(0.19, 0.11, np.hypot(U + 0.2, V - 0.26)))
+	img[y0:y0 + h, x0:x0 + w, :3] = eye
+	img[y0:y0 + h, x0:x0 + w, 3] = 1.0
+	hmap[y0:y0 + h, x0:x0 + w] = 0.5
 
 
 def _rays(u, v, n, split=0.55, width=0.11):
@@ -452,8 +471,27 @@ def build_fish(name, sp):
 	hp = float(top(xpe) - bot(xpe)) / 2
 	cau = sp["caudal"]
 	xd = np.linspace(0, xpe, 200)
-	ex, ez, er = sp["eye"]          # keep the whole eye inside the head's outline
-	sp = dict(sp, eye=(ex, min(ez, float(top(ex)) - er * 1.3), er))
+	sect = sp.get("sect", 0.9)
+
+	def surf_y(x, z):
+		"""Half the body's width at (x, z); 0 off the outline. Takes numbers or arrays."""
+		t_, b_ = top(x), bot(x)
+		cs = np.clip((z - (t_ + b_) / 2) / np.maximum((t_ - b_) / 2, 1e-6), -1.0, 1.0)
+		cs = np.sign(cs) * np.abs(cs) ** (1 / sect)
+		return wid(x) * np.sqrt(1 - cs * cs) ** sect * (1 + sp.get("shoulder", 0.12) * cs)
+
+	def skin_normal(x, z, h=0.0015):
+		"""Straight out of the skin on the +Y side."""
+		n = np.array([-(surf_y(x + h, z) - surf_y(x - h, z)), 2 * h, -(surf_y(x, z + h) - surf_y(x, z - h))], float)
+		return n / np.linalg.norm(n)
+
+	# An eye sits on the side of the head: bring it down off the crown until the skin
+	# there faces mostly sideways.
+	ex, ez, er = sp["eye"]
+	ez = min(ez, float(top(ex)) - er * 1.3)
+	while skin_normal(ex, ez)[2] > math.sin(math.radians(EYE_TILT)):
+		ez -= er * 0.02
+	sp = dict(sp, eye=(ex, ez, er), eye_at=(ex, float(surf_y(ex, ez)), ez))
 	ups = [f for f in sp["fins"] if f["side"] > 0]
 	dns = [f for f in sp["fins"] if f["side"] < 0]
 	zhi = max(float(top(xd).max()) + max([max(h for _, h in f["env"]) * 0.75 for f in ups] + [0.0]), cz + cau["h"]) + 0.012
@@ -475,6 +513,7 @@ def build_fish(name, sp):
 	# ---- the side view
 	c = Ctx(sp, X, Z, top, bot)
 	B = (Z < c.top) & (Z > c.bot) & (X >= 0.0) & (X <= xpe + 0.002)
+	c.skin_y = surf_y(X, Z)
 	paint_base(c)
 	if sp.get("pattern"):
 		sp["pattern"](c)
@@ -491,7 +530,7 @@ def build_fish(name, sp):
 	rgb[B] = c.rgb[B]
 	A[B] = 1.0
 	hmap[:hm][B] = c.h[B]
-	# ---- the strip: pectoral, pelvic, a swatch
+	# ---- the strip: pectoral, pelvic, a swatch, the eye
 	# (kept clear of the side view above it, or small copies of the texture smear the two together)
 	cw = w // 4
 	pad = 5 * SS * W // 512
@@ -501,6 +540,8 @@ def build_fish(name, sp):
 	if sp.get("barbels"):
 		img[hm + hs // 2:, 2 * cw + cw // 4:3 * cw - cw // 4, :3] = col(sp.get("swatch", (0.1, 0.1, 0.1)))
 		img[hm + hs // 2:, 2 * cw + cw // 4:3 * cw - cw // 4, 3] = 1.0
+	eye_rect = (3 * cw + pad, hm + pad, cw - 2 * pad, hs - 2 * pad)
+	paint_eye(img, hmap, eye_rect, sp.get("iris", (0.8, 0.66, 0.25)))
 	dilate(img, 12 * W // 512)
 	img = np.clip(img.reshape(Hh, SS, W, SS, 4).mean(axis=(1, 3)), 0.0, 1.0)
 	nrm = normal_map(hmap, SS)
@@ -508,9 +549,9 @@ def build_fish(name, sp):
 	rb = np.interp(c.T, [0.0, 0.3, 0.7, 1.0], [0.36, 0.46, 0.62, 0.72]) + (c.fbm(0.05, 61, 3) - 0.5) * 0.36
 	if sp.get("scale"):
 		rb = rb + (c.sh - 0.5) * 0.24 * c.scaled()
-	rb = np.where(c.disk(sp["eye"][0], sp["eye"][1], sp["eye"][2]) < 1.0, 0.08, rb)
 	rough = np.full((Hh * SS, w), 0.66)
 	rough[:hm][B] = np.clip(rb, 0.05, 0.95)[B]
+	rough[hm:, 3 * cw:] = 0.08
 	orm = np.zeros((Hh, W, 4))
 	orm[..., 0] = 1.0
 	orm[..., 1] = rough.reshape(Hh, SS, W, SS).mean(axis=(1, 3))
@@ -524,9 +565,14 @@ def build_fish(name, sp):
 		b = b * 0.92
 		return ((cell + (pad / SS + a * (W / 4 - 2 * pad / SS)) / (W / 4)) / 4, ((b * 0.5 + 0.5) * (Hs - 2 * pad / SS) + pad / SS) / Hh)
 
+	def uv_eye(a, b):
+		"""a, b in eye radii from the pupil, a toward the tail, b up."""
+		x0, y0, w_, h_ = eye_rect
+		return ((x0 + (a / EYE_CELL * 0.5 + 0.5) * w_) / w, 1 - (y0 + (0.5 - b / EYE_CELL * 0.5) * h_) / (Hh * SS))
+
 	# ---- the body
 	m = Mesh()
-	e = sp.get("sect", 0.9)
+	e = sect
 	st = [k * xpe for k in (0.01, 0.03, 0.06, 0.095, 0.135, 0.18, 0.23, 0.285, 0.34, 0.40, 0.46, 0.52, 0.58, 0.64, 0.70, 0.76, 0.82, 0.87, 0.92, 0.96, 0.985, 1.0)]
 	if sp.get("rings"):        # a body that snakes needs even rings all the way down
 		st = sorted(set(st[:7] + [xpe * k for k in np.linspace(0.23, 0.985, sp["rings"])] + [xpe]))
@@ -588,30 +634,48 @@ def build_fish(name, sp):
 			idx = (a[k], b[k], b[k2], a[k2])
 			m.face(idx, [uvs[i] for i in idx])
 
-	# ---- eyes: a low dome each side, so they bulge and catch a real highlight
-	def surf_y(x, z):
-		t_, b_, w_ = float(top(x)), float(bot(x)), float(wid(x))
-		zc, hh = (t_ + b_) / 2, (t_ - b_) / 2
-		cs = max(-1.0, min(1.0, (z - zc) / hh))
-		cs = math.copysign(abs(cs) ** (1 / e), cs)
-		return w_ * math.sqrt(max(0.0, 1 - cs * cs)) ** e * (1 + sp.get("shoulder", 0.12) * cs)
+	# ---- eyes: a low dome each side, lying along the skin so nothing stands off the head
+	# from above or in front. It swells a little in the middle to catch a real highlight,
+	# and its rim tucks in under the skin all the way round.
+	at = np.array(sp["eye_at"])
+	n = skin_normal(ex, ez)
+	back = np.array((1.0, 0.0, 0.0)) - n * n[0]
+	back /= np.linalg.norm(back)
+	up = np.cross(back, n)
+	up *= math.copysign(1.0, up[2])
 
-	ex, ez, er = sp["eye"]
+	def skin_drop(p):
+		"""How far under p, straight in, the skin is."""
+		lo, hi = 0.0, er * 2.5
+		for _ in range(24):
+			mid = (lo + hi) / 2
+			q = p - n * mid
+			if q[1] > float(surf_y(q[0], q[2])):
+				lo = mid
+			else:
+				hi = mid
+		return hi
+
+	EYE_N = 12
+	drop = [skin_drop(at + (back * math.cos(a) + up * math.sin(a)) * er) / er for a in np.linspace(0, 2 * math.pi, EYE_N, endpoint=False)]
 	for s in (-1.0, 1.0):
-		mid_v = m.add((ex, s * (surf_y(ex, ez) + er * 0.30), ez))
+		def eye_v(p):
+			return m.add((p[0], s * p[1], p[2]))
+
+		pupil = eye_v(at + n * er * 0.26)
 		loops = []
-		for rad, out in ((0.55, 0.22), (1.04, None)):
+		for rad, lift in ((0.38, 0.225), (0.72, 0.135), (1.0, 0.02), (1.16, -0.14)):
 			loop = []
-			for k in range(8):
-				a = 2 * math.pi * k / 8
-				x, z = ex + math.cos(a) * er * rad, ez + math.sin(a) * er * rad
-				y = surf_y(x, z) - 0.006 if out is None else surf_y(ex, ez) + er * out
-				loop.append((m.add((x, s * y, z)), uv(x, z)))
+			for k in range(EYE_N):
+				a = 2 * math.pi * k / EYE_N
+				ca, sa = math.cos(a), math.sin(a)
+				loop.append((eye_v(at + (back * ca + up * sa) * er * rad + n * er * (lift - drop[k] * rad * rad)), uv_eye(ca * rad, sa * rad)))
 			loops.append(loop)
-		for k in range(8):
-			k2 = (k + 1) % 8
-			m.face((mid_v, loops[0][k][0], loops[0][k2][0]), [uv(ex, ez), loops[0][k][1], loops[0][k2][1]])
-			m.face((loops[0][k][0], loops[1][k][0], loops[1][k2][0], loops[0][k2][0]), [loops[0][k][1], loops[1][k][1], loops[1][k2][1], loops[0][k2][1]])
+		for k in range(EYE_N):
+			k2 = (k + 1) % EYE_N
+			m.face((pupil, loops[0][k][0], loops[0][k2][0]), [uv_eye(0, 0), loops[0][k][1], loops[0][k2][1]])
+			for la, lb in zip(loops, loops[1:]):
+				m.face((la[k][0], lb[k][0], lb[k2][0], la[k2][0]), [la[k][1], lb[k][1], lb[k2][1], la[k2][1]])
 
 	# ---- the fin sheet: a band over the back, one under the belly, the tail
 	def band(fins, edge, sign, zout):

@@ -46,7 +46,7 @@ var fullness := 80.0              # 0..100
 var well_fed_until := -1.0        # absolute game minute
 var well_rested_day := -1         # the day you woke from a good night's sleep
 var food: Dictionary = {&"sandwich": 1}   # food id -> count, in your pack (story mode starts with one sandwich)
-## The cooked fish in your pack, oldest first: {species, weight}. food["cooked_fish"] counts them.
+## The cooked fish in your pack, oldest first: {species, weight, length}. food["cooked_fish"] counts them.
 var cooked: Array = []
 const COFFEE_MIN := 10.0           # game minutes a pot takes on the fire
 const PACK_FOOD := 6               # meals your pack holds; a cooler holds six more
@@ -70,9 +70,24 @@ var bag_at := ""
 var traps: Array = []             # {tile: Vector2i, set_at: float}
 var trap_spots: Array = []        # {center: Vector2 (tiles), radius, mult}: moving water fills traps faster
 var _last_abs := -1.0
+## What you're eating or drinking, in your hand: {id, of (bites in all), left, fullness and
+## energy (what the whole of it gives), fed (minutes of well fed, with the last bite),
+## species, weight and length (a cooked fish), mug (coffee from your own pot)}. Empty: nothing.
+var held := {}
+signal held_changed
+## Bites or sips in each, and the seconds between them if you don't ask for one (Cross).
+const BITES := {&"coffee": 7, &"sandwich": 6, &"fish_sandwich": 7, &"cooked_fish": 6, &"canned_stew": 6, &"trail_mix": 5, &"apples": 5}
+const BITE_EVERY := 5.0
+const SIP_EVERY := 8.0
+const FIRST_BITE := 0.5
+var eater: EatPose               # the angler you see, if their hands can show it
+var _bite_t := 0.0
+var held_for := 0.0   # seconds since it was taken in hand (bite_prompt)
 
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
+	if not WorldClock.paused:   # (a menu's up, or the title)
+		eat_tick(dt)
 	var now := now_abs()
 	if _last_abs >= 0.0 and now > _last_abs and enabled:
 		fullness = maxf(0.0, fullness - (now - _last_abs) * HUNGER_PER_GAME_MIN)
@@ -301,6 +316,7 @@ func roll_bag() -> void:
 ## is what you sleep in (HomeBase.sleep_mult: a platform, shack or cabin rests you better); `in_bag`: your sleeping bag's laid
 ## out in it.
 func sleep_until(which: String, shelter := 1.0, in_bag := false) -> float:
+	finish_held()
 	var target: float = SLEEP_TIMES[which] * 60.0
 	var now := WorldClock.minutes
 	var mins := target - now
@@ -330,7 +346,7 @@ func cook(creel_index: int) -> String:
 	GameState.creel.remove_at(creel_index)
 	GameState.creel_changed.emit()
 	_sync_cooked()
-	cooked.append({"species": String(c.species), "weight": float(c.weight)})
+	cooked.append({"species": String(c.species), "weight": float(c.weight), "length": float(c.length)})
 	food[&"cooked_fish"] = int(food.get(&"cooked_fish", 0)) + 1
 	acted.emit("cook")
 	WorldClock.advance(20.0)
@@ -355,15 +371,15 @@ func _sync_cooked() -> void:
 		cooked.pop_back()
 
 
-## Eats one cooked fish by its place in `cooked` (the cooking scene picks which).
-func eat_cooked(i: int) -> String:
+## Takes one cooked fish in hand by its place in `cooked` (the cooking scene picks which).
+func hold_cooked(i: int) -> bool:
 	_sync_cooked()
 	if i < 0 or i >= cooked.size():
-		return ""
+		return false
 	var e: Dictionary = cooked[i]
 	cooked.remove_at(i)
 	cooked.push_front(e)
-	return eat(&"cooked_fish")
+	return hold(&"cooked_fish")
 
 
 ## Cups left in your bag of grounds.
@@ -371,11 +387,11 @@ func coffee_left() -> int:
 	return int(GameState.gear.get(&"coffee_grounds", 0))
 
 
-## A cup of coffee from the pot on your fire, drunk there and then (it doesn't go in your
-## pack): the same as a cup from the bait shop. Returns a line for the HUD.
-func make_coffee() -> String:
+## A cup of coffee from the pot on your fire, straight into your hand in the mug (it doesn't
+## go in your pack): the same as a cup from the bait shop.
+func make_coffee() -> bool:
 	if not GameState.has_gear(&"coffee_pot") or coffee_left() <= 0 or not DB.food.has(&"coffee"):
-		return ""
+		return false
 	GameState.gear[&"coffee_grounds"] = coffee_left() - 1
 	if coffee_left() <= 0:
 		GameState.gear.erase(&"coffee_grounds")
@@ -383,7 +399,7 @@ func make_coffee() -> String:
 	WorldClock.advance(COFFEE_MIN)
 	_last_abs = now_abs()
 	food[&"coffee"] = int(food.get(&"coffee", 0)) + 1
-	return eat(&"coffee")
+	return hold(&"coffee", true)
 
 
 ## Slices of bread a fish sandwich takes (bread is bought as bait: GameState.tackle).
@@ -434,26 +450,122 @@ func add_food(id: StringName) -> bool:
 	return true
 
 
-func eat(id: StringName) -> String:
+## What the whole of a food gives: {fullness, energy}. A cooked fish goes by its size (the
+## one you'd eat next).
+func worth(id: StringName) -> Dictionary:
+	var f: FoodData = DB.food.get(id)
+	if f == null:
+		return {"fullness": 0.0, "energy": 0.0}
+	var fill := f.fullness * (Story.fish_fill_mult() if f.fish_meal and f.fullness > 0.0 else 1.0)
+	if id == &"cooked_fish":
+		var e: Dictionary = cooked[0] if not cooked.is_empty() else {}
+		fill = (20.0 + float(e.get("weight", 0.6)) * 18.0) * Story.fish_fill_mult()
+	return {"fullness": fill, "energy": f.energy}
+
+
+## Takes a food out of your pack and into your hand. It's eaten a bite at a time
+## (eat_tick, bite), so what it gives comes bit by bit. Anything already in your hand is
+## finished off first. `mug`: coffee from your own pot.
+func hold(id: StringName, mug := false) -> bool:
 	var f: FoodData = DB.food.get(id)
 	if f == null or int(food.get(id, 0)) <= 0:
-		return "Nothing like that in your pack."
-	var fill := f.fullness * (Story.fish_fill_mult() if f.fish_meal and f.fullness > 0.0 else 1.0)
-	if id == &"cooked_fish":   # a cooked fish fills you by its size
-		_sync_cooked()
+		return false
+	finish_held()
+	_sync_cooked()
+	var w := worth(id)
+	held = {"id": String(id), "of": int(BITES.get(id, 5)), "left": int(BITES.get(id, 5)), "fullness": w.fullness, "energy": w.energy, "fed": f.well_fed_min, "mug": mug}
+	if id == &"cooked_fish":
 		var e: Dictionary = cooked.pop_front()
-		fill = (20.0 + float(e.get("weight", 0.6)) * 18.0) * Story.fish_fill_mult()
+		held.species = String(e.get("species", ""))
+		held.weight = float(e.get("weight", 0.6))
+		held.length = CookedFish.length(e)
 		if Story.fish_fill_mult() < 1.0:
 			Story.think_once("turner_fish")   # (story mode: Turner fish only half fill you until it's treated)
-	Sfx.play("camp_coffee_01" if f.drink else "cook_eat_01" if f.fish_meal else "camp_snack_01", 0.5)
 	food[id] = int(food[id]) - 1
 	if food[id] <= 0:
 		food.erase(id)
-	fullness = clampf(fullness + fill, 0.0, 100.0)   # (coffee: less full, more awake)
-	energy = minf(100.0, energy + f.energy)
-	if f.well_fed_min > 0.0:
-		well_fed_until = maxf(well_fed_until, now_abs() + f.well_fed_min)
+	_bite_t = FIRST_BITE
+	held_for = 0.0
+	held_changed.emit()
 	changed.emit()
+	return true
+
+
+func is_holding() -> bool:
+	return not held.is_empty()
+
+
+func held_food() -> FoodData:
+	return DB.food.get(StringName(held.get("id", ""))) if is_holding() else null
+
+
+## Each frame you're out in the world: the next bite when it's time. The angler
+## lifts it to their mouth (EatPose, which calls bite()) if you can see them with a hand
+## free; at the wheel, in a boat or fishing it just goes down.
+func eat_tick(dt: float) -> void:
+	if not is_holding():
+		return
+	held_for += dt
+	_bite_t -= dt
+	if _bite_t <= 0.0:
+		next_bite()
+
+
+## The button for it, while there's something in a hand that's free: said for the first few
+## seconds, then only with the usual prompts.
+func bite_prompt() -> Array:
+	if not is_holding() or eater == null or not is_instance_valid(eater) or not eater.can_eat():
+		return []
+	return [["bite", "Sip" if held_food().drink else "Bite", {"quiet": held_for > 6.0}]]
+
+
+## The next bite now (a tap of Cross, or it's time).
+func next_bite() -> void:
+	var f := held_food()
+	if f == null:
+		held = {}
+		return
+	if eater != null and is_instance_valid(eater) and eater.can_eat():
+		if not eater.start():
+			return   # (still on the last one)
+	else:
+		bite()
+	_bite_t = (SIP_EVERY if f.drink else BITE_EVERY) * randf_range(0.8, 1.25)
+
+
+## One bite or sip: its share of what the food gives. The last one leaves your hand empty.
+func bite(quiet := false) -> void:
+	var f := held_food()
+	if f == null or int(held.left) <= 0:
+		return
+	var part := 1.0 / float(held.of)
+	fullness = clampf(fullness + float(held.fullness) * part, 0.0, 100.0)   # (coffee: less full, more awake)
+	energy = minf(100.0, energy + float(held.energy) * part)
+	held.left = int(held.left) - 1
+	if not quiet:
+		Sfx.play("camp_coffee_01" if f.drink else "cook_eat_01" if f.fish_meal else "camp_snack_01", 0.4, 0.08)
+	if int(held.left) <= 0:
+		if float(held.fed) > 0.0:
+			well_fed_until = maxf(well_fed_until, now_abs() + float(held.fed))
+		held = {}
+		held_changed.emit()
+	changed.emit()
+
+
+## The rest of it at once (you start on something else, or go to sleep).
+func finish_held() -> void:
+	while is_holding() and held_food() != null:
+		bite(true)
+	held = {}
+
+
+## All of it on the spot, for the menus that stay open. Returns a line for the HUD.
+func eat(id: StringName) -> String:
+	var f: FoodData = DB.food.get(id)
+	if not hold(id):
+		return "Nothing like that in your pack."
+	Sfx.play("camp_coffee_01" if f.drink else "cook_eat_01" if f.fish_meal else "camp_snack_01", 0.5)
+	finish_held()
 	if f.drink:
 		return "You drink the %s. Energy +%d, hunger +%d." % [f.display_name.to_lower(), int(f.energy), int(-f.fullness)]
 	return "You eat the %s. %d meals left in your pack." % [f.display_name.to_lower(), food_count()]
@@ -587,7 +699,7 @@ func to_dict() -> Dictionary:
 	return {"enabled": enabled, "energy": energy, "fullness": fullness, "well_fed_until": well_fed_until,
 		"well_rested_day": well_rested_day,
 		"food": GameState._keys_to_str(food), "camp": [camp_tile.x, camp_tile.y], "camp_map": String(camp_map), "traps": tr,
-		"spot": [camp_spot.x, camp_spot.y] if camp_spot != Vector2.INF else [], "yaw": camp_yaw, "pup": pup, "cooked": cooked,
+		"spot": [camp_spot.x, camp_spot.y] if camp_spot != Vector2.INF else [], "yaw": camp_yaw, "pup": pup, "cooked": cooked, "held": held,
 		"bag_at": bag_at}
 
 
@@ -602,6 +714,11 @@ func from_dict(d: Dictionary) -> void:
 		food[k] = int(food[k])
 	cooked = d.get("cooked", []).duplicate(true)
 	_sync_cooked()
+	held = (d.get("held", {}) as Dictionary).duplicate()
+	if held_food() == null or int(held.get("left", 0)) <= 0:
+		held = {}
+	_bite_t = SIP_EVERY
+	held_changed.emit()
 	var c: Array = d.get("camp", [-1, -1])
 	camp_tile = Vector2i(int(c[0]), int(c[1]))
 	camp_map = StringName(d.get("camp_map", "turner_pond"))

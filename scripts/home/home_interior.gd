@@ -27,6 +27,7 @@ enum { WALKING, SITTING, WAKING, PICKING, CARRYING }
 
 var active := false           # main.gd: this is what's on screen, with no menu over it
 var angler: Angler
+var _eat: EatPose            # something to eat or drink in hand (Camp.held)
 var doing := WALKING
 var _vp: SubViewport
 var _view: TextureRect
@@ -318,6 +319,10 @@ func _process(dt: float) -> void:
 			_wake(dt)
 	if doing in [PICKING, CARRYING]:
 		angler.locomote(0.0, false)
+	if _eat == null and Camp.is_holding():
+		_eat = EatPose.on(angler)
+	if _eat:
+		_eat.free = doing in [WALKING, SITTING]
 	_place_angler()
 	_aim_camera(clampf(dt * 3.0, 0.0, 1.0))
 	for e in _nodes:
@@ -472,7 +477,7 @@ func use(p: Dictionary) -> void:
 
 func _use_label(p: Dictionary) -> String:
 	match String(HomeRoom.PIECES[p.kind].use):
-		"sleep": return "Sleep  ·  hold: rest"
+		"sleep": return "Sleep"
 		"sit": return "Sit"
 		"light": return "Put out" if HomeBase.room.light else "Light"
 		"store": return "Open"
@@ -509,7 +514,7 @@ func _sit(dt: float) -> void:
 		if Camp.enabled:
 			Camp.energy = minf(100.0, Camp.energy + mins / 60.0 * SIT_REST)
 		WorldClock.advance(mins)
-	elif Input.is_action_just_pressed("interact") or GameInput.raw_move_vector().length() > 0.5:
+	elif GameInput.raw_move_vector().length() > 0.5:
 		stand_up()
 
 
@@ -729,7 +734,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.is_action_pressed("interact"):
 			if not _picked.is_empty():
 				_put_away(_picked)
-		elif event.is_action_pressed("cancel") or event.is_action_pressed("drag_up"):
+		elif event.is_action_pressed("cancel"):
 			_done_arranging()
 		else:
 			return
@@ -956,11 +961,13 @@ func prompts() -> Array:
 			var out: Array = [["move", "Walk"]]
 			if not _near.is_empty():
 				out.append(["interact", _use_label(_near)])
+				if _near.kind == "cot":
+					out.append(["interact_hold", "Rest"])
 			elif _by_door():
-				out.append_array([["interact", "Go out"], ["drag_up", "Arrange"]])
-			return out
+				out.append_array([["interact", "Outside"], ["drag_up", "Arrange", {"show": true}]])
+			return out + Camp.bite_prompt()
 		SITTING:
-			return [["reel", "Pass time"], ["interact", "Stand up"]]
+			return [["reel", "Pass time"]] + Camp.bite_prompt()
 		PICKING:
 			var out: Array = [["move", "Choose"]]
 			if not _picked.is_empty():

@@ -13,6 +13,8 @@ var title_label: Label
 var open_sound := "ui_select"
 var close_sound := "ui_back"
 var own_clicks := false
+## The button that opens this menu, which closes it too (as Circle closes them all).
+var open_action := ""
 var _hush_until := 0      # (ms) the focus landing on the first button isn't you moving
 
 
@@ -117,7 +119,7 @@ func close() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if visible and (event.is_action_pressed("cancel") or event.is_action_pressed("ui_cancel")):
+	if visible and (event.is_action_pressed("cancel") or event.is_action_pressed("ui_cancel") or (open_action != "" and event.is_action_pressed(open_action))):
 		get_viewport().set_input_as_handled()
 		close()
 

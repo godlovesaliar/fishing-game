@@ -2,6 +2,8 @@ shader_type spatial;
 // Water plants: they lean with the slow current and are pushed aside by fish going past.
 // UV.y: 0 at the root .. 1 at the tip. COLOR: the plant's shade x the instance's tint.
 // INSTANCE_CUSTOM: phase, how limp it is, haze, unused.
+// Each plant is squeezed into a thin sheet of its own depth and every part of it at one
+// height moves as one, so leaves can't cut through each other when a fish shoves them.
 render_mode cull_disabled;
 #include "res://assets/shaders/slice_deep.gdshaderinc"
 
@@ -18,12 +20,18 @@ void vertex() {
 	haze = INSTANCE_CUSTOM.b;
 	float limp = INSTANCE_CUSTOM.g * tip * tip;
 	float t = TIME * 0.8 + INSTANCE_CUSTOM.r * 6.28;
-	vec3 lean = vec3(sin(t + tip * 1.8) * 0.13 + sin(TIME * 0.23 + root.x * 0.5) * 0.12, 0.0, cos(t * 0.8 + tip * 1.4) * 0.07) * limp;
-	for (int i = 0; i < 8; i++) {
-		vec3 away = at - pushers[i].xyz;
-		away.z *= 0.6;
-		float k = pushers[i].w * (1.0 - smoothstep(0.08, 0.6, length(away)));
-		lean += vec3(sign(away.x + 0.001) * k * 0.24, -k * 0.05, k * 0.05) * min(tip * 1.6, 1.0) * step(0.001, INSTANCE_CUSTOM.g);
+	vec3 lean = vec3(sin(t + tip * 1.8) * 0.13 + sin(TIME * 0.23 + root.x * 0.5) * 0.12, 0.0, 0.0) * limp;
+	if (INSTANCE_CUSTOM.g > 0.001) {
+		vec3 stem = vec3(root.x, at.y, root.z);
+		vec2 shove = vec2(0.0);
+		for (int i = 0; i < 8; i++) {
+			vec3 away = stem - pushers[i].xyz;
+			away.z *= 0.6;
+			float k = pushers[i].w * (1.0 - smoothstep(0.08, 0.62, length(away)));
+			shove += vec2(away.x / (abs(away.x) + 0.12) * 0.32, -0.05) * k;   // (eases through the middle: no side to flip to)
+		}
+		lean.xy += shove / max(1.0, length(shove) / 0.34) * min(tip * 1.6, 1.0);
+		at.z = mix(root.z, at.z, 0.3);
 	}
 	at += lean;
 	wp = at;

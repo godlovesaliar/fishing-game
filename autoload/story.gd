@@ -2415,7 +2415,7 @@ func barrel_pos() -> Vector2:
 func _cart_label() -> String:
 	if cart_held:
 		return "Load cart"
-	return "Bring the cart" if has_cart() else "Too heavy"
+	return "Need cart" if has_cart() else "Too heavy"
 
 
 ## Is the dam jam's last piece ready to come out? (the tree and the junk first)

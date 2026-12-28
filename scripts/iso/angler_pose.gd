@@ -113,11 +113,12 @@ var _twist := 0.0
 var sit_raise := SIT_RAISE
 const SIT_RAISE := 0.20         # seated, the rod is held this much higher on the body, clear of the knees
 ## Seated, fitted to each body (the skeleton follows the body, so a fixed hips height
-## sank some anglers into the seat): the hip joints this high over the feet's level
-## (the canoe's seat top is 0.22 over its floor, and the hip joint sits about 0.10
-## over what you sit on), the ankles this high, and the feet this far out to the side,
+## sank some anglers into the seat): the canoe's seat top is this high over
+## the feet's level, and the hip joints go as far over that as this body and its trousers
+## are deep (AnglerModel.sit_depth), less a little give; the ankles this high, and the feet this far out to the side,
 ## planted ahead so the legs reach SIT_REACH of their full length.
-const SIT_HIP := 0.31
+const SIT_TOP := 0.22
+const SIT_GIVE := 0.012
 const SIT_ANKLE := 0.08
 const SIT_FEET_OUT := 0.15
 const SIT_REACH := 0.76
@@ -379,13 +380,13 @@ func _portage_arms(sk: Skeleton3D, w: float) -> void:
 		_curl(sk, hand, w)
 
 
-## Seated: lifts or drops the hips so the hip joints sit at SIT_HIP (on the seat), then
+## Seated: lifts or drops the hips so the angler sits on the seat (SIT_TOP), then
 ## plants both feet flat on the floor ahead, hip width apart, knees forward.
 func _fit_seat(sk: Skeleton3D, w: float) -> void:
 	var hips := _bone("Hips")
 	var lu := sk.get_bone_global_pose(_bone("LeftUpLeg")).origin
 	var ru := sk.get_bone_global_pose(_bone("RightUpLeg")).origin
-	var lift := (chair_hip if chair_hip > 0.0 else SIT_HIP) - (lu.y + ru.y) * 0.5
+	var lift := (chair_hip if chair_hip > 0.0 else SIT_TOP + (model.sit_depth() if model else 0.09) - SIT_GIVE) - (lu.y + ru.y) * 0.5
 	sk.set_bone_pose_position(hips, sk.get_bone_pose_position(hips) + Vector3(0, lift * w, 0))
 	for side in ["Left", "Right"]:
 		var out := 1.0 if side == "Left" else -1.0      # the angler faces +Z, his left is +X

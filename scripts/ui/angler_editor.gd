@@ -4,7 +4,7 @@ extends Control
 ## facial hair, hat, shirt, vest, bottoms) and the angler turning on the right.
 ##
 ## Pad: Up / Down picks a row, Left / Right changes it, Square changes its colour,
-## Triangle rolls a random angler, L1 / R1 (or the right stick) turns the angler, R3
+## Triangle rolls a random angler, the right stick turns the angler, R3
 ## zooms between the face and the whole angler, Circle saves and goes back.
 ## Keyboard and mouse: arrows, Enter, F (colour), Tab (random), Q / E (turn), C (zoom),
 ## Esc; click a row to step it, click its swatch for the next colour, drag the angler
@@ -158,7 +158,7 @@ func _process(dt: float) -> void:
 	if _leaving:
 		return
 	_fit_viewport()
-	var turn := Input.get_axis("drag_down", "drag_up")
+	var turn := 0.0 if GameInput.using_pad else Input.get_axis("drag_down", "drag_up")
 	var rs: Vector2 = GameInput.right_stick() if GameInput.has_method("right_stick") else Vector2.ZERO
 	if absf(rs.x) > 0.25:
 		turn += rs.x
@@ -364,7 +364,7 @@ func _input(event: InputEvent) -> void:
 			_recolor(key, 1)
 	elif event.is_action_pressed("tackle"):
 		_randomize()
-	elif event.is_action_pressed("cycle_look"):
+	elif event.is_action_pressed("cycle_look") or event.is_action_pressed("horn"):   # (R3)
 		_zoom_override = 0.0 if _zoom > 0.5 else 1.0
 	elif event.is_action_pressed("cancel") or event.is_action_pressed("ui_cancel"):
 		if not must:
@@ -380,7 +380,7 @@ func _draw() -> void:
 		return
 	var pad: bool = GameInput.using_pad
 	var pairs := [["cancel", "Done"], ["interact", "Color"], ["tackle", "Random"],
-		["L1 / R1" if pad else "Q / E", "Turn"], ["cycle_look", "Zoom"]]
+		["R-Stick" if pad else "Q / E", "Turn"], ["R3" if pad else "C", "Zoom"]]
 	if must:
 		pairs.remove_at(0)
 	Gauges.prompt_row(self, Vector2(CARD.position.x + 4, 258), pairs)

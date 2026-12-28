@@ -171,6 +171,34 @@ func bind_of(bone: String) -> Transform3D:
 	return Transform3D(Basis.from_scale(AnglerStyle.of(bone, shape.begins_with("f"))), Vector3.ZERO) * life_rest(bone).affine_inverse()
 
 
+static var _sit_depths := {}     # body + trousers -> sit_depth()
+
+## How far what this angler sits on is under the hip joints (metres): measured off the
+## back of the thighs of the trousers being worn, so a seat fits any body and any clothes.
+func sit_depth() -> float:
+	var part := "Bottom_" + String(outfit.get("Bottom", ""))
+	var id := shape + part
+	if _sit_depths.has(id):
+		return _sit_depths[id]
+	var deep := 0.0
+	if parts.has(part):
+		var bone := "mixamorig_LeftUpLeg"
+		var to_bone := bind_of(bone)
+		var back := (life_rest(bone).basis.inverse() * Vector3.FORWARD).normalized()
+		var mesh := (parts[part] as MeshInstance3D).mesh
+		for s in mesh.get_surface_count():
+			for v: Vector3 in mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]:
+				var q := to_bone * v
+				if v.x > 0.0 and q.y > SIT_ALONG.x and q.y < SIT_ALONG.y:
+					deep = maxf(deep, q.dot(back))
+	_sit_depths[id] = deep if deep > 0.0 else 0.09
+	return _sit_depths[id]
+
+
+## The stretch of the thigh, from the hip joint down, that rests on a seat.
+const SIT_ALONG := Vector2(0.065, 0.14)
+
+
 ## The game's material for one of the model's: its texture, found by name, in the
 ## shader its suffix asks for. (The eyes have one of their own.)
 func _material(mname: String, rough: float, shaders: Dictionary) -> Material:

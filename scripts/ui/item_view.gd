@@ -380,22 +380,10 @@ static func _gear(n: Node3D, g: GearData) -> void:
 
 static func _food(n: Node3D, f: FoodData) -> void:
 	match String(f.id):
-		"fish_sandwich":   # a grilled fillet between two slices of soft white bread, poking out the sides
-			var white := Color(0.97, 0.95, 0.89)
-			var crust := Color(0.8, 0.6, 0.36)
-			for y in [-0.11, 0.11]:
-				_add(n, _box(Vector3(0.8, 0.09, 0.78)), Vector3(0, y, 0), crust)         # the crust round the edge
-				_add(n, _box(Vector3(0.74, 0.1, 0.72)), Vector3(0, y, 0), white)        # the soft middle
-				_add(n, _cyl(0.2, 0.2, 0.8), Vector3(0, y, -0.3), crust, Vector3(0.35, 1.0, 0.6), Vector3(0, 0, PI / 2))   # the slice's domed top
-			var fillet := _add(n, _sph(0.4), Vector3(0.05, 0.0, 0.02), Color(0.78, 0.56, 0.3), Vector3(1.35, 0.18, 0.62))
-			fillet.rotation.y = 0.15
-			for k in 3:   # grill bars showing where the fillet pokes out
-				_add(n, _box(Vector3(0.05, 0.02, 0.3)), Vector3(-0.5 + k * 0.5, 0.06, 0.02), Color(0.3, 0.18, 0.08), Vector3.ONE, Vector3(0, 0.35, 0))
-		"cooked_fish":   # (stand-in only: the pack and the cooking scene show the real fish, cooked)
-			_add(n, _sph(0.4), Vector3(0, 0, 0), Color(0.62, 0.42, 0.2), Vector3(1.4, 0.32, 0.6))
-			_add(n, _box(Vector3(0.34, 0.06, 0.4)), Vector3(0.62, 0, 0), Color(0.5, 0.33, 0.16))
-			for k in 3:
-				_add(n, _box(Vector3(0.05, 0.03, 0.42)), Vector3(-0.3 + k * 0.28, 0.12, 0), Color(0.22, 0.14, 0.08))
+		"fish_sandwich":
+			n.add_child(CookedFish.sandwich())
+		"cooked_fish":   # (any fish: the pack and the cooking scene show the kind you cooked)
+			n.add_child(CookView.cooked_model(null, 1.0))
 		"sandwich":
 			_add(n, _box(Vector3(0.8, 0.12, 0.8)), Vector3(0, -0.12, 0), Color(0.9, 0.8, 0.6))
 			_add(n, _box(Vector3(0.84, 0.08, 0.84)), Vector3(0, 0, 0), Color(0.5, 0.7, 0.3))

@@ -4,7 +4,8 @@ extends Control
 ## corner (time, the day in its date window, energy and hunger as two arcs round the
 ## bezel). Everything else shows up when it's needed:
 ##  - a button prompt for something you can do right here (board the boat, set the
-##    hook) floats by the angler; prompts you already know (walk, cast, reel) stay hidden
+##    hook) sits on the thing itself, or by the angler when there's no thing; prompts you
+##    already know (walk, cast, reel) stay hidden. A filled-in button is one you hold.
 ##  - the bait tag shows while you aim, and for a moment after you change lures
 ##  - cash shows for a moment when it changes
 ##  - stand still a few seconds and it all fades in: time and weather, cash, the bait
@@ -13,10 +14,10 @@ extends Control
 
 const IDLE_PEEK := 4.0       # seconds with no input before everything fades in
 const SHOW_FOR := 4.0        # how long a change (lure, cash) stays up
-## Prompts the player learns in the first minute: shown only when peeking.
-const FAMILIAR := ["Walk", "Sprint", "Rod out", "Stow rod", "Horn", "Cast", "Tackle", "Pack", "Swap rod", "Camp", "Steer", "Throttle", "Paddle", "Aim",
-	"Release to cast", "Cancel", "Reel", "Twitch", "Reel in", "Drag -", "Drag +",
-	"Lower rod on jumps"]
+## Buttons the player learns in the first minute: shown only when peeking (unless the
+## prompt says {"show": true}; {"quiet": true} hides any other the same way).
+const FAMILIAR := ["move", "jog", "cast", "tackle", "pack", "fish_log", "map", "swap_rod", "camp", "steer", "throttle", "aim",
+	"cancel", "reel", "rod", "drag_down", "drag_up"]
 
 var depth_label: Label
 var toast_label: Label
@@ -24,6 +25,10 @@ var toast_label: Label
 ## whether the bait tag should be up (aiming a cast).
 var anchor := Vector2.INF
 var show_tag := false
+## Set by main: a spot in the world ([map tiles, height]) -> where it is on screen, and how
+## far along a held button is (action -> 0..1).
+var spot_on_screen: Callable
+var holding := {}
 var fishing := false   # in the side view: the reel shows the gear there, so no bait tag
 ## 0..1: how far the "stand still and everything fades in" view is showing.
 var peek := 0.0
@@ -166,9 +171,8 @@ func _process(dt: float) -> void:
 	queue_redraw()
 
 
-func _draw() -> void:
-	# the watch, bottom left
-	var c := Vector2(24, 233)
+## The watch as it stands now: the time, energy and hunger (the inventory shows it too).
+static func draw_watch(ci: CanvasItem, c: Vector2) -> void:
 	var e := -1.0
 	var f := -1.0
 	var ec := Gauges.MOSS
@@ -185,7 +189,13 @@ func _draw() -> void:
 			fc = Gauges.SLATE
 		elif Camp.fullness < 25.0:
 			fc = Gauges.RUST.lerp(Color("e07a5a"), pulse)
-	Gauges.watch(self, c, WorldClock.minutes, WorldClock.day, e, f, ec, fc)
+	Gauges.watch(ci, c, WorldClock.minutes, WorldClock.day, e, f, ec, fc)
+
+
+func _draw() -> void:
+	# the watch, bottom left
+	var c := Vector2(24, 233)
+	Hud.draw_watch(self, c)
 	if _journal_t > 0.0:   # a little notebook by the watch: something new in the journal
 		var a := clampf(_journal_t, 0.0, 1.0)
 		var nb := Rect2(c + Vector2(16, -30), Vector2(10, 13))
@@ -204,15 +214,52 @@ func _draw() -> void:
 	if cash_a > 0.01:
 		Gauges.ink(self, Vector2(x, 252), "$%d" % GameState.cash, 8, Color("c9d6a8", cash_a), true)
 	# prompts: what you can do right here, by the angler (or bottom centre)
-	if not _context.is_empty():
-		var w := Gauges.prompt_row_width(_context)
-		var at := Vector2(240.0 - w * 0.5, 258.0)
-		if anchor != Vector2.INF:
-			at = Vector2(clampf(anchor.x - w * 0.5, 4.0, 476.0 - w), clampf(anchor.y - 16.0, 14.0, 250.0))
-		Gauges.prompt_row(self, at, _context)
+	_draw_context()
 	if peek > 0.01 and not _familiar.is_empty():
 		var w2 := Gauges.prompt_row_width(_familiar)
 		Gauges.prompt_row(self, Vector2(240.0 - w2 * 0.5, 262.0), _familiar, peek)
+
+
+## The prompts for right here, a row on each thing they're for. Little arrows either side
+## of a row: the D-pad switches to something else in reach.
+func _draw_context() -> void:
+	var rows := []   # [spot or null, pairs]
+	for p in _context:
+		var at: Variant = p[2].get("at") if p.size() > 2 else null
+		var row: Array = []
+		for r in rows:
+			if r[0] == at:
+				row = r
+		if row.is_empty():
+			row = [at, []]
+			rows.append(row)
+		row[1].append(p)
+	var taken: Array[Rect2] = []
+	for r in rows:
+		var w := Gauges.prompt_row_width(r[1])
+		var c := Vector2(240.0, 258.0)
+		if r[0] != null and spot_on_screen.is_valid():
+			c = spot_on_screen.call(r[0])
+		elif anchor != Vector2.INF:
+			c = anchor - Vector2(0, 16.0)
+		var at := Vector2(clampf(c.x - w * 0.5, 14.0, 466.0 - w), clampf(c.y, 14.0, 258.0))
+		for t in taken:   # (two things side by side: one row under the other)
+			if t.intersects(Rect2(at.x - 10, at.y - 6, w + 20, 12)):
+				at.y = t.end.y + 7.0 if t.end.y < 240.0 else t.position.y - 7.0
+		taken.append(Rect2(at.x - 10, at.y - 6, w + 20, 12))
+		Gauges.prompt_row(self, at, r[1])
+		var x := at.x
+		for p in r[1]:
+			var f := float(holding.get(p[0], 0.0))
+			if f > 0.0:
+				Gauges.hold_ring(self, Vector2(x, at.y), f)
+			x += Gauges.prompt_row_width([p]) + 10.0
+		if r[1].any(func(p): return p.size() > 2 and p[2].get("switch", false)):
+			for s in [-1.0, 1.0]:
+				var tip := Vector2(at.x + w * 0.5 + s * (w * 0.5 + 8.0), at.y)
+				var tri := PackedVector2Array([tip, tip + Vector2(-3.0 * s, -2.6), tip + Vector2(-3.0 * s, 2.6)])
+				draw_colored_polygon(tri * Transform2D(0.0, Vector2(-0.6, -0.8)), Gauges.SHADOW)
+				draw_colored_polygon(tri, Gauges.INK)
 
 
 func _draw_tag() -> void:
@@ -224,11 +271,15 @@ func _draw_tag() -> void:
 	_tag.draw_line(Vector2(6, s.y * 0.5), Vector2(-4, s.y * 0.5 - 14), Color("8d8172"), 0.8, true)
 
 
-func set_prompts(pairs: Array) -> void:
+## `pairs`: [action, label] or [action, label, {at, switch, show, quiet}]. `at` is the
+## [map tiles, height] the prompt sits on, `switch` means the D-pad has other choices.
+## `all`: show every one of them, the familiar ones too.
+func set_prompts(pairs: Array, all := false) -> void:
 	_context = []
 	_familiar = []
 	for p in pairs:
-		if p[1] in FAMILIAR:
+		var o: Dictionary = p[2] if p.size() > 2 else {}
+		if not all and not o.get("show", false) and (p[0] in FAMILIAR or o.get("quiet", false)):
 			_familiar.append(p)
 		else:
 			_context.append(p)

@@ -38,13 +38,10 @@ var release_gate: Callable
 const RELEASE_WAIT_MAX := 1.0
 var _release_wait := 0.0
 var busy_t := 0.0
-## The nearest thing to do in the world on foot (picking up, chopping, dumping junk):
-## returns {label, ...} or {}; `world_do` does it. Set by main (HomeBase).
+## What Square goes to on foot (main._pick): {kind, label, pos, ...}, {} with nothing in
+## reach, or {"kind": "rod"}; `world_do` does it.
 var world_action: Callable
 var wave_dir := Vector2.ZERO    # toward the angler you're waving off, while busy_t lasts
-## Things to do that come before boarding a boat beside you: loading the barrel into the
-## canoe, waving off an angler who's after your spot.
-const FIRST_KINDS := ["barrel_canoe", "angler_wave"]
 var world_do: Callable
 ## The same from the boat (marking a rock on Long Pond's chart), ahead of stepping ashore.
 var boat_action: Callable
@@ -59,33 +56,32 @@ var jogging := false
 var _cast_armed := false
 var _still_pull := 0.0      # how long R2 has been held standing still with the rod stowed
 const PULL_HINT := 0.4
-## The frame Circle called off a cast, so the same press doesn't also open the journal.
+## The frame Circle called off a cast, so the same press doesn't also open the pack.
 var cancelled_frame := -1
 ## The rod slung on the back (Square on foot, with nothing else to do there) or in
 ## hand. R2 goes by it: with the rod out it casts and reels, stowed it sprints on foot and
-## is the throttle in a boat. Square takes it out or stows it, and L2 does on foot whatever
-## is nearby. (A mouse or keyboard cast takes it out by itself.) Getting in or out of a
-## boat stows it. The 3D angler follows this.
+## is the throttle in a boat. Only Square takes it out or stows it. (A mouse or keyboard
+## cast takes it out by itself.) Getting in or out of a boat stows it. The 3D angler
+## follows this.
 var rod_stowed := true
 ## Chopping (a tree, the culvert jam) needs Square held: a tap there stows the rod as
-## anywhere else, and holding HOLD_TO_CHOP seconds starts the swing. main.gd stops the
+## in a boat, and holding HOLD_TO_CHOP seconds starts the swing. main.gd stops the
 ## chop if Square is let go before the tree comes down.
 const HOLD_TO_CHOP := 0.3
 ## All the digging is held, on foot as in the boat, and so are getting into a boat (as
 ## stepping ashore is) and the trailer's hitch.
 const HOLD_KINDS := ["ice_drill", "tree", "culvert", "dam_tree", "dam_log", "barrel_dig", "stump", "plant_dig", "shell_dig", "board", "trailer"]
 ## Carrying something heavy (a portage with the canoe, or pushing the hand cart):
-## slow going, no jogging, no casting. Square sets it down (or puts the canoe in the water).
+## slow going, no jogging, no casting. Cross, held, sets it down (or the canoe in the water).
 const CARRY_MULT := 0.6
 var carrying := ""
 ## Pushing story mode's hand cart: carrying is "cart" (empty), "barrel", "cart_part" or
-## "logs". A tap of Square does what's there (load the barrel, take a log), holding sets
-## the load down or parks the cart: main's cart_square(hold). Cross puts it in the truck.
+## "logs". Square does what's there (load the barrel, take a log: main's cart_use); holding
+## Cross sets the load down, parks the cart or puts it in the truck, as it took hold of it.
 const CART_KINDS := ["cart", "barrel", "cart_part", "logs"]
-var cart_square: Callable
-var set_down_barrel: Callable   # (old hook, unused now: cart_square does it)
+var cart_use: Callable
 ## Moving heavy things is Cross, held, and Square never does it: the canoe up onto your
-## shoulders or into the truck, the boat off or onto its trailer, the cart, barrel and
+## shoulders, down again or into the truck, the cart, the boat off or onto its trailer, the cart, barrel and
 ## canoe out of the bed. `haul_action` says what there is to move here ({what, label} or
 ## {}) and `haul_do` moves it (set by main).
 var haul_action: Callable
@@ -102,8 +98,8 @@ var _hold_target := {}
 
 ## Sitting on the log by the fire (main's "rest"): where the seat is (map tiles) and
 ## which way it faces. The angler's `position` stays in front of it; IsoWorld sits the
-## model down. Energy comes back while you sit (Camp.rest). Walking off or Circle gets up;
-## Square cooks at the fire, R3 changes what the hands are doing (main._resting_buttons).
+## model down. Energy comes back while you sit (Camp.rest). Walking off gets up;
+## Square sees to the fire, the D-pad changes what the hands are doing (main._resting_buttons).
 var resting := false
 var rest_seat := Vector2.ZERO
 var rest_ring := Vector2i(-1, -1)
@@ -300,7 +296,8 @@ func _pull_hint(dt: float, still: bool) -> void:
 	var before := _still_pull
 	_still_pull += dt
 	if before < PULL_HINT and _still_pull >= PULL_HINT:
-		toast.emit(GameInput.prompt([["swap_rod", "Rod out"]]))
+		var t: Dictionary = world_action.call() if world_action.is_valid() else {}
+		toast.emit(GameInput.prompt([["interact" if String(t.get("kind", "rod")) == "rod" else "pick", "Rod out"]]))
 
 
 func _walk(dt: float) -> void:
@@ -580,41 +577,26 @@ func flight_point() -> Vector2:
 
 func _interact() -> void:
 	if carrying == "canoe":
-		_put_down_canoe()
-	elif pushing_cart():
-		_hold_t = 0.0   # a tap does what's there, holding sets the load down or parks it (_hold_tick)
-		_hold_target = {"kind": "cart"}
-	elif _story_first():
-		pass   # (the barrel into the canoe floating alongside, before boarding it)
-	elif near_boat():
-		_hold_t = 0.0   # held to get in, as it is to get out: a tap is the rod (_hold_tick)
-		_hold_target = {"kind": "board"}
-	elif near_shop():
+		return   # (hands full: it's Cross that puts it down)
+	if pushing_cart():
+		if cart_use.is_valid():
+			cart_use.call()
+		return
+	var t: Dictionary = world_action.call() if world_action.is_valid() else {}
+	var kind := String(t.get("kind", "rod"))
+	if kind == "rod":
+		toggle_rod()
+	elif kind == "shop":
 		shop_requested.emit()
+	elif kind in HOLD_KINDS or kind == "truck":
+		_hold_t = 0.0   # tap or hold? (_hold_tick)
+		_hold_target = t
 	else:
-		var t: Dictionary = world_action.call() if world_action.is_valid() else {}
-		if HOLD_KINDS.has(String(t.get("kind", ""))) or String(t.get("kind", "")) == "truck":
-			_hold_t = 0.0   # tap or hold? (_hold_tick)
-			_hold_target = t
-		elif not t.is_empty():
-			world_do.call(t)
-		else:
-			toggle_rod()
+		world_do.call(t)
 
 
 func pushing_cart() -> bool:
 	return carrying in CART_KINDS
-
-
-## Things that come before boarding the boat beside them (FIRST_KINDS).
-func _story_first() -> bool:
-	if not world_action.is_valid():
-		return false
-	var t: Dictionary = world_action.call()
-	if String(t.get("kind", "")) in FIRST_KINDS:
-		world_do.call(t)
-		return true
-	return false
 
 
 ## The rod is in hand (with no rod at all, your hands are free).
@@ -633,7 +615,7 @@ func boat_hold_label() -> String:
 	var bt: Dictionary = boat_action.call() if boat_action.is_valid() else {}
 	if not bt.is_empty():
 		return String(bt.label)
-	return "Step ashore" if near_shore_from_boat() else ""
+	return "Ashore" if near_shore_from_boat() else ""
 
 
 func _boat_act() -> void:
@@ -670,24 +652,17 @@ func toggle_rod() -> void:
 ## By the truck: a tap gets in, always; holding works the trailer's hitch.
 func _hold_tick(dt: float) -> void:
 	var kind: String = _hold_target.get("kind", "")
-	var slow: bool = kind in ["truck", "trailer", "cart"]
 	if not Input.is_action_pressed("interact"):
 		_hold_t = -1.0
-		if kind == "cart":
-			if cart_square.is_valid():
-				cart_square.call(false)
-		elif kind == "truck":
+		if kind == "truck":
 			world_do.call(_hold_target)
 		else:
 			toggle_rod()
 		return
 	_hold_t += dt
-	if _hold_t >= HOLD_TO_CHOP * (2.0 if slow else 1.0):
+	if _hold_t >= _hold_for(kind):
 		_hold_t = -1.0
-		if kind == "cart":
-			if cart_square.is_valid():
-				cart_square.call(true)
-		elif kind == "board":
+		if kind == "board":
 			_board()
 		elif kind == "truck" or kind == "trailer":
 			var t := _hold_target.duplicate()
@@ -697,7 +672,23 @@ func _hold_tick(dt: float) -> void:
 			world_do.call(_hold_target)
 
 
-## What holding Cross would move here: {what, label}, or {}.
+## Seconds a thing takes held (the truck and trailer longer: a tap there does something else).
+func _hold_for(kind: String) -> float:
+	return HOLD_TO_CHOP * (2.0 if kind in ["truck", "trailer"] else 1.0)
+
+
+## How far along what you're holding is (prompt action -> 0..1), for the HUD.
+func holding() -> Dictionary:
+	var out := {}
+	if _hold_t > 0.0:
+		var need := HOLD_TO_CHOP if in_boat else _hold_for(String(_hold_target.get("kind", "")))
+		out["interact_hold"] = clampf(_hold_t / need, 0.0, 1.0)
+	if _haul_t > 0.0:
+		out["haul"] = clampf(_haul_t / HOLD_TO_HAUL, 0.0, 1.0)
+	return out
+
+
+## What holding Cross would move here: {what, label, pos}, or {}.
 func haul_target() -> Dictionary:
 	if in_boat or driving or placing or not haul_action.is_valid():
 		return {}
@@ -748,7 +739,7 @@ func _lift_canoe() -> void:
 	toast.emit("Canoe up")
 
 
-## Square while carrying the canoe: into the water if you're by some, else down on the ground.
+## Cross, held, while carrying the canoe: into the water if you're by some, else down on the ground.
 func _put_down_canoe() -> void:
 	var water := _launch_spot()
 	Sfx.play("canoe_board_01", 0.5)

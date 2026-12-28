@@ -34,8 +34,7 @@ var _menu_return: Mode = Mode.OVERWORLD
 var title: TitleScreen
 var _loaded := false
 var _grace := 0.0
-const MAP_HOLD := 0.4   # seconds on Select that make it a hold (the camp menu, not the map)
-var _map_held := -1.0    # how long Select has been down, -1 when it isn't
+var _bite_from := -1   # when Cross went down beside something heavy (msec; _bite_button)
 
 # Isometric 3D prototype: the same simulation drawn as a 3D scene.
 const LOOK_NAMES := ["Plain 3D", "Painterly", "Soft pixel", "Hybrid"]
@@ -113,40 +112,9 @@ func _ready() -> void:
 	HomeBase.apply_water(map_data)
 	Ambience.setup(overworld.map)
 	await Loading.step(0.06)
-	overworld.player.world_action = func() -> Dictionary:
-		var at: Vector2 = overworld.player.position / LakeMap.TILE
-		var bus := _bus_stop_near(at)
-		if not bus.is_empty():
-			return bus
-		var yard := _yard_near(at)
-		if not yard.is_empty():
-			return yard
-		var trap := _trap_near(at)
-		if not trap.is_empty():
-			return trap
-		var tr := _truck_near(at)   # (ahead of the anglers: you can wave at them from yards off)
-		if tr.is_empty():
-			tr = _trailer_near(at)
-		if not tr.is_empty() and _route_near(at).is_empty() and _cart_near(at).is_empty():
-			return tr
-		if iso and iso.anglers and overworld.player.carrying == "":
-			var ang := iso.anglers.nearest(at, overworld.player.in_boat)
-			if not ang.is_empty():
-				return ang
-		var rt := _route_near(at)   # (a flat tire comes before the truck menu)
-		if not rt.is_empty():
-			return rt
-		var cart := _cart_near(at)   # (the parked hand cart's handle)
-		if not cart.is_empty():
-			return cart
-		var fire := _fire_near(at)
-		if not fire.is_empty():
-			return fire
-		var st := Story.nearest(at)   # (story mode's dam jam and barrel come first)
-		return st if not st.is_empty() else HomeBase.nearest(at)
-	overworld.player.set_down_barrel = Story.set_barrel_down
-	overworld.player.cart_square = _cart_square
-	overworld.cart_hint = _cart_label
+	overworld.player.world_action = _pick
+	overworld.player.cart_use = _cart_use
+	overworld.choice_count = func() -> int: return _choices().size()
 	overworld.player.haul_action = _haul_near
 	overworld.player.haul_do = _haul_do
 	Story.boat_ref = overworld.boat
@@ -155,11 +123,7 @@ func _ready() -> void:
 	Story.old_ramp_at = Vector2.INF
 	Story.read_survey(overworld.map)
 	Story.read_lake(overworld.map)
-	overworld.player.boat_action = func() -> Dictionary:
-		var bt := Story.boat_nearest(overworld.boat.position / LakeMap.TILE, overworld.boat.speed)
-		if bt.is_empty() and iso and iso.anglers:
-			return iso.anglers.nearest(overworld.boat.position / LakeMap.TILE, true, overworld.player.near_shore_from_boat())
-		return bt
+	overworld.player.boat_action = _boat_pick
 	for r in RampLot.ramps(overworld.map):
 		if r.old:
 			Story.old_ramp_at = r.pos
@@ -216,6 +180,8 @@ func _ready() -> void:
 	add_child(slice)
 	slice.build(iso)
 	await Loading.step(0.96)
+	if Loading.active:
+		await slice.precompile()
 	post_layer = CanvasLayer.new()
 	post_layer.layer = 0
 	add_child(post_layer)
@@ -258,6 +224,7 @@ func _ready() -> void:
 	ui_layer.add_child(ui_root)
 	hud = Hud.new()
 	ui_root.add_child(hud)
+	hud.spot_on_screen = _on_screen
 	lessons = Lessons.new()
 	lessons.main = self
 	hud.add_child(lessons)
@@ -412,55 +379,34 @@ func _process(dt: float) -> void:
 			_goal_news_tick()
 			if not overworld.player.in_boat and HomeBase.unload_at(LakeMap.to_tile(overworld.player.position)):
 				hud.toast("Woodpile", 2.0)
-			hud.set_prompts(overworld.prompts() if _placing == "" else PLACE_PROMPTS)
+			hud.set_prompts(overworld.prompts() if _placing == "" else PLACE_PROMPTS, _placing != "")
+			hud.holding = overworld.player.holding()
 			hud.depth_label.text = _depth_readout()
 			hud.show_tag = overworld.player.state == Player.State.AIM
 			hud.fishing = false
 			hud.anchor = iso.angler_screen_pos() if view_3d else Vector2.INF
 			var idle := overworld.player.state in [Player.State.WALK, Player.State.BOAT]
-			var map_btn := ""
-			if idle and _grace <= 0.0 and _placing == "":
-				map_btn = _map_button(dt)
-			elif overworld.player.state != Player.State.DRIVE:   # (_driving_buttons has its own)
-				_map_held = -1.0
 			if _placing != "":
 				_update_placing()
 			elif idle and _grace <= 0.0:
+				_bite_button()
 				if overworld.player.resting and _resting_buttons():
 					pass
-				elif Input.is_action_just_pressed("tackle"):
-					_open_menu(tackle)
-				elif Input.is_action_just_pressed("pack"):
-					_open_menu(pack_menu)
-				elif Input.is_action_just_pressed("swap_rod") and overworld.player.state == Player.State.WALK and overworld.player.carrying == "" and not overworld.player.resting:
-					if overworld.player.can_swap_rod():
-						_next_rod()
-					else:
-						overworld.player.toggle_rod()
-				elif Input.is_action_just_pressed("swap_rod") and overworld.player.state == Player.State.BOAT and overworld.player.can_swap_rod():
-					_next_rod()   # (with the rod stowed L2 is reverse)
-				elif map_btn == "map":
-					_open_menu(map_menu)
-				elif Input.is_action_just_pressed("fish_log") or (Input.is_action_just_pressed("cancel") and overworld.player.state == Player.State.WALK and overworld.player.cancelled_frame != Engine.get_process_frames()):   # (Circle on foot: nothing else uses it there)
-					_open_menu(journal)   # the journal: goals, rumors, tips, finds and the fish log
-				elif Input.is_action_just_pressed("help"):
-					_open_menu(help)
-				elif Input.is_action_just_pressed("camp") and GameInput.using_pad and overworld.player.rod_out():
-					hud.toast("Stow rod first", 2.0)   # (the touchpad is the reel's while the rod's out)
-				elif map_btn == "camp" or Input.is_action_just_pressed("camp"):
-					camp_menu.tile = LakeMap.to_tile(overworld.player.position)
-					camp_menu.in_boat = overworld.player.in_boat
-					_open_menu(camp_menu)
-				elif Input.is_action_just_pressed("drag_up"):
-					GameState.set_drag(GameState.drag + 0.1)
-				elif Input.is_action_just_pressed("drag_down"):
-					GameState.set_drag(GameState.drag - 0.1)
+				elif _menu_buttons() or _lamp_button():
+					pass
+				elif Input.is_action_just_pressed("swap_rod") and overworld.player.can_swap_rod():
+					_next_rod()   # (in a boat with the rod stowed L2 is reverse)
+				elif Input.is_action_just_pressed("pick_prev") or Input.is_action_just_pressed("pick_next"):
+					_cycle(1 if Input.is_action_just_pressed("pick_next") else -1)
 			elif overworld.player.state == Player.State.DRIVE and _grace <= 0.0:
-				_driving_buttons(dt)
+				_driving_buttons()
 			if mode == Mode.OVERWORLD:   # (a menu opened just above keeps the player locked)
 				overworld.player.locked = _grace > 0.0
 		Mode.UNDERWATER:
-			hud.set_prompts(underwater.prompts())
+			hud.set_prompts(underwater.prompts(), underwater.prompts_all())
+			hud.holding = {}
+			if not underwater.phase in [UnderwaterView.Phase.BITE, UnderwaterView.Phase.FIGHT]:   # (R3 gets clicked by accident in a fight)
+				_lamp_button()
 			hud.depth_label.text = ""
 			hud.show_tag = false
 			hud.fishing = true
@@ -473,21 +419,69 @@ func _process(dt: float) -> void:
 				iso.yaw = wrapf(iso.yaw + dt * TitleScreen.CAM_DRIFT, -PI, PI)
 
 
-## Sitting by the fire: Square cooks at it (you stay sitting), R3 goes through the idles,
-## Circle gets up. True when it took the press; the rest of the buttons are as on foot.
+## Sitting by the fire: Square sees to it (you stay sitting), D-pad left/right goes through the idles,
+## moving gets up. True when it took the press; the rest of the buttons are as on foot.
 func _resting_buttons() -> bool:
 	var p := overworld.player
 	if Input.is_action_just_pressed("interact"):
 		if p.rest_t > 0.25:   # (not the press that sat you down)
 			_open_cooking(HomeBase.ring_spot(p.rest_ring))
 		return true
-	if Input.is_action_just_pressed("horn"):
-		iso.next_idle()
+	var step := int(Input.is_action_just_pressed("pick_next")) - int(Input.is_action_just_pressed("pick_prev"))
+	if step != 0:   # (D-pad left/right; R3 stays the headlamp)
+		iso.next_idle(step)
 		return true
-	if Input.is_action_just_pressed("cancel"):
-		p.stand_up()
-		return true
-	return false
+	return _lamp_button()
+
+
+## A tap of Cross: the next bite of what's in your hand. Beside something heavy the same
+## button held moves it, so there the bite waits for the button to come up again.
+func _bite_button() -> void:
+	var can := not Camp.bite_prompt().is_empty()
+	if Input.is_action_just_pressed("bite") and can:
+		if mode == Mode.OVERWORLD and not overworld.player.haul_target().is_empty():
+			_bite_from = Time.get_ticks_msec()
+		else:
+			Camp.next_bite()
+	elif Input.is_action_just_released("bite"):
+		if can and _bite_from >= 0 and Time.get_ticks_msec() - _bite_from < 300:
+			Camp.next_bite()
+		_bite_from = -1
+
+
+## The menus, the same buttons on foot, in a boat and at the wheel: Triangle the tackle box,
+## Circle the pack, L3 the journal, Create the map, the touchpad camp, Options the pause card.
+## True when one opened.
+func _menu_buttons() -> bool:
+	var p := overworld.player
+	if Input.is_action_just_pressed("tackle"):
+		_open_menu(tackle)
+	elif Input.is_action_just_pressed("pack") and p.cancelled_frame != Engine.get_process_frames():   # (Circle also calls off a cast)
+		_open_menu(pack_menu)
+	elif Input.is_action_just_pressed("fish_log"):
+		_open_menu(journal)   # goals, rumors, tips, finds and the fish log
+	elif Input.is_action_just_pressed("map"):
+		_open_menu(map_menu)
+	elif Input.is_action_just_pressed("help"):
+		_open_menu(help)
+	elif Input.is_action_just_pressed("camp"):
+		camp_menu.tile = LakeMap.to_tile(p.position)
+		camp_menu.in_boat = p.in_boat
+		camp_menu.in_truck = p.driving
+		_open_menu(camp_menu)
+	else:
+		return false
+	return true
+
+
+## R3: the headlamp on or off, once you own one (it lights after dark).
+func _lamp_button() -> bool:
+	if not Input.is_action_just_pressed("lamp") or not GameState.has_gear(&"headlamp"):
+		return false
+	GameState.headlamp_on = not GameState.headlamp_on
+	Sfx.play("ui_select_01", 0.35)
+	hud.toast("Headlamp on" if GameState.headlamp_on else "Headlamp off", 1.5)
+	return true
 
 
 func _open_cooking(ring: Vector2) -> void:
@@ -498,16 +492,10 @@ func _open_cooking(ring: Vector2) -> void:
 	_open_menu(cook_menu)
 
 
-## At the wheel of the truck: R3 is the horn, and the pack, the map and the pause
-## menu open as they do on foot. The truck rolls to a stop behind any of them.
-func _driving_buttons(dt: float) -> void:
-	if Input.is_action_just_pressed("pack"):
-		_open_menu(pack_menu)
-	elif _map_button(dt) == "map":
-		_open_menu(map_menu)
-	elif Input.is_action_just_pressed("help"):
-		_open_menu(help)
-	elif Input.is_action_just_pressed("horn"):
+## At the wheel of the truck: R3 is the horn, and the menus open as they do on foot. The
+## truck rolls to a stop behind any of them.
+func _driving_buttons() -> void:
+	if not _menu_buttons() and Input.is_action_just_pressed("horn"):
 		Sfx.play("car_horn_01", 0.5, 0.0)
 
 
@@ -519,27 +507,201 @@ func _next_rod() -> void:
 	hud.toast(GameState.rod().display_name, 2.0)
 
 
-## What the map button asks for this frame: "map", "camp" or "". On a pad a tap (as it
-## comes up) is the map and a hold is the camp menu, for pads with no touchpad. The
-## keyboard has its own camp key, so M opens the map straight away.
-func _map_button(dt: float) -> String:
-	if Input.is_action_just_pressed("map"):
-		_map_held = 0.0 if GameInput.using_pad else -1.0
-		return "" if GameInput.using_pad else "map"
-	if _map_held < 0.0:
-		return ""
-	_map_held += dt
-	if not Input.is_action_pressed("map"):
-		_map_held = -1.0
-		return "map"
-	if _map_held >= MAP_HOLD:
-		_map_held = -1.0
-		return "camp"
-	return ""
+# ------------------------------------------------------------ what's in reach
+
+## On foot, Square goes to one thing at a time: what you're facing, then what's closest
+## (_pick). D-pad left / right switches to another (_cycle), the rod among them, and that
+## choice stays until you walk away from it. With nothing in reach Square is the rod.
+const FACE_WEIGHT := 0.8     # tiles nearer a thing straight ahead counts than one off to the side
+const PICK_STICKY := 0.2     # and the one that's picked already
+const ROD_PICK_FOR := 1.5    # tiles you can wander before the rod isn't your choice any more
+const ROD := "rod"
+
+var _pick_key := ""          # what the D-pad chose, "" when it's the game's pick
+var _pick_from := Vector2.ZERO
+var _auto_key := ""
+var _boat_key := ""
+var _target_list: Array = []
+var _target_when: Array = []
 
 
-## The game always plays in 3D. The 2D top-down render stays only for test scripts
-## (the player can no longer switch to it).
+## Everything Square could do from where you stand: {kind, label, pos, d (tiles off), ...}.
+func _targets() -> Array:
+	var p := overworld.player
+	var when := [Engine.get_process_frames(), p.position, p.carrying, p.state]
+	if when != _target_when:
+		_target_when = when
+		_target_list = _find_targets()
+	return _target_list
+
+
+func _find_targets() -> Array:
+	var p := overworld.player
+	if p.in_boat or p.driving or p.carrying == "canoe":
+		return []
+	var at := p.position / LakeMap.TILE
+	var out: Array = []
+	var add := func(t: Dictionary, d := -1.0) -> void:
+		if not t.is_empty():
+			t["d"] = d if d >= 0.0 else at.distance_to(t.pos)
+			out.append(t)
+	add.call(Story.nearest(at))   # (the dam jam, the barrel...)
+	add.call(HomeBase.nearest(at))
+	if p.pushing_cart():   # hands on the cart: only what goes on it
+		out = out.filter(func(t): return String(t.kind) in CART_TAP)
+		if p.carrying == "cart" and Story.barrel == "canoe" and Story.canoe_by(Story.cart_spot):
+			add.call({"kind": "barrel_out", "label": "Load barrel", "pos": overworld.boat.position / LakeMap.TILE}, 0.0)
+		return out
+	add.call(_bus_stop_near(at))
+	add.call(_yard_near(at))
+	add.call(_trap_near(at))
+	var route := _route_near(at)
+	add.call(route)
+	var tr := _truck_near(at)
+	var truck_d := _truck_gap(at) / LakeMap.TILE
+	if tr.is_empty():
+		tr = _trailer_near(at)
+		truck_d = _trailer_gap(at) / LakeMap.TILE
+	if not tr.is_empty() and String(route.get("kind", "")) != "truck_tire":   # (a flat gets changed first)
+		add.call(tr, truck_d)
+	if iso and iso.anglers:
+		var ang := iso.anglers.nearest(at, false)
+		if not ang.is_empty():
+			add.call(ang, minf(at.distance_to(ang.pos), 1.2))   # (you can call to them from yards off)
+	for t in _fires_near(at):
+		add.call(t)
+	if p.near_shop():
+		add.call({"kind": "shop", "label": "Bait shop", "pos": LakeMap.tile_center(overworld.map.shop_door) / LakeMap.TILE})
+	if p.near_boat() and String(tr.get("trailer", "")) != "board":
+		add.call({"kind": "board", "label": "Board", "pos": overworld.boat.position / LakeMap.TILE}, p.boat_gap() / LakeMap.TILE)
+	return out
+
+
+## The name a target goes by from one frame to the next.
+func _target_key(t: Dictionary) -> String:
+	if t.has("i"):
+		return "%s:%s" % [t.kind, t.i]
+	if String(t.get("id", "")) != "":
+		return "%s:%s" % [t.kind, t.id]
+	if String(t.kind) in ["board", "truck", "trailer"]:
+		return String(t.kind)
+	return "%s:%s" % [t.kind, (t.pos as Vector2).snapped(Vector2(0.1, 0.1))]
+
+
+## How far a thing `d` tiles off at `pos` counts as being: further when you're not facing it.
+func _reach_score(d: float, pos: Vector2) -> float:
+	var p := overworld.player
+	var way := pos - p.position / LakeMap.TILE
+	return d + FACE_WEIGHT * (1.0 - p.facing.normalized().dot(way.normalized())) * clampf((d - 0.2) / 0.8, 0.0, 1.0)
+
+
+## What Square goes to now, {} for nothing in reach (the rod), {"kind": "rod"} when the
+## D-pad chose the rod over what is.
+func _pick() -> Dictionary:
+	var p := overworld.player
+	var list := _targets()
+	if list.is_empty():
+		_pick_key = ""
+		_auto_key = ""
+		return {}
+	if _pick_key == ROD:
+		if p.carrying == "" and p.position.distance_to(_pick_from) <= ROD_PICK_FOR * LakeMap.TILE:
+			return {"kind": ROD}
+		_pick_key = ""
+	var best := {}
+	var best_s := INF
+	for t in list:
+		var key := _target_key(t)
+		if key == _pick_key:
+			return t
+		var s := _reach_score(float(t.d), t.pos)
+		if String(t.kind) == "barrel_canoe":
+			s -= 0.6   # (before boarding the canoe it goes into)
+		if key == _auto_key:
+			s -= PICK_STICKY
+		if s < best_s:
+			best_s = s
+			best = t
+	_pick_key = ""   # (what you'd chose is out of reach)
+	_auto_key = _target_key(best)
+	return best
+
+
+## In the boat, held: a job (a rock to mark, plants to dig), someone to talk to, or the bank.
+func _boat_targets() -> Array:
+	var p := overworld.player
+	var at := overworld.boat.position / LakeMap.TILE
+	var out: Array = []
+	var ashore := p.near_shore_from_boat()
+	var job := Story.boat_nearest(at, overworld.boat.speed)
+	if not job.is_empty():
+		out.append(job)
+	if iso and iso.anglers:
+		var ang := iso.anglers.nearest(at, true, ashore)
+		if not ang.is_empty():
+			out.append(ang)
+	if ashore:
+		out.append({"kind": "ashore", "label": "Ashore"})
+	return out
+
+
+## The one Square does, {} for stepping ashore (or nothing).
+func _boat_pick() -> Dictionary:
+	var list := _boat_targets()
+	for t in list:
+		if String(t.kind) == "ashore" and _boat_key == "ashore":
+			return {}
+		if t.has("pos") and _target_key(t) == _boat_key:
+			return t
+	_boat_key = ""
+	return {} if list.is_empty() or String(list[0].kind) == "ashore" else list[0]
+
+
+## Everything the D-pad goes through, left to right as it is on the screen, the rod last.
+func _choices() -> Array:
+	var p := overworld.player
+	if p.state == Player.State.BOAT:
+		return _boat_targets().map(func(t): return "ashore" if String(t.kind) == "ashore" else _target_key(t))
+	if p.state != Player.State.WALK or p.resting or p.placing:
+		return []
+	var list := _targets().duplicate()
+	list.sort_custom(func(a, b): return _on_screen([a.pos, 0.0]).x < _on_screen([b.pos, 0.0]).x)
+	var keys := list.map(_target_key)
+	if not keys.is_empty() and GameState.has_rod() and p.carrying == "":
+		keys.append(ROD)
+	return keys
+
+
+func _cycle(dir: int) -> void:
+	var keys := _choices()
+	if keys.size() < 2:
+		return
+	var boat := overworld.player.state == Player.State.BOAT
+	var now := _boat_pick() if boat else _pick()
+	var key := ROD
+	if boat and now.is_empty():
+		key = "ashore"
+	elif String(now.get("kind", "")) != ROD:
+		key = _target_key(now)
+	var next: String = keys[wrapi(keys.find(key) + dir, 0, keys.size())]
+	if boat:
+		_boat_key = next
+	else:
+		_pick_key = next
+		_pick_from = overworld.player.position
+	Sfx.play("ui_move_01", 0.3)
+	if Lessons.on():
+		lessons.learn("pick")
+
+
+## Where a spot in the world shows ([map tiles, height over the ground]), in HUD units.
+func _on_screen(at: Array) -> Vector2:
+	var t: Vector2 = at[0]
+	if iso == null or not view_3d:
+		return t * LakeMap.TILE
+	return iso.camera.unproject_position(Vector3(t.x, iso.ground_h(t.x, t.y) + float(at[1]), t.y))
+
+
 func set_view_3d(on: bool) -> void:
 	view_3d = on
 	overworld.render_2d = not on
@@ -772,7 +934,7 @@ func _ambience() -> void:
 ## Placing a tent or a fire ring: a ghost of it stands a step ahead of the angler, green
 ## where it can go and red where it can't. Walk to move it, L1 / R1 to turn it, Cross to
 ## put it there, Circle to think better of it.
-const PLACE_PROMPTS := [["move", "Move"], ["drag_up", "Turn"], ["confirm", "Place"], ["cancel", "Back"]]
+const PLACE_PROMPTS := [["move", "Move"], ["drag_down", ""], ["drag_up", "Turn"], ["confirm", "Place"], ["cancel", "Back"]]
 const PLACE_AHEAD := {"tent": 1.25, "pup": 1.25, "ring": 1.0}   # tiles in front of the angler
 const PLACE_TURN := PI / 8.0
 var _placing := ""
@@ -1131,7 +1293,6 @@ func _open_menu(m: MenuBase) -> void:
 		return
 	if m == help:
 		help.view_text = LOOK_NAMES[look].to_lower()
-	_map_held = -1.0
 	_menu_return = mode
 	mode = Mode.MENU
 	hud.visible = false   # the menus are full pages; the HUD would peek over them
@@ -1720,7 +1881,7 @@ func _reload_under_fade() -> void:
 
 # ------------------------------------------------------------ the hand cart
 
-## The parked cart's Square prompt: from behind it, by the grip (story mode, any lake).
+## The parked cart, for a hold of Cross: from behind it, by the grip (story mode, any lake).
 func _cart_near(at: Vector2) -> Dictionary:
 	var p := overworld.player
 	if p.in_boat or p.driving or p.carrying != "" or not Story.cart_here():
@@ -1731,57 +1892,41 @@ func _cart_near(at: Vector2) -> Dictionary:
 	return {}
 
 
-## Things you can do with your hands on the cart (a tap of Square): load it, gather, build.
-const CART_TAP := ["barrel_load", "truck_part", "log", "stones", "sticks", "junk", "dump", "fire", "tent"]
+## Things you can do with your hands on the cart (Square): load it, gather, build.
+const CART_TAP := ["barrel_load", "truck_part", "log", "stones", "sticks", "junk", "dump"]
 
 func _cart_by_truck() -> bool:
 	var p := overworld.player
 	return Story.truck_here() and p.position.distance_to(Story.truck_spot() * LakeMap.TILE) <= (Story.TRUCK_REACH + 0.4) * LakeMap.TILE
 
 
-## What a tap would do while pushing (a world thing that takes the cart), {} if nothing.
-func _cart_tap_target() -> Dictionary:
+func _facing_truck() -> bool:
 	var p := overworld.player
-	var t: Dictionary = p.world_action.call() if p.world_action.is_valid() else {}
-	if String(t.get("kind", "")) in CART_TAP:
-		return t
-	if p.carrying == "cart" and Story.barrel == "canoe" and Story.canoe_by(Story.cart_spot):
-		return {"kind": "barrel_out", "label": "Barrel onto cart"}
-	return {}
+	return p.facing.normalized().dot((Story.truck_spot() * LakeMap.TILE - p.position).normalized()) > 0.35
 
 
-## What holding Square does while pushing: the load off (into the canoe beside it), or park it.
-func _cart_hold_label() -> String:
-	var p := overworld.player
-	match p.carrying:
+## Square while pushing the cart: what's there goes on it.
+func _cart_use() -> void:
+	var t := _pick()
+	if not t.is_empty():
+		_world_do(t)
+
+
+## What holding Cross does while pushing, away from the truck: the load off (into the canoe
+## beside it), or park it.
+func _cart_down_label() -> String:
+	match overworld.player.carrying:
 		"logs":
-			return "logs off"
+			return "Unload"
 		"barrel":
-			if Story.canoe_by(Story.cart_spot):
-				return "barrel into canoe"
-			return "leave for pickup" if Story.cart_spot.distance_to(Story.PICKUP_AT) <= Story.PICKUP_REACH else "set barrel down"
+			return "Into canoe" if Story.canoe_by(Story.cart_spot) else "Set down"
 		"cart_part":
-			return "part to truck" if Story.truck == "wreck" and Story.cart_spot.distance_to(Story.TRUCK_WRECK_AT) <= Story.DELIVER_REACH else "set part down"
-	return "park cart"
+			return "To truck" if Story.truck == "wreck" and Story.cart_spot.distance_to(Story.TRUCK_WRECK_AT) <= Story.DELIVER_REACH else "Set down"
+	return "Park"
 
 
-func _cart_label() -> String:
-	var t := _cart_tap_target()
-	var hold := _cart_hold_label()
-	if t.is_empty():
-		return hold.substr(0, 1).to_upper() + hold.substr(1)   # (a tap does the same)
-	return "%s  ·  hold: %s" % [String(t.label), hold]
-
-
-## Square while pushing the cart: a tap does what's there (else the same as holding);
-## holding sets the load down where the cart stands, or parks the empty cart.
-func _cart_square(hold: bool) -> void:
+func _cart_down() -> void:
 	var p := overworld.player
-	if not hold:
-		var t := _cart_tap_target()
-		if not t.is_empty():
-			_world_do(t)
-			return
 	var at := Story.cart_spot if Story.cart_spot != Vector2.INF else p.position / LakeMap.TILE
 	match p.carrying:
 		"logs":
@@ -2041,34 +2186,50 @@ func _lot_gate_tick() -> void:
 var _jack_t := 0.0
 var _was_driving := false
 
-## What holding Cross would move from where you stand: {what, label}, or {}. The canoe
-## (or the barrel in it), your boat off or onto the trailer, or what's in the truck bed, one thing at a
+## What holding Cross would move from where you stand: {what, label, pos}, or {}. Heavy
+## things only: up with it, and down again the same way. The canoe (or the barrel in it),
+## the cart, your boat off or onto the trailer, or what's in the truck bed, one thing at a
 ## time. In the water the boat goes off or on from anywhere beside the truck or trailer
 ## (you may not be able to wade back to the axle), and from beside the boat.
 func _haul_near() -> Dictionary:
 	var p := overworld.player
-	if p.carrying == "canoe":
-		return {"what": "canoe_in", "label": "into the truck"} if _load_canoe(true) else {}
-	if p.carrying in ["cart", "barrel"]:
-		return {"what": "cart_in", "label": "into the truck"} if _cart_by_truck() else {}
+	if p.carrying == "canoe":   # (into the truck if that's what you're facing)
+		if _load_canoe(true) and _facing_truck():
+			return {"what": "canoe_in", "label": "Load", "pos": Story.truck_spot()}
+		return {"what": "canoe_down", "label": "Launch" if p._launch_spot() != Vector2.INF else "Set down"}
+	if p.pushing_cart():
+		if p.carrying in ["cart", "barrel"] and _cart_by_truck() and _facing_truck():
+			return {"what": "cart_in", "label": "Load", "pos": Story.truck_spot()}
+		return {"what": "cart_down", "label": _cart_down_label()}
 	if p.carrying != "":
 		return {}
-	if p.near_beached() or (p.near_boat() and overworld.boat.kind == &"canoe"):
-		return {"what": "barrel_out", "label": "barrel out"} if Story.barrel == "canoe" else {"what": "canoe_up", "label": "carry canoe"}
 	var at: Vector2 = p.position / LakeMap.TILE
+	var boat_at := overworld.boat.position / LakeMap.TILE
+	var by_canoe := p.near_beached() or (p.near_boat() and overworld.boat.kind == &"canoe")
 	var by_truck := _truck_gap(at) <= Truck.REACH
+	var cart := _cart_near(at)
+	if not cart.is_empty():
+		var other := INF
+		if by_canoe:
+			other = _reach_score(p.boat_gap() / LakeMap.TILE, boat_at)
+		elif by_truck:
+			other = _reach_score(_truck_gap(at) / LakeMap.TILE, Story.truck_spot())
+		if _reach_score(at.distance_to(cart.pos), Story.cart_spot) <= other:
+			return {"what": "cart_grab", "label": cart.label, "pos": Story.cart_spot}
+	if by_canoe:
+		return {"what": "barrel_out", "label": "Barrel", "pos": boat_at} if Story.barrel == "canoe" else {"what": "canoe_up", "label": "Carry", "pos": boat_at}
 	if _trailer_wet() and (by_truck or _trailer_gap(at) <= Truck.REACH or p.near_boat()):
 		if Story.jon == "trailer":
-			return {"what": "launch", "label": "launch boat"}
+			return {"what": "launch", "label": "Launch", "pos": Story.axle_spot()}
 		if _load_boat(true):
-			return {"what": "winch", "label": "onto trailer"}
+			return {"what": "winch", "label": "Load boat", "pos": Story.axle_spot()}
 	if by_truck:
 		if Story.barrel == "bed" and GameState.at_home():
-			return {"what": "bed_barrel", "label": "barrel out"}
+			return {"what": "bed_barrel", "label": "Barrel", "pos": _tailgate()}
 		if TruckMenu.can_unload():
-			return {"what": "bed_canoe", "label": "canoe out"}
+			return {"what": "bed_canoe", "label": "Canoe", "pos": _tailgate()}
 		if Story.cart_in_truck:
-			return {"what": "bed_cart", "label": "cart out"}
+			return {"what": "bed_cart", "label": "Cart", "pos": _tailgate()}
 	return {}
 
 
@@ -2080,6 +2241,12 @@ func _haul_do(what: String) -> void:
 				overworld.boat.carried = false
 				p.carrying = ""
 				Sfx.play("canoe_board_01", 0.5)
+		"canoe_down":
+			p._put_down_canoe()
+		"cart_grab":
+			_world_do({"kind": "cart_grab"})
+		"cart_down":
+			_cart_down()
 		"cart_in":
 			hud.toast(_cart_into_truck(), 2.5)
 		"barrel_out":
@@ -2132,7 +2299,7 @@ func _trailer_near(at: Vector2) -> Dictionary:
 	if p.in_boat or p.driving or p.carrying != "":
 		return {}
 	var hold := _trailer_hold(at)
-	return {} if hold == "" else {"kind": "trailer", "label": hold, "trailer": hold, "pos": Story.axle_spot()}
+	return {} if hold == "" else {"kind": "trailer", "label": hold.capitalize(), "trailer": hold, "pos": Story.axle_spot()}
 
 
 ## Is the trailer's axle far enough down a launch ramp, or out off any bank, to float the boat?
@@ -2260,7 +2427,7 @@ func _truck_near(at: Vector2) -> Dictionary:
 		return {}
 	if _truck_gap(at) <= Truck.REACH:
 		var hold := _trailer_hold(at)
-		return {"kind": "truck", "label": "Get in" + ("  ·  hold: " + hold if hold != "" else ""), "pos": Story.truck_spot(), "trailer": hold}
+		return {"kind": "truck", "label": "Get in", "pos": Story.truck_spot(), "trailer": hold}
 	return {}
 
 
@@ -2432,46 +2599,33 @@ const FIRE_REACH := 1.4
 const TENT_REACH := 1.6
 const LOG_REACH := 0.75
 
-func _fire_near(at: Vector2) -> Dictionary:
+## The fires, the nearest seat by one, the tents and your door: all of them in reach.
+func _fires_near(at: Vector2) -> Array:
 	if overworld.player.in_boat or overworld.player.carrying != "":
-		return {}
-	var best := {}
-	var best_d := INF
+		return []
+	var out: Array = []
 	if GameState.at_home():
+		var seat := {}
+		var seat_d := LOG_REACH
 		for g in HomeBase.all_rings():
 			var c := HomeBase.ring_spot(g)
-			var d := at.distance_to(c)
-			if d <= FIRE_REACH and d < best_d:
-				best_d = d
-				best = {"kind": "fire", "label": "Cook", "pos": c}
+			if at.distance_to(c) <= FIRE_REACH:
+				out.append({"kind": "fire", "label": "Fire", "pos": c})
 			for s in HomeBase.log_seats(g):
-				var ld := at.distance_to(s.pos)
-				if ld <= LOG_REACH and ld < best_d:
-					best_d = ld
-					best = {"kind": "rest", "label": "Rest", "pos": s.pos, "face": s.face, "ring": g}
-	var spots: Array = []
-	if Camp.has_camp():
-		spots.append(Camp.tent_spot())
-	if Camp.pup_pitched():
-		spots.append(Camp.pup_spot())
-	var yaws := []
-	if Camp.has_camp():
+				if at.distance_to(s.pos) <= seat_d:
+					seat_d = at.distance_to(s.pos)
+					seat = {"kind": "rest", "label": "Rest", "pos": s.pos, "face": s.face, "ring": g}
+		if not seat.is_empty():
+			out.append(seat)
+	if Camp.has_camp() and at.distance_to(Camp.tent_spot()) <= TENT_REACH:
 		var tent_home := HomeBase.has_home() and GameState.at_home() and Camp.camp_tile == HomeBase.home_tile and HomeBase.home_level >= 1
-		yaws.append(HomeBase.home_yaw if tent_home else Camp.camp_yaw)
-	if Camp.pup_pitched():
-		yaws.append(float(Camp.pup.get("yaw", 0.4)))
-	for i in spots.size():
-		var c: Vector2 = spots[i]
-		var d := at.distance_to(c)
-		if d <= TENT_REACH and d < best_d:
-			best_d = d
-			best = {"kind": "tent", "label": "Camp", "pos": c, "yaw": yaws[i]}
-	if GameState.at_home() and HomeBase.indoors():
-		var c := HomeBase.home_at()
-		var d := at.distance_to(c)
-		if d <= TENT_REACH and d < best_d:
-			best = {"kind": "home_door", "label": "Go in", "pos": c}
-	return best
+		out.append({"kind": "tent", "label": "Camp", "pos": Camp.tent_spot(), "yaw": HomeBase.home_yaw if tent_home else Camp.camp_yaw})
+	if Camp.pup_pitched() and at.distance_to(Camp.pup_spot()) <= TENT_REACH:
+		out.append({"kind": "tent", "label": "Camp", "pos": Camp.pup_spot(), "yaw": float(Camp.pup.get("yaw", 0.4))})
+	if GameState.at_home() and HomeBase.indoors() and at.distance_to(HomeBase.home_at()) <= TENT_REACH:
+		out = out.filter(func(t): return t.kind != "tent" or (t.pos as Vector2).distance_to(HomeBase.home_at()) > 0.6)
+		out.append({"kind": "home_door", "label": "Inside", "pos": HomeBase.home_at()})
+	return out
 
 
 # ------------------------------------------------------------ inside your home
@@ -2542,15 +2696,18 @@ func _leave_home() -> void:
 
 func _inside_tick() -> void:
 	overworld.player.locked = true
-	hud.set_prompts(home_in.prompts())
+	hud.set_prompts(home_in.prompts(), home_in.doing != HomeInterior.WALKING)
+	hud.holding = {}
 	hud.anchor = home_in.anchor()
+	if _grace <= 0.0:
+		_bite_button()
 	if _grace > 0.0 or not home_in.idle():
 		return
 	if Input.is_action_just_pressed("tackle"):
 		_open_menu(tackle)
 	elif Input.is_action_just_pressed("pack"):
 		_open_menu(pack_menu)
-	elif Input.is_action_just_pressed("fish_log") or Input.is_action_just_pressed("cancel"):
+	elif Input.is_action_just_pressed("fish_log"):
 		_open_menu(journal)
 	elif Input.is_action_just_pressed("help"):
 		_open_menu(help)
@@ -2573,7 +2730,7 @@ func _trap_near(at: Vector2) -> Dictionary:
 	for tr in Camp.traps_here():
 		var c: Vector2 = Vector2(tr.tile) + Vector2(0.5, 0.5)
 		if at.distance_to(c) <= TRAP_REACH:
-			return {"kind": "trap", "label": "Pick up trap", "pos": c}
+			return {"kind": "trap", "label": "Pick up", "pos": c}
 	return {}
 
 
