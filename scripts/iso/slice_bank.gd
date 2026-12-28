@@ -318,6 +318,7 @@ func _near_run(a: float, b: float, wet_a: bool, wet_b: bool) -> void:
 	var deep := IsoSlice.px(Vector2(0, uw.world_h + 40.0)).y
 	var cut := SurfaceTool.new()
 	cut.begin(Mesh.PRIMITIVE_TRIANGLES)
+	cut.set_smooth_group(-1)   # (flat: the edge at the water would shade a dark wedge into the face)
 	for i in nx:
 		var p0: Vector3 = pts[i]
 		var p1: Vector3 = pts[i + 1]

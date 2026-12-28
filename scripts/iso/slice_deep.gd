@@ -33,6 +33,7 @@ var _ridges: Array[Node3D] = []
 var _sheets: Array = []         # [x, depth slot] of every plant on the near bottom
 var _batches := {}              # [mesh name, ridge] -> [[Transform3D], [Color], [Color custom]]
 var _silt: CPUParticles3D
+var _wakes := {}               # fish -> where the water it moves has got to, and how hard
 var _lure_down := false
 static var _meshes := {}
 static var on := true           # (tests turn it off to compare with the plain view)
@@ -191,7 +192,7 @@ func _build_bed() -> void:
 	var next: Array = []      # the far side of one column is the near side of the next
 	while x < uw.world_w + IsoSlice.STEP * 20.0:
 		var x2 := x + step
-		if not _is_land(x):
+		if not _is_land(x) or not _is_land(x2):   # (up to and behind the bank on either side)
 			var ya := []
 			var yb := []
 			for z: float in ROWS:
@@ -594,11 +595,17 @@ func tick(lum: float) -> void:
 	for m in _mats:
 		m.set_shader_parameter("lum", lum)
 		m.set_shader_parameter("sun", sun)
+	# (the water follows a fish a little late, so one hanging there twitching doesn't shake the weeds)
 	var push := PackedVector4Array()
+	var dt := get_process_delta_time()
+	var ease := 1.0 - exp(-dt * 7.0) if dt > 0.0 else 1.0
 	for f in uw.fish:
 		if push.size() < 7 and is_instance_valid(f) and sl.fish_models.has(f):
 			var p: Vector3 = (sl.fish_models[f] as Node3D).position + IsoSlice.HOME
-			push.append(Vector4(p.x, p.y, p.z, 1.0))
+			var w: Vector4 = _wakes.get(f, Vector4(p.x, p.y, p.z, 0.0))
+			w = w.lerp(Vector4(p.x, p.y, p.z, 1.0), ease)
+			_wakes[f] = w
+			push.append(w)
 	var lp := IsoSlice.px(uw.lure_pos) + IsoSlice.HOME
 	push.append(Vector4(lp.x, lp.y, lp.z, 0.5))
 	while push.size() < 8:

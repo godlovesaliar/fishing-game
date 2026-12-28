@@ -28,7 +28,7 @@ void vertex() {
 			vec3 away = stem - pushers[i].xyz;
 			away.z *= 0.6;
 			float k = pushers[i].w * (1.0 - smoothstep(0.08, 0.62, length(away)));
-			shove += vec2(away.x / (abs(away.x) + 0.12) * 0.32, -0.05) * k;   // (eases through the middle: no side to flip to)
+			shove += vec2(away.x / (abs(away.x) + 0.25) * 0.42, -0.05) * k;   // (eases through the middle: no side to flip to)
 		}
 		lean.xy += shove / max(1.0, length(shove) / 0.34) * min(tip * 1.6, 1.0);
 		at.z = mix(root.z, at.z, 0.3);
