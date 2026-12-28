@@ -29,6 +29,7 @@ const ICE_CUT := -0.12       # z of the hole's back edge: the ice in front of it
 const ICE_HOLE := 8.0        # px from the hole's middle to its side
 
 const SliceBank := preload("res://scripts/iso/slice_bank.gd")   # everything above the water
+const SliceDeep := preload("res://scripts/iso/slice_deep.gd")   # the detailed water and bottom (a test spot for now)
 const SideTackle := preload("res://scripts/iso/side_tackle.gd")
 const FISH_SHADER := preload("res://assets/shaders/fish.gdshader")
 ## Only for ItemView's stand-in when a species has no built model.
@@ -81,6 +82,7 @@ var _t := 0.0
 var _rng := RandomNumberGenerator.new()
 var _built_lure := ""
 var bank: SliceBank
+var deep: SliceDeep          # null where the water is still drawn the plain way
 
 
 ## The world's boat changed kind: the side view's copy follows.
@@ -115,6 +117,7 @@ func build(world: IsoWorld) -> void:
 	bobber_model = SideTackle.bobber()
 	props.add_child(bobber_model)
 	SliceBank.read_map(iso.map)
+	SliceDeep.warm()
 	# the fish load in the background, so the first cast doesn't stall on them
 	for f in ResourceLoader.list_directory(ItemView.MODEL_DIR + "species"):
 		if f.ends_with(".glb"):
@@ -148,12 +151,18 @@ func begin(view: UnderwaterView) -> void:
 	_glow_mats.clear()
 	scene = Node3D.new()
 	add_child(scene)
-	_build_bed()
-	_build_water()
-	_build_cover()
 	bank = SliceBank.new()
 	scene.add_child(bank)
 	bank.build(self)
+	deep = null
+	if SliceDeep.here(uw):
+		deep = SliceDeep.new()
+		scene.add_child(deep)
+		deep.build(self)
+	else:
+		_build_bed()
+		_build_water()
+	_build_cover()
 	if uw.ice:
 		_build_ice()
 		if uw.in_shack:
@@ -389,13 +398,20 @@ func _build_cover() -> void:
 		var jm := PondContent.junk_model(String(j.kind))
 		var mj := 2.3   # meters per map unit for these small models
 		jm.scale = Vector3(mj * uw.hppm * S, mj * uw.vppm * S, mj * uw.hppm * S)
+		if deep:
+			jm.scale = Vector3.ONE * mj * uw.hppm * S * 1.3   # (not stretched tall with the water)
 		jm.position = px(Vector2(float(j.x), uw.bottom_y(float(j.x))), -0.2)
 		jm.rotation.y = float(hash(String(j.id)) % 628) / 100.0
+		if deep and String(j.kind) == "bucket":   # (mouth toward us, sunk a little in the silt)
+			jm.rotation.y = 2.45 if hash(String(j.id)) % 2 else 0.7
+			jm.position.y -= 0.03
 		scene.add_child(jm)
 		junk_models[String(j.id)] = jm
 	while x <= uw.world_w:
 		var cv := uw.cover_at_x(x)
 		var by := uw.bottom_y(x)
+		if deep and cv in ["weeds", "lily", "rock", "wood"]:
+			cv = ""   # (SliceDeep has put its own there)
 		match cv:
 			"jeep":   # Bampy's lair: the rusted jeep on the bottom, drawn once where the line first crosses it
 				if not jeep_done:
@@ -649,6 +665,8 @@ func _update(dt: float) -> void:
 	uw.modulate.a = clampf((k - 0.3) / 0.4, 0.0, 1.0)
 	var lum := clampf(iso.env.ambient_light_color.get_luminance() * 1.6, 0.12, 1.0)
 	bank.tick(camera.size)
+	if deep:
+		deep.tick(lum)
 	for m in _glow_mats:
 		m.albedo_color = Color(lum, lum, lum, m.albedo_color.a)
 	# weeds sway

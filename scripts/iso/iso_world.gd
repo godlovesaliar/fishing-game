@@ -549,7 +549,7 @@ func ground_h(x: float, z: float) -> float:
 func surface_h(x: float, z: float) -> float:
 	var h := ground_h(x, z)
 	var on := map.path_at(Vector2(x, z))
-	if on == LakeMap.ON_ROAD or map.char_at(Vector2i(floori(x), floori(z))) in ["U", "Z"]:
+	if on == LakeMap.ON_ROAD or map.char_at(Vector2i(floori(x), floori(z))) in ["U", "Z"] or _on_corner(Vector2(x, z)):
 		var dk := _deck_h(Vector2(x, z))
 		return (dk if dk > -50.0 else maxf(h, ROAD_MIN_H)) + ROAD_LIFT
 	if map.on_ice(Vector2(x, z) * LakeMap.TILE):
@@ -1903,8 +1903,10 @@ func _build_lines() -> void:
 	_find_decks()
 	var kept: Dictionary = Loading.kept("lines:" + _map_id())
 	if kept.get("key", "") == _map_key:   # (the same lake as last time: same roads)
+		_index_corners(kept.corners)
 		_add_lines(kept.mesh, kept.paint, kept.mm)
 		return
+	_find_joins()
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var paint := SurfaceTool.new()
@@ -1932,6 +1934,7 @@ func _build_lines() -> void:
 		var one_way: bool = road and _map_id() == "route_turner_onota" and absf(float(ln.width) - PIKE_W) < 0.01
 		var prev_l := Vector3.ZERO
 		var prev_r := Vector3.ZERO
+		var was_deck := false
 		var prev_cl := Vector3.ZERO
 		var prev_cr := Vector3.ZERO
 		var last_post := {-1: Vector3.INF, 1: Vector3.INF}
@@ -1949,12 +1952,22 @@ func _build_lines() -> void:
 			var shade: float = float(absi(hash(i + int(p.x * 7.0))) % 100) / 100.0 * float(look[1])
 			var col: Color = (look[0] as Color).lightened(shade)
 			if i > 0:
-				_drape(st, [prev_l, l, r, prev_r], ROAD_LIFT if road else _path_lift(li), road, col)
-				if road:   # skirt down the sides, so over water it reads as a deck
-					for v in [prev_l, prev_l - Vector3(0, 0.18, 0), l - Vector3(0, 0.18, 0), prev_l, l - Vector3(0, 0.18, 0), l,
-							prev_r, r - Vector3(0, 0.18, 0), prev_r - Vector3(0, 0.18, 0), prev_r, r, r - Vector3(0, 0.18, 0)]:
-						st.set_color(Color(0.45, 0.44, 0.4))
-						st.add_vertex(v)
+				if road:
+					_drape_road(st, li, [prev_l, l, r, prev_r], col)
+					_road_skirt(st, prev_l, l, li)
+					_road_skirt(st, r, prev_r, li)
+					var deck := _on_deck([prev_l, l, r, prev_r])
+					if deck != was_deck and i > 1:   # (closes the hairline where a level piece meets the draped road)
+						_road_skirt(st, prev_l, prev_r, li, col)
+					was_deck = deck
+				else:
+					_drape(st, [prev_l, l, r, prev_r], _path_lift(li), false, col)
+				if road:
+					if _line_stops(li, (pts[i - 1] + p) * 0.5):   # (no center line through an intersection)
+						prev_l = l
+						prev_r = r
+						dist_along += p.distance_to(pts[i - 1])
+						continue
 					if one_way and posmod(i, 6) >= 2:   # (the Mass Pike: a dashed white line)
 						prev_l = l
 						prev_r = r
@@ -1965,7 +1978,15 @@ func _build_lines() -> void:
 						var a1: Vector2 = pts[i - 1] + Vector2(-((pts[i] - pts[i - 1]).normalized().y), (pts[i] - pts[i - 1]).normalized().x) * off
 						var a2: Vector2 = p + side * off
 						var w2 := side * 0.025
-						_drape(paint, [to_v3(a1 + w2), to_v3(a2 + w2), to_v3(a2 - w2), to_v3(a1 - w2)], ROAD_LIFT + 0.006, true, Color(0.86, 0.86, 0.82) if one_way else Color(0.8, 0.66, 0.24))
+						var line_col := Color(0.86, 0.86, 0.82) if one_way else Color(0.8, 0.66, 0.24)
+						if _on_deck([prev_l, l, r, prev_r]):   # (on the level piece itself, which can stand over the ground under its middle)
+							var h1 := (prev_l.y + prev_r.y) * 0.5
+							var h2 := (l.y + r.y) * 0.5
+							var strip: Array[Vector3] = [Vector3(a1.x + w2.x, h1, a1.y + w2.y), Vector3(a2.x + w2.x, h2, a2.y + w2.y),
+									Vector3(a2.x - w2.x, h2, a2.y - w2.y), Vector3(a1.x - w2.x, h1, a1.y - w2.y)]
+							_add_fan(paint, strip, 0.012, line_col)
+							continue
+						_drape(paint, [to_v3(a1 + w2), to_v3(a2 + w2), to_v3(a2 - w2), to_v3(a1 - w2)], ROAD_LIFT + 0.006, true, line_col)
 			prev_l = l
 			prev_r = r
 			if i > 0:
@@ -1978,7 +1999,7 @@ func _build_lines() -> void:
 					for te in trail_ends:
 						if te.distance_to(sp) < 1.4:
 							near_trail = true
-					if near_trail or not _near_water(Vector2i(floori(sp.x), floori(sp.y)), 2):
+					if near_trail or _in_other_road(sp, li, 0.25) or not _near_water(Vector2i(floori(sp.x), floori(sp.y)), 2):
 						last_post[sgn] = Vector3.INF
 						continue
 					var post := Vector3(sp.x, _line_h(sp, true), sp.y)
@@ -2000,9 +2021,12 @@ func _build_lines() -> void:
 						last_post[sgn] = post
 			elif ln.kind == "trail" and i % 1 == 0:
 				var sp2 := p + side * randf_range(-0.15, 0.15)
+				if map.path_at(sp2, 0.25) == LakeMap.ON_ROAD:   # (the stones stop at the edge of a road)
+					continue
 				xs.append(Transform3D(Basis(Vector3.UP, randf() * TAU), Vector3(sp2.x, surface_h(sp2.x, sp2.y) - 0.015, sp2.y)))
 				cs.append(Color(0.62, 0.6, 0.56))
 	await Loading.breathe()
+	_build_corners(st)
 	st.generate_normals()
 	var road_mesh := st.commit()
 	paint.generate_normals()
@@ -2018,8 +2042,276 @@ func _build_lines() -> void:
 	stone.radial_segments = 6
 	stone.rings = 1
 	var mm := [[rail, xr, cr], [postm, xp, cp], [stone, xs, cs]]
-	Loading.keep_put("lines:" + _map_id(), {"key": _map_key, "mesh": road_mesh, "paint": paint_mesh, "mm": mm})
+	Loading.keep_put("lines:" + _map_id(), {"key": _map_key, "mesh": road_mesh, "paint": paint_mesh, "mm": mm, "corners": _road_corners})
 	_add_lines(road_mesh, paint_mesh, mm)
+
+
+# ---- where roads meet
+# Every road lies at the same height, so two that overlapped used to fight over the same
+# pixels. Each is now cut away where an earlier one already lies, the inside corners are
+# rounded off, and the center line stops at the crossing.
+
+const JOIN_CELL := 2.0
+const CORNER_R := 1.1           # the rounding of an intersection's inside corners (tiles)
+const CORNER_REACH := 10.0      # how far from the crossing two roads can still be merging
+var _join_grid := {}            # Vector2i cell -> [[line, slice outline, a, b, half], ...]
+var _join_ends := {}            # line -> [[other line, point], ...]: where it ends on another road
+var _joins: Array = []          # [point, line, line]
+var _road_corners: Array = []   # the rounded corners' outlines
+var _corner_cells := {}         # Vector2i tile -> the corners touching it
+
+
+func _find_joins() -> void:
+	_join_grid = {}
+	_join_ends = {}
+	_joins = []
+	var curves := {}
+	for li in map.lines.size():
+		if map.lines[li].kind != "road":
+			continue
+		var half: float = float(map.lines[li].width) * 0.5
+		var pts := LakeMap.curve(map.lines[li].points, 0.5)
+		if pts.size() < 2:
+			continue
+		curves[li] = pts
+		var pl := Vector2.ZERO
+		var pr := Vector2.ZERO
+		for i in pts.size():
+			var side := (pts[mini(i + 1, pts.size() - 1)] - pts[maxi(i - 1, 0)]).normalized()
+			side = Vector2(-side.y, side.x) * half
+			if i > 0:
+				_join_put([li, PackedVector2Array([pl, pts[i] + side, pts[i] - side, pr]), pts[i - 1], pts[i], half])
+			pl = pts[i] + side
+			pr = pts[i] - side
+	for li: int in curves:
+		var pts: PackedVector2Array = curves[li]
+		for e: Vector2 in [pts[0], pts[-1]]:
+			var seen := {}
+			for s: Array in _join_near(e, 0.3):
+				if s[0] == li or seen.has(s[0]):
+					continue
+				seen[s[0]] = true
+				if not _join_ends.has(li):
+					_join_ends[li] = []
+				_join_ends[li].append([s[0], e])
+				_add_join(e, li, s[0])
+		for i in range(1, pts.size()):
+			for s: Array in _join_near((pts[i - 1] + pts[i]) * 0.5, 0.0):
+				if s[0] < li:
+					var x = Geometry2D.segment_intersects_segment(pts[i - 1], pts[i], s[2], s[3])
+					if x != null:
+						_add_join(x, li, s[0])
+
+
+func _add_join(p: Vector2, a: int, b: int) -> void:
+	for j in _joins:
+		if (j[0] as Vector2).distance_to(p) < 1.0 and mini(j[1], j[2]) == mini(a, b) and maxi(j[1], j[2]) == maxi(a, b):
+			return
+	_joins.append([p, a, b])
+
+
+func _join_put(s: Array) -> void:
+	var lo: Vector2 = s[1][0]
+	var hi := lo
+	for p: Vector2 in s[1]:
+		lo = lo.min(p)
+		hi = hi.max(p)
+	for y in range(floori(lo.y / JOIN_CELL), floori(hi.y / JOIN_CELL) + 1):
+		for x in range(floori(lo.x / JOIN_CELL), floori(hi.x / JOIN_CELL) + 1):
+			var c := Vector2i(x, y)
+			if not _join_grid.has(c):
+				_join_grid[c] = []
+			_join_grid[c].append(s)
+
+
+## The road slices that reach within `pad` of `p`.
+func _join_near(p: Vector2, pad: float) -> Array:
+	var out: Array = []
+	var lo := ((p - Vector2.ONE * maxf(pad, 0.0)) / JOIN_CELL).floor()
+	var hi := ((p + Vector2.ONE * maxf(pad, 0.0)) / JOIN_CELL).floor()
+	for y in range(int(lo.y), int(hi.y) + 1):
+		for x in range(int(lo.x), int(hi.x) + 1):
+			for s: Array in _join_grid.get(Vector2i(x, y), []):
+				if Geometry2D.get_closest_point_to_segment(p, s[2], s[3]).distance_to(p) <= float(s[4]) + pad:
+					out.append(s)
+	return out
+
+
+func _in_other_road(p: Vector2, li: int, pad: float) -> bool:
+	return _join_near(p, pad).any(func(s): return s[0] != li)
+
+
+## True where road `li`'s center line breaks off at `p`: inside another road, unless that
+## one only comes up to this one and ends.
+func _line_stops(li: int, p: Vector2) -> bool:
+	for s: Array in _join_near(p, 0.15):
+		if s[0] == li:
+			continue
+		var ends_here := false
+		for e: Array in _join_ends.get(s[0], []):
+			if e[0] == li and (e[1] as Vector2).distance_to(p) < CORNER_REACH:
+				ends_here = true
+		if not ends_here:
+			return true
+	return false
+
+
+## One slice of a road, without the parts an earlier road already covers.
+func _drape_road(st: SurfaceTool, li: int, quad: Array, col: Color) -> void:
+	var flat := PackedVector2Array()
+	var mid := Vector2.ZERO
+	for v: Vector3 in quad:
+		flat.append(Vector2(v.x, v.z))
+		mid += Vector2(v.x, v.z) * 0.25
+	var over: Array = []
+	for s: Array in _join_near(mid, mid.distance_to(flat[0]) + 0.1):
+		if s[0] < li and not over.has(s[1]) and not Geometry2D.intersect_polygons(flat, s[1]).is_empty():
+			over.append(s[1])
+	if over.is_empty():
+		_drape(st, quad, ROAD_LIFT, true, col)
+		return
+	# (a hair lower under the seam, so no ground shows through between the two)
+	_drape(st, quad, ROAD_LIFT - 0.012, true, col)
+	_drape_pieces(st, _cut_away([flat], over), col)
+
+
+func _cut_away(pieces: Array, over: Array) -> Array:
+	for o: PackedVector2Array in over:
+		var left: Array = []
+		for pc: PackedVector2Array in pieces:
+			for c: PackedVector2Array in Geometry2D.clip_polygons(pc, o):
+				if not Geometry2D.is_polygon_clockwise(c) and _area(c) > 0.0005:
+					left.append(c)
+		pieces = left
+	return pieces
+
+
+func _area(poly: PackedVector2Array) -> float:
+	var a := 0.0
+	for i in poly.size():
+		a += poly[i].cross(poly[(i + 1) % poly.size()])
+	return absf(a) * 0.5
+
+
+## Any flat outlines, laid on the ground as asphalt.
+func _drape_pieces(st: SurfaceTool, pieces: Array, col: Color) -> void:
+	for pc: PackedVector2Array in pieces:
+		var t := Geometry2D.triangulate_polygon(pc)
+		for i in range(0, t.size(), 3):
+			_drape(st, [to_v3(pc[t[i]]), to_v3(pc[t[i + 1]]), to_v3(pc[t[i + 2]])], ROAD_LIFT, true, col)
+
+
+## The side of a road down to the ground, except where it runs into another road.
+func _road_skirt(st: SurfaceTool, a: Vector3, b: Vector3, li: int, col := Color(0.45, 0.44, 0.4)) -> void:
+	if _in_other_road(Vector2(a.x + b.x, a.z + b.z) * 0.5, li, -0.02):
+		return
+	var dn := Vector3(0, 0.18, 0)
+	for v in [a, a - dn, b - dn, a, b - dn, b]:
+		st.set_color(col)
+		st.add_vertex(v)
+
+
+## The rounded inside corners of every intersection, and the outside of a bend where two
+## roads meet end to end.
+func _build_corners(st: SurfaceTool) -> void:
+	_road_corners = []
+	for j in _joins:
+		var at: Vector2 = j[0]
+		if _is_pike(j[1]) or _is_pike(j[2]):
+			continue
+		var near: Array = []
+		for s: Array in _join_near(at, CORNER_REACH):
+			if (s[0] == j[1] or s[0] == j[2]) and not near.has(s[1]):
+				near.append(s[1])
+		var ends := 0
+		for k in [[j[1], j[2]], [j[2], j[1]]]:
+			for e: Array in _join_ends.get(k[0], []):
+				if e[0] == k[1] and (e[1] as Vector2).distance_to(at) < 0.5:
+					ends += 1
+		var shape: Array = near.duplicate()
+		if ends == 2:   # end to end: round off the elbow
+			var disc := PackedVector2Array()
+			var rad := minf(float(map.lines[j[1]].width), float(map.lines[j[2]].width)) * 0.5
+			for k in 24:
+				disc.append(at + Vector2.from_angle(TAU * k / 24.0) * rad)
+			shape.append(disc)
+		var fill: Array = []
+		for u: PackedVector2Array in _merged(shape):
+			# (worked out much larger than life: the rounding's steps are a fixed size)
+			var up := Transform2D.IDENTITY.scaled(Vector2.ONE * 50.0)
+			for big: PackedVector2Array in Geometry2D.offset_polygon(up * u, CORNER_R * 50.0, Geometry2D.JOIN_ROUND):
+				if not Geometry2D.is_polygon_clockwise(big):
+					for sm: PackedVector2Array in Geometry2D.offset_polygon(big, -CORNER_R * 50.0, Geometry2D.JOIN_ROUND):
+						fill.append(up.affine_inverse() * sm)
+		var others: Array = near.duplicate()
+		for s: Array in _join_near(at, CORNER_REACH):   # (any third road through here)
+			if s[0] != j[1] and s[0] != j[2]:
+				others.append(s[1])
+		for c: PackedVector2Array in _cut_away(fill, others + _road_corners):
+			var far := false
+			for p in c:
+				far = far or p.distance_to(at) > CORNER_REACH - 0.6
+			if far or _area(c) < 0.01:
+				continue
+			_road_corners.append(c)
+			_drape_pieces(st, [c], (LINE_LOOK.road[0] as Color).lightened(0.03))
+			for i in c.size():
+				var a := c[i]
+				var b := c[(i + 1) % c.size()]
+				_road_skirt(st, Vector3(b.x, _line_h(b, true), b.y), Vector3(a.x, _line_h(a, true), a.y), -1)
+	_index_corners(_road_corners)
+
+
+func _is_pike(li: int) -> bool:
+	return _map_id() == "route_turner_onota" and absf(float(map.lines[li].width) - PIKE_W) < 0.01
+
+
+## Overlapping outlines joined into as few as they make.
+func _merged(polys: Array) -> Array:
+	var out: Array = []
+	for q: PackedVector2Array in polys:
+		var cur := q
+		var apart: Array = []
+		for o: PackedVector2Array in out:
+			var solid: Array = []
+			for m: PackedVector2Array in Geometry2D.merge_polygons(cur, o):
+				if not Geometry2D.is_polygon_clockwise(m):
+					solid.append(m)
+			if solid.size() == 1:
+				cur = solid[0]
+			else:
+				apart.append(o)
+		apart.append(cur)
+		out = apart
+	return out
+
+
+func _index_corners(corners: Array) -> void:
+	_road_corners = corners
+	_corner_cells = {}
+	for c: PackedVector2Array in corners:
+		var lo := c[0]
+		var hi := c[0]
+		for p in c:
+			lo = lo.min(p)
+			hi = hi.max(p)
+		for y in range(floori(lo.y), floori(hi.y) + 1):
+			for x in range(floori(lo.x), floori(hi.x) + 1):
+				var t := Vector2i(x, y)
+				if not _corner_cells.has(t):
+					_corner_cells[t] = []
+				_corner_cells[t].append(c)
+
+
+func _on_corner(p: Vector2) -> bool:
+	for c: PackedVector2Array in _corner_cells.get(Vector2i(floori(p.x), floori(p.y)), []):
+		if Geometry2D.is_point_in_polygon(p, c):
+			return true
+	return false
+
+
+func _on_deck(quad: Array) -> bool:
+	return not _decks.is_empty() and quad.all(func(v): return _deck_h(Vector2(v.x, v.z)) > -50.0)
 
 
 ## The roads and paths' meshes into the world, with the guardrails and stepping stones.
@@ -2160,11 +2452,14 @@ func _drape(st: SurfaceTool, quad: Array, lift: float, road: bool, col: Color) -
 			if dk < -50.0:
 				break
 			deck.append(Vector3(f.x, dk, f.y))
-		if deck.size() == 4:
+		if deck.size() == flat.size():
 			_add_fan(st, deck, lift, col)
 			return
-	var lo := flat[0].min(flat[1]).min(flat[2]).min(flat[3])
-	var hi := flat[0].max(flat[1]).max(flat[2]).max(flat[3])
+	var lo := flat[0]
+	var hi := flat[0]
+	for f in flat:
+		lo = lo.min(f)
+		hi = hi.max(f)
 	for ty in range(maxi(floori(lo.y) - 1, -MARGIN), mini(floori(hi.y) + 1, map.height + MARGIN - 1) + 1):
 		for tx in range(maxi(floori(lo.x) - 1, -MARGIN), mini(floori(hi.x) + 1, map.width + MARGIN - 1) + 1):
 			var k := _tile_i(tx, ty)

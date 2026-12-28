@@ -84,7 +84,7 @@ const SEATED := ["foundation", "mailbox", "eviction", "trailer", "survey", "hide
 
 ## Where IsoTrees leaves the woods open for a landmark: [center, radius] (tiles).
 const CLEAR := {"foundation": 2.9, "trailer": 3.8, "hideout": 1.9, "survey": 2.2,
-		"mailbox": 0.7, "eviction": 0.6, "landing": 1.4, "rookery": 0.9,
+		"mailbox": 0.7, "eviction": 0.6, "caution_sign": 1.6, "landing": 1.4, "rookery": 0.9,
 		"bus_stop": 1.3, "jonboat": 2.6, "truck_wreck": 1.9, "kiosk": 1.6, "mw_sign": 0.8, "launch": 0.8, "ramp": 2.0, "yard_office": 2.6, "angler_local": 1.5, "angler_shore": 1.5}
 
 static func clearings(map) -> Array:

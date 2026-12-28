@@ -149,12 +149,7 @@ static func junk_model(kind: String) -> Node3D:
 			add.call(leg, Vector3(-0.03, 0.06, 0), Vector3(0, 0, 0.3), Color(0.12, 0.14, 0.1))
 			add.call(foot, Vector3(0.03, 0.025, 0), Vector3.ZERO, Color(0.12, 0.14, 0.1))
 		"bucket":
-			var cm := CylinderMesh.new()
-			cm.top_radius = 0.07
-			cm.bottom_radius = 0.055
-			cm.height = 0.14
-			cm.radial_segments = 10
-			add.call(cm, Vector3(0, 0.06, 0), Vector3(0, 0, 1.2), Color(0.85, 0.85, 0.82))
+			_bucket(root)
 		"bottle":
 			var bm := CylinderMesh.new()
 			bm.top_radius = 0.012
@@ -176,6 +171,57 @@ static func junk_model(kind: String) -> Node3D:
 			wheel.height = 0.02
 			add.call(wheel, Vector3(0.18, 0.28, 0.1), Vector3(PI / 2, 0, 0), Color(0.1, 0.1, 0.1))
 	return root
+
+
+## An old plastic pail on its side, mouth open: rim, wire handle, a dark inside with muck in it.
+static func _bucket(root: Node3D) -> void:
+	var pail := Node3D.new()
+	pail.position = Vector3(0, 0.062, 0)
+	pail.rotation = Vector3(0, 0, 1.35)
+	root.add_child(pail)
+	var put := func(mesh: Mesh, at: Vector3, col: Color, inside := false) -> MeshInstance3D:
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.position = at
+		var m := StandardMaterial3D.new()
+		m.albedo_color = col
+		m.roughness = 1.0
+		if inside:
+			m.cull_mode = BaseMaterial3D.CULL_FRONT
+		mi.material_override = m
+		pail.add_child(mi)
+		return mi
+	var wall := func(low: float, high: float, grow: float) -> CylinderMesh:   # (a band of the side, by height)
+		var cm := CylinderMesh.new()
+		cm.bottom_radius = lerpf(0.052, 0.07, low) + grow
+		cm.top_radius = lerpf(0.052, 0.07, high) + grow
+		cm.height = 0.15 * (high - low)
+		cm.radial_segments = 16
+		cm.rings = 0
+		cm.cap_top = false
+		cm.cap_bottom = low == 0.0
+		return cm
+	var white := Color(0.5, 0.49, 0.42)
+	put.call(wall.call(0.0, 0.3, 0.0), Vector3(0, -0.0525, 0), Color(0.27, 0.27, 0.17))   # (scummed over where it sat)
+	put.call(wall.call(0.3, 1.0, 0.0), Vector3(0, 0.0225, 0), white)
+	put.call(wall.call(0.0, 1.0, -0.003), Vector3.ZERO, Color(0.13, 0.12, 0.09), true)
+	for ring in [[0.8, 0.005], [0.97, 0.007]]:
+		put.call(wall.call(ring[0] - 0.03, ring[0] + 0.03, ring[1]), Vector3(0, 0.15 * (ring[0] - 0.5), 0), white.lightened(0.12))
+	# the wire handle, fallen across the mouth
+	var last := Vector3.ZERO
+	for i in 9:
+		var a := PI * i / 8.0
+		var p := Vector3(cos(a) * 0.078, 0.055 + sin(a) * 0.045, sin(a) * 0.07)
+		if i > 0:
+			var rod := CylinderMesh.new()
+			rod.top_radius = 0.0028
+			rod.bottom_radius = 0.0028
+			rod.height = last.distance_to(p) * 1.1
+			rod.radial_segments = 5
+			rod.rings = 0
+			var mi: MeshInstance3D = put.call(rod, (last + p) * 0.5, Color(0.24, 0.17, 0.11))
+			mi.quaternion = Quaternion(Vector3.UP, (p - last).normalized())
+		last = p
 
 
 static func _tint(n: Node, col: Color, amount: float) -> void:

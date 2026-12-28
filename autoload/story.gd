@@ -401,10 +401,10 @@ const FINDS := {
 ## "search" or "pickup"; find: what goes in the Finds tab; sell: an old plate or bottle
 ## for Bruce; once: gone after you take it.
 const LOOKS := {
-	"eviction0": {"pos": Vector2(81.6, 150.6), "kind": "read", "find": "eviction", "think": "eviction"},
-	"eviction1": {"pos": Vector2(92.4, 161.2), "kind": "read", "find": "eviction", "think": "eviction"},
+	"eviction0": {"pos": Vector2(79.45, 149.7), "kind": "read", "find": "eviction", "think": "eviction"},
+	"eviction1": {"pos": Vector2(91.05, 160.75), "kind": "read", "find": "eviction", "think": "eviction"},
 	"eviction2": {"pos": Vector2(135.8, 166.3), "kind": "read", "find": "eviction", "think": "eviction"},
-	"eviction3": {"pos": Vector2(77.4, 146.8), "kind": "read", "find": "eviction", "think": "eviction"},
+	"eviction3": {"pos": Vector2(79.45, 144.65), "kind": "read", "find": "eviction", "think": "eviction"},
 	"eviction4": {"pos": Vector2(102.0, 191.6), "kind": "read", "find": "eviction", "think": "eviction"},
 	# whose homes these were (Booker 2026-12-21): "home" is Kyle's, mailbox_2 is Bruce's
 	"mailbox_home": {"pos": Vector2(82.4, 152.6), "kind": "read", "think": "mailbox_home"},

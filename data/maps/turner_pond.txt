@@ -12,7 +12,7 @@
 # Legendary fish home (Swimming Hole deep end): tile 60,182
 # line road 3.0 51.43,117.14 64.29,132.86 118.57,184.29 138.57,215.71
 # line road 3.0 1.43,-1.43 51.43,117.14
-# line road 3.0 181.71,151.43 147.14,162.86 115.71,184.29 77.14,212.86
+# line road 3.0 181.71,151.43 147.14,162.86 115.71,184.29 77.14,212.86 73.20,217.08
 # line road 3.0 -21.43,211.43 35.71,222.86 72.86,217.14 118.57,208.57 181.71,198.57
 # line dirt 1.9 -21.43,107.14 50.00,115.71
 # line trail 0.9 67.50,138.50 67.02,138.50
@@ -45,7 +45,7 @@
 # spot jeep 72.40,163.70 0.9
 # spot jeep_sunk 61.00,182.50 0.35
 # spot spillway 37.50,220.50 0.12
-# spot caution_sign 34.80,221.60 0.12
+# spot caution_sign 36.35,224.95 0.12
 # spot clearing 139.60,38.40 1.7
 # spot deer_point 139.60,38.40 1.7
 # spot duck_blind 127.50,33.50 0.6
@@ -113,10 +113,10 @@
 # spot rookery 106.80,119.60 0
 # spot landing 96.40,121.80 2.6
 # spot boardwalk 127.50,56.50 121.50 50.00
-# spot eviction 81.60,150.60 0.3
-# spot eviction 92.40,161.20 -0.2
+# spot eviction 79.45,149.70 0.3
+# spot eviction 91.05,160.75 -0.2
 # spot eviction 135.80,166.30 0.4
-# spot eviction 77.40,146.80 0.1
+# spot eviction 79.45,144.65 0.1
 # spot eviction 102.00,191.60 0.64
 # spot jonboat 101.50,178.50 0.7
 # spot bus_stop 113.20,182.40 -0.6

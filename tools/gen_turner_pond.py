@@ -263,7 +263,7 @@ ISLAND_CAMP = (28.5, 169.6)      # big island, south end: someone's old fire rin
 JEEP_WOODS = (72.4, 163.7, 0.9)  # a 1960s jeep rusting in the woods, in the V of the trails
 JEEP_SUNK = [(60, 182), (61, 182)]  # another one on the bottom of the Swimming Hole: Bampy's lair
 SPILLWAY = (37.5, 220.5)         # concrete outlet box with a pipe railing, pond side of the dam road
-CAUTION_SIGN = (34.8, 221.6)     # yellow "trucks entering and exiting" sign by the spillway
+CAUTION_SIGN = (36.35, 224.95)    # yellow "trucks entering and exiting" sign by the spillway
 
 # The east side (Booker barely fished it, so it's the wild side). A deer trail leaves New
 # Plainville Rd with no sign of a way in, runs north up the east arm's woods and through the
