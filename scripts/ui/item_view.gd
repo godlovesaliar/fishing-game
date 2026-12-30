@@ -126,6 +126,8 @@ static func model_for(res: Resource, model_id := "") -> Node3D:
 	var id := res.resource_path.get_file().get_basename()
 	if model_id != "" and ResourceLoader.exists(MODEL_DIR + cat + "/" + model_id + ".glb"):
 		id = model_id
+	if cat == "lures" and id == "crayfish":   # (the same one that crawls about on the bottom)
+		cat = "prey"
 	for path in [MODEL_DIR + cat + "/" + id + ".glb", MODEL_DIR + cat + "/" + _shared_model(cat) + ".glb"]:
 		if path.ends_with("/.glb") or not ResourceLoader.exists(path):
 			continue

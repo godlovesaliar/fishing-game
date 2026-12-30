@@ -682,6 +682,8 @@ func at_edge(x: float, within: float) -> bool:
 
 ## Where the 3D rod's tip shows (IsoSlice sets it every frame); INF: not drawn in 3D.
 var rod_tip_3d := Vector2.INF
+## Where the line is tied to the 3D lure (IsoSlice sets it every frame); INF: use lure_pos.
+var lure_tie := Vector2.INF
 ## The 3D rod's blank on screen, grip to tip. It is thinner than a pixel at this size and the
 ## painterly filter wipes it out, so it's drawn again here, as the line is.
 var rod_line := PackedVector2Array()
@@ -1728,7 +1730,7 @@ func _draw_front() -> void:
 		if not render_3d:
 			_draw_bobber_and_bait(b, tint)
 	else:
-		_draw_line_out(tip, lure_pos)
+		_draw_line_out(tip, lure_tie if render_3d and lure_tie.is_finite() else lure_pos)
 		if not (fight and hooked) and not render_3d:
 			_draw_lure(lure_pos, tint)
 	_draw_front_effects()

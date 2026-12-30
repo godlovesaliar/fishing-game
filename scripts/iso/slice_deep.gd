@@ -16,6 +16,7 @@ const ROWS := [0.69, 0.35, -0.05, -0.5, -1.0, -1.6, -2.3]   # z of the near bott
 const RIDGES := [[1.8, -2.7, 0.2, 0.42, 0.75], [3.4, -3.5, 0.38, 0.64, 0.52], [5.6, -4.3, 0.54, 0.8, 0.36]]
 const COL := 10.0              # px between columns
 const PARALLAX := 0.16
+const SILT_CLOUDS := 8         # more than a lure can raise in the time one takes to fade
 
 var sl: IsoSlice
 var uw: UnderwaterView
@@ -32,7 +33,8 @@ var _rock_mats := {}
 var _ridges: Array[Node3D] = []
 var _sheets: Array = []         # [x, depth slot] of every plant on the near bottom
 var _batches := {}              # [mesh name, ridge] -> [[Transform3D], [Color], [Color custom]]
-var _silt: CPUParticles3D
+var _silt: Array[CPUParticles3D] = []   # taken in turn, so each cloud gets to fade on its own
+var _silt_next := 0
 var _wakes := {}               # fish -> where the water it moves has got to, and how hard
 var _lure_down := false
 static var _meshes := {}
@@ -536,35 +538,40 @@ func _build_school() -> void:
 
 
 func _build_silt() -> void:
-	_silt = CPUParticles3D.new()
-	_silt.emitting = false
-	_silt.one_shot = true
-	_silt.amount = 16
-	_silt.lifetime = 2.6
-	_silt.explosiveness = 0.92
-	_silt.direction = Vector3.UP
-	_silt.spread = 78.0
-	_silt.gravity = Vector3(0.02, -0.015, 0)
-	_silt.initial_velocity_min = 0.08
-	_silt.initial_velocity_max = 0.3
-	_silt.damping_min = 0.14
-	_silt.damping_max = 0.24
-	_silt.scale_amount_min = 0.5
-	_silt.scale_amount_max = 1.1
+	_silt.clear()
+	var puff := CPUParticles3D.new()
+	puff.emitting = false
+	puff.one_shot = true
+	puff.amount = 16
+	puff.lifetime = 2.6
+	puff.explosiveness = 0.92
+	puff.direction = Vector3.UP
+	puff.spread = 78.0
+	puff.gravity = Vector3(0.02, -0.015, 0)
+	puff.initial_velocity_min = 0.08
+	puff.initial_velocity_max = 0.3
+	puff.damping_min = 0.14
+	puff.damping_max = 0.24
+	puff.scale_amount_min = 0.5
+	puff.scale_amount_max = 1.1
 	var grow := Curve.new()
 	grow.add_point(Vector2(0, 0.3))
 	grow.add_point(Vector2(1, 1.0))
-	_silt.scale_amount_curve = grow
+	puff.scale_amount_curve = grow
 	var fade := Gradient.new()
 	fade.set_color(0, Color(1, 1, 1, 0.5))
 	fade.set_color(1, Color(1, 1, 1, 0.0))
-	_silt.color_ramp = fade
+	puff.color_ramp = fade
 	var q := QuadMesh.new()
 	q.size = Vector2(0.24, 0.24)
 	q.material = silt_mat()
-	_silt.mesh = q
-	_silt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_silt)
+	puff.mesh = q
+	puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	puff.visible = false
+	for i in SILT_CLOUDS:
+		var p := puff if i == 0 else puff.duplicate() as CPUParticles3D
+		add_child(p)
+		_silt.append(p)
 
 
 static func silt_mat() -> StandardMaterial3D:
@@ -618,9 +625,12 @@ func tick(lum: float) -> void:
 	if uw.phase != UnderwaterView.Phase.CAST:
 		var gap := uw.bottom_y(uw.lure_pos.x) - uw.lure_pos.y
 		if gap < 6.0 and not _lure_down:
-			_silt.position = IsoSlice.px(Vector2(uw.lure_pos.x, uw.bottom_y(uw.lure_pos.x)), 0.05)
-			_silt.color = (uw.map_data.water_shallow as Color).lightened(0.12) * Color(lum, lum, lum, 1.0)
-			_silt.restart()
+			var puff := _silt[_silt_next]
+			_silt_next = (_silt_next + 1) % _silt.size()
+			puff.visible = true
+			puff.position = IsoSlice.px(Vector2(uw.lure_pos.x, uw.bottom_y(uw.lure_pos.x)), 0.05)
+			puff.color = (uw.map_data.water_shallow as Color).lightened(0.12) * Color(lum, lum, lum, 1.0)
+			puff.restart()
 		_lure_down = gap < (12.0 if _lure_down else 6.0)
 
 

@@ -1,7 +1,8 @@
 extends SceneTree
 ## The underwater test spot (west shore by Turner's bait shop) at Booker's 2K: pictures at a
 ## few hours, then frame times uncapped. Run it with nothing else on the GPU:
-##   godot --resolution 2560x1440 -s tests/deep_shots.gd -- <name prefix> [perf|shots]
+##   godot --resolution 2560x1440 -s tests/deep_shots.gd -- <name prefix> [perf|shots|bounce]
+## "bounce": the lure hopped along the bottom, for the silt it raises.
 ## A prefix with "plain" in it shows the old look, with "clean" the cleaned-up pond.
 
 const SPOT := Vector2(62.5, 149.5)
@@ -54,6 +55,19 @@ func _run() -> void:
 	await create_timer(2.2).timeout
 	uw.set_process(false)   # (holds the cast still: no bite can end it before the measuring does)
 	await create_timer(0.6).timeout
+	if part == "bounce":
+		var x: float = uw.lure_pos.x + 50.0
+		var t0 := Time.get_ticks_msec()
+		for hop in 6:
+			uw.lure_pos = Vector2(x + hop * 9.0, uw.bottom_y(x + hop * 9.0) - 30.0)
+			await create_timer(0.25).timeout
+			uw.lure_pos.y = uw.bottom_y(uw.lure_pos.x) - 3.0
+			await create_timer(0.25).timeout
+			var up: int = main.slice.deep._silt.filter(func(q): return q.visible and q.emitting).size()
+			print("  hop %d at %.1f s: %d clouds still going" % [hop + 1, (Time.get_ticks_msec() - t0) / 1000.0, up])
+			await _shot("%s_bounce_%d" % [pre, hop + 1])
+		quit(0)
+		return
 	if part != "perf":
 		for h in [11.0, 18.5, 23.0]:
 			clock.minutes = h * 60.0

@@ -190,6 +190,11 @@ func _build_rig(l: LureData) -> void:
 		_rig.add_child(_bobber)
 	_tied = Node3D.new()
 	_rig.add_child(_tied)
+	if SideLure.has(l) and l.uses_bobber:   # bread or dough squeezed round its own hook, as in the water
+		var ball := SideLure.make(l)
+		ball.scale = Vector3.ONE * 0.36
+		_tied.add_child(ball)
+		return
 	if l.uses_bobber:
 		_tied.add_child(_hook())
 	if l.uses_bobber and l.prey == "worm":
@@ -197,14 +202,6 @@ func _build_rig(l: LureData) -> void:
 		w.scale = Vector3.ONE * 0.27
 		w.position.y = -0.026
 		_tied.add_child(w)
-		return
-	if l.id == &"bread":      # a pinch of it squeezed round the hook, not the loaf
-		for ball in [[0.009, Vector3(0.007, -0.027, 0), l.color_a], [0.005, Vector3(0.012, -0.022, 0.003), l.color_b]]:
-			var m := MeshInstance3D.new()
-			m.mesh = ItemView._sph(ball[0])
-			m.material_override = ItemView._mat(ball[2], 0.95)
-			m.position = ball[1]
-			_tied.add_child(m)
 		return
 	var turn := Node3D.new()
 	_tied.add_child(turn)

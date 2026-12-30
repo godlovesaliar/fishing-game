@@ -66,9 +66,9 @@ var scene: Node3D            # rebuilt for every cast
 var props: Node3D            # angler, boat, lure: kept between casts
 var angler: Angler
 var boat: Node3D
-var lure_model: Node3D
+var lure_model: SideLure
 var bobber_model: Node3D
-var bait_model: Node3D
+var bait_model: Node3D       # what hangs under the bobber: a worm, a live baitfish, or a SideLure (bread, dough)
 var fish_models := {}        # FishActor -> Node3D
 var prey_models := {}        # PreyField item id -> Node3D
 var _fish_scenes := {}       # model -> PackedScene
@@ -76,6 +76,11 @@ var junk_models := {}        # junk id -> Node3D (junk on the bottom you can sna
 var weeds: Array[Node3D] = []
 var _worm: ShaderMaterial    # the worm on the hook, when that's the bait
 var _worm_phase := 0.0
+var _bait_swim: Array = []   # a live baitfish's materials (see _swimmer), its heading and tail beat
+var _bait_yaw := 0.0
+var _bait_beat := 0.0
+var _bait_was := Vector2.ZERO
+const BAITFISH_LEN := 0.2
 var _glow_mats: Array[StandardMaterial3D] = []   # unshaded water layers, dimmed at night
 var _intro := 0.0
 var _t := 0.0
@@ -149,7 +154,7 @@ func precompile() -> void:
 	# [shader or material, drawn in batches]
 	for s in [["slice_sky", false], ["slice_water", false], ["slice_cut", false], ["ground", false], ["slice_plants", true], ["tree", true],
 			["slice_column", false], ["slice_front", false], ["slice_bed", false], ["slice_weed", true], ["slice_cover", false],
-			["slice_bubbles", true], ["slice_school", true], ["fish", false], ["worm", false],
+			["slice_bubbles", true], ["slice_school", true], ["fish", false], ["worm", false], ["soft_bait", false],
 			[SliceDeep.silt_mat(), true], [_water_mat(0.5, true), false], [_water_mat(0.5), false]]:
 		var mat: Material = s[0] if s[0] is Material else null
 		if mat == null:
@@ -584,48 +589,26 @@ func _build_lure() -> void:
 	var l := uw.lure
 	if lure_model:
 		lure_model.queue_free()
+		lure_model = null
 	if bait_model:
 		bait_model.queue_free()
-	lure_model = Node3D.new()
-	props.add_child(lure_model)
-	var a := l.color_a
-	var b := l.color_b
+		bait_model = null
 	_worm = null
-	var worm_lure: bool = l.prey == "worm" and not l.uses_bobber
-	match "worm" if worm_lure else l.action:
-		"worm":
-			# a curl-tailed plastic worm, or a straight stick worm
-			_worm = _add_worm(lure_model, SideTackle.worm(false, 0.28, 0.021, a, b, 1.0 if l.action == "drag" else 0.0))
-		"drag":   # a crayfish crawled along the bottom
-			var cray := (load(ItemView.MODEL_DIR + "prey/crayfish.glb") as PackedScene).instantiate() as Node3D
-			cray.scale = Vector3.ONE * 16.0 * S
-			cray.rotation.x = 0.7 * -uw.dir   # tipped so its back shows
-			lure_model.add_child(cray)
-		"flutter":
-			_sphere(lure_model, 0.04, Vector3.ZERO, a, Vector3(1.5, 0.7, 0.8))
-			_box(lure_model, Vector3(0.05, 0.025, 0.012), Vector3(0.01, 0.09, 0), b)
-		"wobble":
-			_sphere(lure_model, 0.05, Vector3.ZERO, a, Vector3(1.6, 0.8, 0.7))
-			_box(lure_model, Vector3(0.04, 0.008, 0.04), Vector3(0.08, -0.02, 0), b)
-		"hop":
-			_sphere(lure_model, 0.025, Vector3(0.02, 0, 0), b)
-			_sphere(lure_model, 0.03, Vector3(-0.03, 0, 0), a, Vector3(1.4, 0.7, 0.8))
-		"walk":
-			_sphere(lure_model, 0.05, Vector3.ZERO, a, Vector3(1.6, 0.9, 0.8))
-			_box(lure_model, Vector3(0.012, 0.06, 0.06), Vector3(0.08, 0, 0), b)
-		_:
-			_sphere(lure_model, 0.025, Vector3.ZERO, b, Vector3(1.6, 0.8, 0.8))
-			_box(lure_model, Vector3(0.012, 0.04, 0.03), Vector3(0.05, 0, 0), a)
-	bait_model = Node3D.new()
-	props.add_child(bait_model)
-	if l.prey == "bread":   # a pinched ball of bread on the hook
-		_sphere(bait_model, 0.022, Vector3.ZERO, a, Vector3(1.1, 0.9, 1.0))
-		_sphere(bait_model, 0.012, Vector3(0.012, 0.012, 0.0), b)
-	elif l.swims:
-		_sphere(bait_model, 0.04, Vector3.ZERO, a, Vector3(1.7, 0.7, 0.6))
-		_cone(bait_model, 0.03, 0.05, Vector3(-0.07, 0, 0), b).rotation.z = PI / 2
+	_bait_swim.clear()
+	uw.lure_tie = Vector2.INF
+	if not l.uses_bobber:
+		lure_model = SideLure.make(l)
+		props.add_child(lure_model)
+		return
+	if SideLure.has(l):   # a pinch of bread or dough, moulded round its hook
+		bait_model = SideLure.make(l)
 	else:
-		_worm = _add_worm(bait_model, SideTackle.worm(true, 0.3, 0.019, a, b, 0.0, 1.0))
+		bait_model = Node3D.new()
+		if l.swims:
+			_bait_swim = _swimmer(bait_model, "lures/" + String(l.id), BAITFISH_LEN)
+		else:
+			_worm = _add_worm(bait_model, SideTackle.worm(true, 0.3, 0.019, l.color_a, l.color_b, 0.0, 1.0))
+	props.add_child(bait_model)
 
 
 func _add_worm(parent: Node3D, worm: MeshInstance3D) -> ShaderMaterial:
@@ -728,19 +711,23 @@ func _update(dt: float) -> void:
 		w.rotation.z = sin(_t * 1.5 + float(w.get_meta("phase"))) * 0.08
 	# lure, bobber, bait
 	var l := uw.lure
-	var face := 0.0 if uw.dir < 0.0 else PI   # lures point back toward the angler
 	bobber_model.visible = l.uses_bobber
-	bait_model.visible = l.uses_bobber and not (uw.fight and uw.hooked)
-	lure_model.visible = not l.uses_bobber and not (uw.fight and uw.hooked)
-	if l.uses_bobber:
-		bait_model.position = px(uw.bait_pos, 0.0)
-		if l.swims:
-			bait_model.rotation.y = 0.0 if sin(uw._t * 1.6) > 0.0 else PI
+	var fought: bool = uw.fight != null and uw.hooked != null
+	if bait_model:
+		bait_model.visible = not fought
+		if bait_model is SideLure:
+			(bait_model as SideLure).tick(dt, px(uw.bait_pos), -signf(uw.dir), _bed_line)
 		else:
-			bait_model.rotation.y = 0.0
+			bait_model.position = px(uw.bait_pos)
+			if l.swims:
+				_swim_bait(dt)
 	else:
-		lure_model.position = px(uw.lure_pos, 0.0)
-		lure_model.rotation.y = face
+		lure_model.visible = not fought
+		if GameInput.rod_pressed() and uw.twitched_recently():
+			lure_model.twitch()
+		lure_model.tick(dt, px(uw.lure_pos), -signf(uw.dir), _bed_line, uw.phase == UnderwaterView.Phase.CAST)
+		var knot := lure_model.knot() / S
+		uw.lure_tie = Vector2(knot.x, UnderwaterView.SURF_Y - knot.y) if lure_model.visible else Vector2.INF
 		if not uw.snag_junk.is_empty() and junk_models.has(String(uw.snag_junk.id)):
 			(junk_models[String(uw.snag_junk.id)] as Node3D).position = px(uw.lure_pos + Vector2(0, 4), 0.0)
 	if _worm:
@@ -775,6 +762,30 @@ func _update(dt: float) -> void:
 			fish_models[f].queue_free()
 			fish_models.erase(f)
 	_update_prey()
+
+
+## The bottom's height at an x, where the lure comes down.
+func _bed_line(x: float) -> float:
+	return px(Vector2(x, _bed_top(clampf(x / S, 0.0, uw.world_w)))).y
+
+
+## The shiner or mumper under the bobber: it turns to where it's going, beats harder when
+## something is after it, and once it's spent hangs belly up.
+func _swim_bait(dt: float) -> void:
+	var v := (uw.bait_pos - _bait_was) / maxf(dt, 0.001)
+	_bait_was = uw.bait_pos
+	if v.length() > 400.0:
+		v = Vector2.ZERO
+	if uw.bait_alive and absf(v.x) > 3.0:
+		_bait_yaw = lerp_angle(_bait_yaw, 0.02 if v.x > 0.0 else PI - 0.02, clampf(dt * 7.0, 0.0, 1.0))
+	var hard := clampf(v.length() / 60.0, 0.0, 1.0) if uw.bait_alive else 0.0
+	_bait_beat += dt * TAU * lerpf(2.5, 11.0, hard)
+	var amp := lerpf(0.2, 0.5, hard) if uw.bait_alive else 0.0
+	for mat in _bait_swim:
+		(mat as ShaderMaterial).set_shader_parameter("bend", sin(_bait_beat) * amp)
+		(mat as ShaderMaterial).set_shader_parameter("bend_tip", sin(_bait_beat - 0.9) * amp)
+	var nose := clampf(-v.y / 60.0, -0.45, 0.45) if uw.bait_alive else -0.15
+	bait_model.basis = Basis(Vector3.UP, _bait_yaw) * Basis(Vector3.BACK, nose) * Basis(Vector3.RIGHT, 0.0 if uw.bait_alive else PI * 0.9)
 
 
 ## Baitfish, crayfish and bugs from the side view's PreyField.
@@ -1047,12 +1058,6 @@ func _cyl(parent: Node3D, r: float, h: float, pos: Vector3, col: Color) -> MeshI
 	mi.material_override = iso._mat(col)
 	mi.position = pos
 	parent.add_child(mi)
-	return mi
-
-
-func _cone(parent: Node3D, r: float, h: float, pos: Vector3, col: Color) -> MeshInstance3D:
-	var mi := _cyl(parent, r, h, pos, col)
-	(mi.mesh as CylinderMesh).top_radius = 0.0
 	return mi
 
 
